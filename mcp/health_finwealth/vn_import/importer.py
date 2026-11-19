@@ -16,6 +16,7 @@ from typing import Any
 from .. import ledger
 from ..compact import fold
 from ..records import HealthRecords, resolve_member
+from . import validate
 from .fhir import KIND_LABEL, build_bundle
 from .schema import ExtractedDocument
 from .tidy import tidy
@@ -117,12 +118,75 @@ def check_files(paths: list[str] | None) -> list[Path]:
     return out
 
 
+def align_with_member(doc: ExtractedDocument, member: dict) -> dict:
+    """Người dùng chọn/gõ thành viên là nguồn đúng; AI hay đọc sót dấu tên riêng. Nếu tên AI đọc chỉ lệch nhẹ thì lấy
+    theo thành viên (khỏi phải sửa tay); lệch hẳn (có thể nhầm người) thì giữ nguyên để cảnh báo chặn.
+    Thành viên MỚI chưa có ngày sinh/giới tính thì lấy từ phiếu (hiện ở thẻ «Ghi vào hồ sơ của» để soát). Trả về member."""
+    p = doc.patient
+    if member.get("existing") is not True:
+        if not member.get("birth_date") and p.birth_date and len(p.birth_date) in (4, 10):
+            member = {**member, "birth_date": p.birth_date}
+        if not member.get("gender") and p.gender in ("male", "female"):
+            member = {**member, "gender": p.gender}
+    if p.name and member.get("name") and p.name != member["name"] \
+            and validate.names_match(p.name, member["name"], validate.lenient_name_check(member, p.birth_date)):
+        p.name = member["name"]
+    return member
+
+
+PENDING_MEMBER = {"name": "", "birth_date": None, "gender": None, "member_id": None, "existing": False}
+
+
+def guess_member(members: list[dict], doc: ExtractedDocument) -> tuple[dict, list[dict], list[tuple[str, str]]]:
+    """Tự nhận phiếu của ai: so tên (bỏ dấu, chịu được AI sót dấu / gõ cụt) + năm sinh trên phiếu với các thành viên.
+    Trả (thành viên đích, các ứng viên khi mơ hồ, ghi chú để hiện cho người soát). Không bao giờ tự gộp khi mơ hồ:
+    khớp đúng 1 người → người đó; không khớp ai → gợi ý NGƯỜI MỚI theo phiếu; khớp nhiều người → để trống, hỏi."""
+    p = doc.patient
+    if not (p.name or "").strip():
+        return dict(PENDING_MEMBER, auto=True), [], [
+            ("nghiem_trong", "AI không đọc được tên người bệnh trên phiếu — nhập người bệnh ở thẻ «Ghi vào hồ sơ của».")]
+    year = (p.birth_date or "")[:4]
+    cands = []
+    for m in members:
+        my = (m.get("birth_date") or "")[:4]
+        if year and my and year != my:
+            continue                                   # khác năm sinh → chắc chắn người khác
+        if validate.names_match(p.name, m["name"], lenient=True):
+            cands.append(m)
+    if len(cands) > 1:                                 # mơ hồ: ưu tiên trùng năm sinh, rồi trùng hẳn tên
+        for narrower in ([m for m in cands if year and (m.get("birth_date") or "")[:4] == year],
+                         [m for m in cands if fold(m["name"]) == fold(p.name)]):
+            if len(narrower) == 1:
+                cands = narrower
+                break
+    if len(cands) == 1:
+        m = cands[0]
+        notes = [] if fold(m["name"]) == fold(p.name) else [
+            ("kiem_tra", f"Tự nhận là «{m['name']}» (tên trên phiếu «{p.name}» gần đúng) — kiểm tra đúng người.")]
+        return {"name": m["name"], "birth_date": m.get("birth_date"), "gender": m.get("gender"),
+                "member_id": m["id"], "existing": True, "auto": True}, [], notes
+    if cands:
+        names = ", ".join(m["name"] + (f" ({m['birth_date'][:4]})" if m.get("birth_date") else "") for m in cands)
+        return dict(PENDING_MEMBER, auto=True), cands, [
+            ("nghiem_trong", f"Tên trên phiếu «{p.name}» khớp nhiều thành viên: {names} — chọn đúng người ở thẻ «Ghi vào hồ sơ của».")]
+    name = " ".join(w.capitalize() for w in p.name.split())
+    new = {"name": name, "birth_date": p.birth_date if p.birth_date and len(p.birth_date) in (4, 10) else None,
+           "gender": p.gender if p.gender in ("male", "female", "other") else None,
+           "member_id": None, "existing": False, "auto": True}
+    return new, [], [("kiem_tra", f"Không khớp thành viên nào — sẽ tạo NGƯỜI MỚI «{name}». "
+                                  "Kiểm tra họ tên cho đúng dấu (AI hay sót dấu) trước khi ghi.")]
+
+
 def create_draft(doc: ExtractedDocument, member: dict, files: list[Path], mode: str, meta: dict | None = None, *,
-                 owner: str) -> dict:
-    """`owner` = tài khoản — bản nháp chỉ hiện/ghi được bởi đúng tài khoản đó."""
+                 owner: str, notes: list[tuple[str, str]] | None = None, candidates: list[dict] | None = None) -> dict:
+    """`owner` = tài khoản — bản nháp chỉ hiện/ghi được bởi đúng tài khoản đó.
+    `notes`/`candidates`: kết quả `guess_member` khi tự nhận người bệnh."""
     member = {**member, "owner": owner}
     doc = tidy(doc)
+    member = align_with_member(doc, member)
     norm = normalize(doc, member)
+    for level, msg in notes or []:
+        norm.warn(level, msg)
     sha = _sha256(files) if files else None
     dup = _imported_index().get(f"{owner}:{sha}") if sha else None   # theo TỪNG tài khoản: không lộ tên người nhà khác
     if dup:
@@ -138,6 +202,7 @@ def create_draft(doc: ExtractedDocument, member: dict, files: list[Path], mode: 
         "document": doc.model_dump(mode="json"),
         "warnings": [asdict(w) for w in norm.warnings],
         "meta": meta or {},
+        "member_candidates": [{"name": m["name"], "birth_date": m.get("birth_date")} for m in candidates or []],
     }
     _write_private(_ensure_dir() / f"{draft['id']}.json", draft)
     return draft
@@ -174,16 +239,25 @@ def list_drafts(owner: str | None = None) -> list[dict]:
 
 
 def update_draft(draft_id: str, doc: ExtractedDocument, owner: str | None = None, *, mode: str | None = None,
-                 meta: dict | None = None) -> dict:
-    """Lưu bản người dùng đã sửa trên giao diện (hoặc bản AI vừa đọc lại: mode='api' + meta); tính lại cảnh báo."""
+                 meta: dict | None = None, member: dict | None = None,
+                 notes: list[tuple[str, str]] | None = None) -> dict:
+    """Lưu bản người dùng đã sửa trên giao diện (hoặc bản AI vừa đọc lại: mode='api' + meta); tính lại cảnh báo.
+    `member`: đổi người được ghi hồ sơ (kết quả `resolve_target_member`) — sửa nhầm tên/ngày sinh lúc tạo bản nháp."""
     draft = load_draft(draft_id, owner)
+    if member:
+        draft["member"] = member
+        if not member.get("auto"):
+            draft["member_candidates"] = []        # người dùng đã chọn người → hết mơ hồ
     if mode:
         draft["mode"] = mode
     if meta is not None:
         draft["meta"] = meta
     doc = tidy(doc)
+    draft["member"] = align_with_member(doc, draft["member"])
     norm = normalize(doc, draft["member"])
     draft["document"] = doc.model_dump(mode="json")
+    for level, msg in notes or []:
+        norm.warn(level, msg)
     warnings = [asdict(w) for w in norm.warnings]
     dup = [w for w in draft["warnings"] if w["message"].startswith("File này ĐÃ được nhập")]
     draft["warnings"] = dup + warnings
@@ -253,6 +327,8 @@ async def commit(client, draft_id: str, force: bool = False, attach_files: bool 
     if not owner:
         raise ImportError_("Không xác định được tài khoản để ghi")
     draft = load_draft(draft_id, owner)
+    if not (draft["member"].get("name") or "").strip():
+        raise ImportError_("Chưa rõ phiếu của ai — nhập họ tên người bệnh ở thẻ «Ghi vào hồ sơ của» rồi ghi lại.")
     draft["member"]["owner"] = owner
     doc = ExtractedDocument.model_validate(draft["document"])
     norm = normalize(doc, draft["member"])

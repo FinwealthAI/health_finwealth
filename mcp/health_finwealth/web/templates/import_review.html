@@ -77,8 +77,8 @@
 
 {% block main %}
 {% set m = draft.member %}{% set b = doc.billing or {} %}
-<p class="small"><a href="/nhap-phieu">← Phiếu chưa lưu</a></p>
-<h1>Duyệt phiếu của {{ m.name }}</h1>
+<p class="small"><a href="/nhap-phieu">← Nhập hồ sơ</a></p>
+<h1>Duyệt phiếu{{ " của " ~ m.name if m.name else " — chưa rõ của ai" }}</h1>
 {% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
 {% if draft.warnings %}
 <div class="card" style="margin-bottom:12px"><h3>Cần kiểm tra</h3>
@@ -106,6 +106,19 @@
         {% if doc.lab_results or doc.diagnoses or doc.medications %}data-confirm="AI sẽ đọc lại ảnh và THAY nội dung đang có trong bản nháp. Tiếp tục?"{% endif %}>{{ icon('sparkles') }} Đọc bằng AI đã chọn</button>
     </details>
     {% endif %}
+    <div class="card">
+      <h3>Ghi vào hồ sơ của</h3>
+      <div class="small muted">{% if m.auto %}✨ Tự nhận theo tên trên phiếu. {% endif %}{% if not m.name %}<b style="color:var(--warn)">Chưa rõ người bệnh</b> — nhập họ tên bên dưới.
+        {% elif m.existing %}Thành viên có sẵn.{% else %}<b>Thành viên mới</b> — kiểm tra tên và ngày sinh vì sẽ dùng làm khoá gộp hồ sơ về sau.{% endif %}
+        Gõ đúng tên và năm sinh của người đã có thì phiếu được gộp vào người đó.</div>
+      {% if draft.member_candidates %}<div class="small" style="margin-top:6px">Có thể là: {% for c in draft.member_candidates %}<b>{{ c.name }}</b>{% if c.birth_date %} ({{ c.birth_date[:4] }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+      <div class="fields" style="margin-top:8px">
+        <div class="wide"><label>Họ tên đầy đủ</label><input name="member.name" value="{{ m.name or '' }}" list="member-cands"></div>
+        <datalist id="member-cands">{% for c in draft.member_candidates or [] %}<option value="{{ c.name }}">{% endfor %}</datalist>
+        {{ inp('member.birth_date', m.birth_date, 'Ngày/năm sinh', ph='YYYY-MM-DD hoặc YYYY') }}
+        {{ sel('member.gender', m.gender, {'male': 'Nam', 'female': 'Nữ'}, 'Giới tính') }}
+      </div>
+    </div>
     <div class="card">
       <h3>Thông tin chung</h3>
       <div class="fields" style="margin-top:8px">

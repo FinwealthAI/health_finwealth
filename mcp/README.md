@@ -38,8 +38,8 @@ hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đ
 | `/` Tổng quan | **Theo dõi từng người** ở đầu trang: trạng thái (Cần chú ý / Nên theo dõi / Thiếu số liệu mới / Ổn định), lý do, ô chỉ số so với ngưỡng; bảng điều khiển tuỳ biến bên dưới |
 | `/thanh-vien/<id>` | Dị ứng, khối Theo dõi, thuốc & nhắc uống, tiêm chủng, lần khám, bảo hiểm |
 | `…/tien-su` · `…/xet-nghiem` · `…/dong-thoi-gian` · `…/tai-lieu` | Tiền sử theo bệnh, xét nghiệm + biểu đồ, dòng thời gian, tài liệu gốc |
-| `/nhap-phieu` | Chụp/tải ảnh, PDF → chọn AI đọc phiếu → soát cạnh ảnh gốc → ghi |
-| `/nhac-thuoc` · `/bac-si` · `/boi-thuong` · `/nguon` · `/nguoi-dung` | Nhắc uống thuốc (`.ics`), danh bạ bác sĩ, bồi thường, nguồn hồ sơ (tải FHIR JSON), tài khoản |
+| `/nhap-phieu` Nhập hồ sơ | Một chỗ cho nhập, xem, sửa, xoá: ảnh/PDF → AI đọc → tự nhận người bệnh theo tên + năm sinh trên phiếu (chịu được AI sót dấu; khớp 1 người thì chọn, không khớp thì gợi ý người mới, mơ hồ thì hỏi) → soát cạnh ảnh gốc → ghi; file FHIR (JSON/XML) → ghi thẳng. Dưới đó là phiếu chưa lưu (sửa/xoá) và các lần đã lưu (xem/xoá) |
+| `/nhac-thuoc` · `/bac-si` · `/boi-thuong` · `/nguoi-dung` | Nhắc uống thuốc (`.ics`), danh bạ bác sĩ, bồi thường, tài khoản |
 
 **Ngưỡng của chỉ số** lấy theo thứ tự: đánh giá ghi trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng tham khảo
 chung cho người lớn (huyết áp dưới 140/90; BMI theo chuẩn châu Á; HbA1c; mỡ máu; đường huyết lúc đói). Giao diện

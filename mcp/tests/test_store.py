@@ -228,13 +228,19 @@ def test_web_app_end_to_end_on_local_store(db, tmp_path, monkeypatch):
     assert r.status_code == 303 and auth.COOKIE in r.cookies
     mid = run(HealthRecords(LocalStore("nha_a")).members())[0]["id"]
     for url in ["/", f"/thanh-vien/{mid}", f"/thanh-vien/{mid}/tien-su", f"/thanh-vien/{mid}/xet-nghiem",
-                f"/thanh-vien/{mid}/xet-nghiem/14749-6", f"/thanh-vien/{mid}/dong-thoi-gian", "/bac-si", "/nguon",
+                f"/thanh-vien/{mid}/xet-nghiem/14749-6", f"/thanh-vien/{mid}/dong-thoi-gian", "/bac-si", "/nhap-phieu",
                 f"/nguon/{sid}", f"/ban-ghi/{sid}/o2", f"/ban-ghi/{sid}/e1", "/nguoi-dung", "/khac", "/nhac-thuoc"]:
         resp = client.get(url, follow_redirects=False)
         assert resp.status_code == 200, (url, resp.status_code, resp.text[:300])
-    up = client.post("/nguon", files={"bundle": ("them.json", bundle(obs("o9", "2026-11-18", 6.0)), "application/json")},
+    up = client.post("/nhap-phieu", files={"files": ("them.json", bundle(obs("o9", "2026-11-18", 6.0)), "application/json")},
                      follow_redirects=False)
     assert up.status_code == 303 and len(run(LocalStore("nha_a").list_sources())) == 2
+    old = client.get("/nguon", follow_redirects=False)                      # đường dẫn cũ chuyển về trang Nhập hồ sơ
+    assert old.status_code == 303 and old.headers["location"].startswith("/nhap-phieu")
+    mixed = client.post("/nhap-phieu", data={"member": "__new__", "new_name": "X"}, follow_redirects=False,
+                        files=[("files", ("a.json", bundle(obs("o8", "2026-11-18", 5.0)), "application/json")),
+                               ("files", ("b.pdf", b"%PDF-1.4 x", "application/pdf"))])
+    assert mixed.status_code == 400 and "một loại" in mixed.text and len(run(LocalStore("nha_a").list_sources())) == 2
     r = client.post("/nguoi-dung", data={"username": "chau", "password": "12345678", "password2": "12345678",
                                          "full_name": "Cháu"}, follow_redirects=False)
     assert r.status_code == 303 and any(u["username"] == "chau" for u in run(LocalStore("nha_a").list_users()))

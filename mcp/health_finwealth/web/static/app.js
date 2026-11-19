@@ -31,6 +31,17 @@ document.addEventListener("change", (ev) => {
   }
 });
 
+// Trang Nhập hồ sơ: chọn file FHIR (.json/.xml) thì không cần chọn người hay AI (người bệnh nằm trong file)
+document.addEventListener("change", (ev) => {
+  if (!ev.target.matches("#import-form input[type=file]")) return;
+  const form = ev.target.form;
+  const names = [...ev.target.files].map((f) => f.name.toLowerCase());
+  const fhir = names.length > 0 && names.every((n) => n.endsWith(".json") || n.endsWith(".xml"));
+  form.querySelectorAll("[data-for=paper]").forEach((box) => { box.hidden = fhir; });
+  const sel = form.querySelector("#member");
+  if (sel) sel.required = !fhir;
+});
+
 // Nút gửi: chống bấm hai lần khi AI đang đọc phiếu
 document.addEventListener("submit", (ev) => {
   const btn = ev.submitter;

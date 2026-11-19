@@ -9,7 +9,7 @@
 {% block main %}
 <div class="toolbar" style="margin-bottom:4px">
   {% if member %}<a class="crumb" href="/thanh-vien/{{ member.id }}">{{ icon('back') }} {{ member.name }}</a>{% endif %}
-  <a class="crumb" href="/nguon/{{ sid }}?loai={{ rtype }}">{{ icon('folder') }} Nguồn chứa bản ghi này</a>
+  <a class="crumb" href="/nguon/{{ sid }}?loai={{ rtype }}">{{ icon('folder') }} Lần nhập chứa bản ghi này</a>
 </div>
 <div class="page-h">
   <span class="chip-ic {{ 'warn' if rtype == 'AllergyIntolerance' }}" style="width:42px;height:42px">{{ icon(TYPE_ICON.get(rtype, 'file')) }}</span>

@@ -6,6 +6,8 @@ import shutil
 import httpx
 import pytest
 
+from health_finwealth.vn_import.schema import ExtractedDocument
+
 from health_finwealth.vn_import import extract_ai, extract_openrouter as orx
 
 DOC_JSON = {"document_kind": "xet_nghiem", "document_date": "2026-11-12",
@@ -208,6 +210,26 @@ def test_manual_draft_can_be_read_by_ai_from_review_page(keys, tmp_path, monkeyp
     assert r.status_code == 303
     page = client.get(r.headers["location"]).text
     assert "chưa đọc được phiếu" in page and "LM Studio chưa chạy" in page and "Ảnh vẫn được giữ" in page
+
+    # «Tự nhận theo phiếu»: không chọn người, AI đọc tên trên phiếu → chưa có ai khớp → gợi ý người mới để soát
+    def reads_vinh(files, model=None, provider_id=None):
+        return ExtractedDocument.model_validate({"document_kind": "xet_nghiem", "document_date": "2026-11-03",
+                                                 "patient": {"name": "PHAN TN VINH", "birth_date": "1961-07-16",
+                                                             "gender": "male"}}), {"model": "m", "seconds": 1}
+    monkeypatch.setattr(extract_ai, "extract", reads_vinh)
+    r = client.post("/nhap-phieu", data={"member": "__auto__", "ai": "none"},
+                    files={"files": ("p.png", PNG, "image/png")}, follow_redirects=False)
+    assert r.status_code == 400 and "Tự nhận người bệnh cần" in r.text                  # tự nhận mà không có AI → báo rõ
+    r = client.post("/nhap-phieu", data={"member": "__auto__", "ai": "local"},
+                    files={"files": ("p2.png", PNG + b"2", "image/png")}, follow_redirects=False)
+    assert r.status_code == 303
+    d = importer.load_draft(r.headers["location"].rsplit("/", 1)[-1], "nha_a")
+    assert d["member"]["auto"] and d["member"]["existing"] is False
+    assert d["member"]["name"] == "Phan Tn Vinh" and d["member"]["birth_date"] == "1961-07-16"
+    assert any("NGƯỜI MỚI" in w["message"] for w in d["warnings"])
+    page = client.get(r.headers["location"]).text
+    assert "Duyệt phiếu của Phan Tn Vinh" in page and "Tự nhận theo tên trên phiếu" in page
+    assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong" and "thành viên" in w["message"]]  # chỉ nhắc, không chặn
 
 
 def test_provider_options_and_default_choice(keys, monkeypatch):

@@ -15,11 +15,10 @@
 {% set on_more = path.startswith('/khac') or path.startswith('/nguoi-dung') %}
 {% set nav = [
   ('/', 'dashboard', 'Tổng quan', on_home),
-  ('/nhap-phieu', 'file-plus', 'Nhập phiếu', path.startswith('/nhap-phieu')),
+  ('/nhap-phieu', 'file-plus', 'Nhập hồ sơ', path.startswith('/nhap-phieu') or path.startswith('/nguon') or path.startswith('/ban-ghi')),
   ('/nhac-thuoc', 'pill', 'Uống thuốc', path.startswith('/nhac-thuoc')),
   ('/boi-thuong', 'receipt', 'Bồi thường', path.startswith('/boi-thuong')),
   ('/bac-si', 'stethoscope', 'Bác sĩ', path.startswith('/bac-si')),
-  ('/nguon', 'folder', 'Nguồn hồ sơ', path.startswith('/nguon') or path.startswith('/ban-ghi')),
   ('/khac', 'menu', 'Khác', on_more),
 ] %}
 <header class="topbar">
@@ -31,7 +30,7 @@
 </header>
 <nav class="tabbar" aria-label="Chính">
   {% for href, ic, label, on in nav if href in ('/', '/nhap-phieu', '/nhac-thuoc', '/boi-thuong', '/khac') %}
-  <a href="{{ href }}" class="{{ 'on' if on or (href == '/khac' and (path.startswith('/bac-si') or path.startswith('/nguon') or path.startswith('/ban-ghi'))) }}">{{ icon(ic) }}<span>{{ label }}</span></a>
+  <a href="{{ href }}" class="{{ 'on' if on or (href == '/khac' and path.startswith('/bac-si')) }}">{{ icon(ic) }}<span>{{ label }}</span></a>
   {% endfor %}
 </nav>
 {% endif %}

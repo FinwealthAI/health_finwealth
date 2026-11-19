@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from datetime import date
 from typing import Any
 
@@ -19,6 +20,44 @@ NUM = re.compile(r"^\s*(<=|>=|≤|≥|<|>)?\s*(-?\d+(?:[.,]\d+)?)\s*$")
 RANGE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*(?:-|–|—|~|đến|den)\s*(-?\d+(?:[.,]\d+)?)\s*$")
 BOUND = re.compile(r"^\s*(<=|>=|≤|≥|<|>)\s*(-?\d+(?:[.,]\d+)?)\s*$")
 COMPARATOR = {"≤": "<=", "≥": ">=", "<": "<", ">": ">", "<=": "<=", ">=": ">="}
+
+
+def lenient_name_check(member: dict, on_doc_birth: str | None) -> bool:
+    """Có được bỏ qua lỗi chính tả/dấu của AI khi so tên không: có, trừ khi năm sinh đã biết ở cả phiếu lẫn thành viên
+    mà lại khác nhau (hai người tên gần giống nhau, vd «Văn An» sinh 1980 và «Văn Anh» sinh 1975)."""
+    mb = str(member.get("birth_date") or "")[:4]
+    return not (on_doc_birth and mb and on_doc_birth[:4] != mb)
+
+
+def _edit1(x: str, y: str) -> bool:
+    """Hai từ khác nhau đúng một ký tự (thêm/bớt/đổi) — kiểu AI sót một dấu."""
+    if abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) > len(y):
+        x, y = y, x
+    i = 0
+    while i < len(x) and x[i] == y[i]:
+        i += 1
+    return x[i:] == y[i + 1:] or x[i + 1:] == y[i + 1:]
+
+
+def _token_close(x: str, y: str) -> bool:
+    """Cùng một từ, hoặc gõ cụt (là phần đầu của từ kia), hoặc lệch một ký tự (từ dài từ 3 ký tự)."""
+    return x == y or x.startswith(y) or y.startswith(x) or (min(len(x), len(y)) >= 2 and _edit1(x, y))
+
+
+def names_match(doc_name: str, member_name: str, lenient: bool = False) -> bool:
+    """Tên trên phiếu có là của thành viên đã chọn không (bỏ dấu, không phân biệt hoa thường, cho phép thiếu tên đệm).
+    `lenient`: nới thêm cho AI đọc sót/sai một vài ký tự (vd «PHAN TN VINH» thay vì «PHAN TẤN VINH»)."""
+    a, b = fold(doc_name), fold(member_name)
+    if a == b or set(a.split()) <= set(b.split()) or set(b.split()) <= set(a.split()):
+        return True
+    if not lenient:
+        return False
+    ta, tb = a.split(), b.split()
+    if len(ta) == len(tb) and all(_token_close(x, y) for x, y in zip(ta, tb)):
+        return True
+    return SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio() >= 0.85
 
 
 def to_number(text: str) -> float | None:
@@ -118,8 +157,7 @@ def normalize(doc: ExtractedDocument, member: dict[str, Any], today: date | None
     # --- người bệnh trên phiếu có đúng thành viên được chọn
     on_doc = doc.patient
     if on_doc.name and member.get("name"):
-        a, b = fold(on_doc.name), fold(member["name"])
-        if a != b and not (set(a.split()) <= set(b.split()) or set(b.split()) <= set(a.split())):
+        if not names_match(on_doc.name, member["name"], lenient_name_check(member, on_doc.birth_date)):
             out.warn("nghiem_trong", f"Tên trên phiếu «{on_doc.name}» KHÁC thành viên đã chọn «{member['name']}».")
     elif not on_doc.name:
         out.warn("kiem_tra", "Phiếu không ghi (hoặc không đọc được) tên người bệnh — kiểm tra đúng người.")

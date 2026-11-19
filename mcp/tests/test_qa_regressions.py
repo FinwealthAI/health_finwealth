@@ -191,6 +191,16 @@ def test_web_security_fixes_end_to_end(db):
     assert "sandbox" in f.headers["content-security-policy"]
     r = c.post(f"/nhap-phieu/{did}", data={"action": "ai", "ai": "none"})
     assert r.status_code == 200 and "Chọn một AI" in r.text
+    # gõ nhầm tên người mới lúc tạo bản nháp → sửa được ngay trên trang soát, hết cảnh báo lệch tên
+    r = c.post(f"/nhap-phieu/{did}", data={"action": "save", "member.name": "Trần Thị Mai", "member.birth_date": "1961-07-16",
+                                           "member.gender": "female", "patient.name": "Trần Thị Mai",
+                                           "patient.birth_date": "1961-07-16", "patient.gender": "female"},
+               follow_redirects=False)
+    assert r.status_code in (200, 303), r.text[:300]
+    from health_finwealth.vn_import import importer as _imp
+    d = _imp.load_draft(did, "nha_a")
+    assert d["member"]["name"] == "Trần Thị Mai" and d["member"]["birth_date"] == "1961-07-16"
+    assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong" and "KHÁC" in w["message"]]
     r = c.post(f"/boi-thuong/{cid}", data={"status": "da_nop", "back": "//evil.com"}, follow_redirects=False)
     assert r.headers["location"] == "/boi-thuong"
     assert c.get("/boi-thuong?nam=abc").status_code == 200

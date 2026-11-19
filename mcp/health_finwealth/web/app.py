@@ -295,20 +295,51 @@ def build(settings: Settings):
         return RedirectResponse(f"/thanh-vien/{m['id']}#bao-hiem", status_code=303)
 
     # ---------------------------------------------------------- nhập phiếu
+    async def source_items(ctx: Ctx) -> list[dict]:
+        """Các lần đã nhập vào hồ sơ (mới nhất trước), kèm số bản ghi theo loại."""
+        sources = await ctx.client.list_sources()
+        summaries = await asyncio.gather(*[ctx.client.source_summary(s["id"]) for s in sources])
+        items = []
+        for s, sm in zip(sources, summaries):
+            counts = {c["resource_type"]: c["count"] for c in sm.get("resource_type_counts") or []}
+            pat = (sm.get("patient") or {}).get("resource_raw") or {}
+            items.append({"id": s["id"], "kind": {"manual": "Tải lên"}.get(s.get("platform_type"), "Cổng bệnh viện"),
+                          "created": (s.get("created_at") or "")[:10],
+                          "patient": best_name(pat.get("name")),
+                          "total": sum(counts.values()),
+                          "counts": sorted(counts.items(), key=lambda kv: -kv[1])})
+        items.sort(key=lambda x: x["created"], reverse=True)
+        return items
+
     async def import_new(request: Request, ctx: Ctx) -> Response:
         members = await ctx.records.members()
         if request.method == "GET":
             opts = await asyncio.to_thread(extract_ai.providers)
             return render(request, "import_new.html", ctx, members=members, drafts=importer.list_drafts(ctx.user),
+                          sources=await source_items(ctx),
                           ai_opts=opts, ai_choice=extract_ai.default_choice(opts, request.cookies.get(AI_COOKIE)),
                           preset=request.query_params.get("member"))
         f = await form_of(request)
+        uploads = [u for u in f.getlist("files") if getattr(u, "filename", "")]
+        is_fhir = [os.path.splitext(u.filename)[1].lower() in (".json", ".xml") for u in uploads]
+        if any(is_fhir):  # file hồ sơ chuẩn FHIR: ghi thẳng, người bệnh nằm trong file nên không cần chọn người, không qua AI
+            if not all(is_fhir):
+                raise ValueError("Mỗi lần chỉ nhập một loại: hoặc ảnh/PDF phiếu khám, hoặc file hồ sơ FHIR (JSON/XML).")
+            for up in uploads:
+                data = await up.read()
+                if len(data) > MAX_UPLOAD * 3:
+                    raise ValueError(f"File {up.filename} lớn hơn 45 MB.")
+                await ctx.client.upload_bundle(data, filename=os.path.basename(up.filename))
+            return RedirectResponse("/nhap-phieu#da-luu", status_code=303)
+        auto = f.get("member") == "__auto__"   # tự nhận người bệnh theo tên + năm sinh AI đọc trên phiếu
+        if auto and (not uploads or ai_choice_of(f) == "none"):
+            raise ValueError("Tự nhận người bệnh cần ảnh/PDF và một AI để đọc phiếu — hoặc chọn thẳng thành viên.")
         new_member = None
         if f.get("member") == "__new__":
             new_member = {"name": (f.get("new_name") or "").strip(), "birth_date": (f.get("new_birth") or "").strip() or None,
                           "gender": f.get("new_gender") or None}
-        member = await importer.resolve_target_member(ctx.records, None if new_member else f.get("member"), new_member)
-        uploads = [u for u in f.getlist("files") if getattr(u, "filename", "")]
+        member = None if auto else await importer.resolve_target_member(
+            ctx.records, None if new_member else f.get("member"), new_member)
         folder = ledger.DB_PATH.parent / "files" / f"upload-{secrets.token_hex(6)}"
         saved = []
         if uploads:
@@ -334,9 +365,15 @@ def build(settings: Settings):
                 mode = "api"
             except extract_ai.ExtractionError as exc:  # AI lỗi: VẪN giữ ảnh + tạo bản nháp, báo lỗi trên trang soát
                 meta = {"ai_error": str(exc), "via": choice}
+        notes, cands = [], []
+        if auto:
+            if doc is None:   # AI lỗi → chưa nhận ra người; vẫn giữ ảnh trong bản nháp để đọc lại hoặc nhập tay
+                doc = ExtractedDocument(document_kind="khac", patient=PatientOnDocument())
+            member, cands, notes = importer.guess_member(members, doc)
         if doc is None:
             doc = ExtractedDocument(document_kind="khac", patient=PatientOnDocument(name=member["name"]))
-        draft = importer.create_draft(doc, member, saved, mode=mode, meta=meta, owner=ctx.user)
+        draft = importer.create_draft(doc, member, saved, mode=mode, meta=meta, owner=ctx.user,
+                                      notes=notes, candidates=cands)
         return remember_ai(RedirectResponse(f"/nhap-phieu/{draft['id']}", status_code=303), choice)
 
     async def import_review(request: Request, ctx: Ctx) -> Response:
@@ -360,21 +397,35 @@ def build(settings: Settings):
                     doc, meta = await asyncio.to_thread(extract_ai.extract, files, None, choice)
                 except extract_ai.ExtractionError as exc:
                     return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
-                importer.update_draft(did, doc, ctx.user, mode="api", meta=meta)
+                member, notes = None, None
+                if draft["member"].get("auto"):
+                    member, _, notes = importer.guess_member(await ctx.records.members(), doc)
+                importer.update_draft(did, doc, ctx.user, mode="api", meta=meta, member=member, notes=notes)
                 return remember_ai(RedirectResponse(f"/nhap-phieu/{did}", status_code=303), choice)
             try:
                 doc = forms.parse(f)
             except ValueError as exc:
                 draft = importer.load_draft(did, ctx.user)
                 return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
-            importer.update_draft(did, doc, ctx.user)
+            target = None
+            if (f.get("member.name") or "").strip():   # người được ghi hồ sơ sửa được; trùng tên + năm sinh với thành viên có sẵn thì gộp vào
+                try:
+                    target = await importer.resolve_target_member(
+                        ctx.records, None, {"name": f.get("member.name"), "birth_date": f.get("member.birth_date"),
+                                            "gender": f.get("member.gender") or None})
+                except importer.ImportError_ as exc:
+                    draft = importer.load_draft(did, ctx.user)
+                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
+            importer.update_draft(did, doc, ctx.user, member=target)
             if action == "commit":
                 target = importer.load_draft(did, ctx.user)["member"]
                 try:
                     result = await importer.commit(ctx.client, did, force=bool(f.get("force")), owner=ctx.user)
                 except importer.ImportError_ as exc:
                     draft = importer.load_draft(did, ctx.user)
-                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
+                    msg = str(exc).replace("chắc chắn đúng thì commit với force=true.",
+                                           "sửa lại cho đúng, hoặc chắc chắn đúng thì tick ô «vẫn ghi» rồi ghi lại.")
+                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=msg)
                 med_cta = None
                 if doc.medications and doc.diagnoses:  # có bệnh + toa thuốc → mời lập lịch nhắc uống thuốc
                     med_cta = {"member": member_id(target["name"], target.get("birth_date")),
@@ -548,29 +599,7 @@ def build(settings: Settings):
 
     # ---------------------------------------------------------- bước 5: nguồn hồ sơ, người dùng, khác
     async def sources_page(request: Request, ctx: Ctx) -> Response:
-        if request.method == "POST":
-            f = await form_of(request)
-            up = f.get("bundle")
-            if not getattr(up, "filename", ""):
-                raise ValueError("Chọn file FHIR (JSON/XML) để tải lên.")
-            data = await up.read()
-            if len(data) > MAX_UPLOAD * 3:
-                raise ValueError("File lớn hơn 45 MB.")
-            await ctx.client.upload_bundle(data, filename=os.path.basename(up.filename))
-            return RedirectResponse("/nguon", status_code=303)
-        sources = await ctx.client.list_sources()
-        summaries = await asyncio.gather(*[ctx.client.source_summary(s["id"]) for s in sources])
-        items = []
-        for s, sm in zip(sources, summaries):
-            counts = {c["resource_type"]: c["count"] for c in sm.get("resource_type_counts") or []}
-            pat = (sm.get("patient") or {}).get("resource_raw") or {}
-            items.append({"id": s["id"], "kind": {"manual": "Tải lên"}.get(s.get("platform_type"), "Cổng bệnh viện"),
-                          "created": (s.get("created_at") or "")[:10],
-                          "patient": best_name(pat.get("name")),
-                          "total": sum(counts.values()),
-                          "counts": sorted(counts.items(), key=lambda kv: -kv[1])})
-        items.sort(key=lambda x: x["created"], reverse=True)
-        return render(request, "sources.html", ctx, items=items)
+        return RedirectResponse("/nhap-phieu#da-luu", status_code=303)   # đường dẫn cũ: nay gộp vào trang Nhập hồ sơ
 
     async def source_detail(request: Request, ctx: Ctx) -> Response:
         sid = request.path_params["sid"]
@@ -585,7 +614,7 @@ def build(settings: Settings):
 
     async def source_delete(request: Request, ctx: Ctx) -> Response:
         await ctx.client.delete_source(request.path_params["sid"])
-        return RedirectResponse("/nguon", status_code=303)
+        return RedirectResponse("/nhap-phieu#da-luu", status_code=303)
 
     async def users_page(request: Request, ctx: Ctx) -> Response:
         me = await ctx.client.me()
@@ -815,7 +844,7 @@ def build(settings: Settings):
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
         ("/ban-ghi/{sid}/{rid}", record_page, ("GET",)),
         ("/ban-ghi/{sid}/{rid}/tep/{idx:int}", record_attachment, ("GET",)),
-        ("/nguon", sources_page, ("GET", "POST")),
+        ("/nguon", sources_page, ("GET",)),
         ("/nguon/{sid}", source_detail, ("GET",)),
         ("/nguon/{sid}/xoa", source_delete, ("POST",)),
         ("/nguoi-dung", users_page, ("GET", "POST")),
