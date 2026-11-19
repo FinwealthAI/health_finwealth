@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_charts.html" as ch %}
+{% block title %}{{ g.name }} · {{ m.name }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('back') }} Xét nghiệm &amp; chỉ số của {{ m.name }}</a>
+<h1>{{ g.name }}</h1>
+<p class="muted small">{% if g.code %}LOINC {{ g.code }} · {% endif %}{{ g.points|length }} lần đo{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</p>
+
+{% if c %}
+<div class="card">{{ ch.trend(c, g.name, ('Tham chiếu ' ~ g.ref) if g.ref else '', 860) }}</div>
+{% elif g.points|length < 2 %}
+<div class="card empty">Mới có một lần đo — cần ít nhất hai lần để vẽ xu hướng.</div>
+{% endif %}
+
+<h2>Các lần đo</h2>
+<div class="card">
+  <table class="table">
+    <thead><tr><th>Ngày</th><th class="r">Kết quả</th></tr></thead>
+    <tbody>{% for p in g.points|reverse %}<tr><td>{{ p.date|dmy }}</td>
+      <td class="r num" style="{{ 'color:var(--warn);font-weight:600' if p.flag }}">{% if p.flag %}{{ icon('alert') }} {% endif %}{{ p.value }}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endblock %}

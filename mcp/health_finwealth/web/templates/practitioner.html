@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_prac.html" import prac_fields %}
+{% block title %}{{ g.name }} · Bác sĩ{% endblock %}
+{% block main %}
+{% set i = g.info %}
+<a class="crumb" href="/bac-si">{{ icon('back') }} Bác sĩ</a>
+<div class="page-h">
+  <span class="avatar lg">{{ (g.name|short_name)[:1]|upper }}</span>
+  <div style="flex:1;min-width:200px"><h1 style="margin:0">{{ g.name }}</h1>
+    <span class="muted">{{ [i.specialty, g.facility]|select|join(' · ') or 'Chưa rõ chuyên khoa' }}</span></div>
+  <form method="post"><input type="hidden" name="action" value="favorite">
+    <button class="btn sm ghost">{{ icon('star', 'fill' if g.favorite else '') }} {{ 'Đã yêu thích' if g.favorite else 'Yêu thích' }}</button></form>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('user') }}</span><h3>Liên hệ</h3></div>
+    <table class="table detail">
+      <tr><th>Điện thoại</th><td>{% for p in i.phones or [] %}<a href="tel:{{ p }}">{{ p }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">—</span>{% endfor %}</td></tr>
+      <tr><th>Email</th><td>{% for e in i.emails or [] %}<a href="mailto:{{ e }}">{{ e }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">—</span>{% endfor %}</td></tr>
+      <tr><th>Nơi làm việc</th><td>{{ i.workplace or g.facility or '—' }}</td></tr>
+      <tr><th>Địa chỉ</th><td>{{ i.address or '—' }}</td></tr>
+      {% if i.ids %}<tr><th>Mã định danh</th><td>{{ i.ids|join(' · ') }}</td></tr>{% endif %}
+      {% if i.note %}<tr><th>Ghi chú</th><td>{{ i.note }}</td></tr>{% endif %}
+      {% if g.display_names|length > 1 %}<tr><th>Tên trên các phiếu</th><td class="small">{{ g.display_names|join(' · ') }}</td></tr>{% endif %}
+    </table>
+    <div class="small muted" style="margin-top:8px">
+      {{ icon('info') }} {% if g.card %}Có thông tin do bạn nhập{% if g.records %}; phần còn thiếu lấy từ hồ sơ gốc ({{ g.records|length }} bản ghi){% endif %}.
+      {% else %}Thông tin lấy từ phiếu khám / hồ sơ gốc ({{ g.records|length }} bản ghi). Điền bên dưới để bổ sung — không đụng vào hồ sơ y khoa.{% endif %}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span class="chip-ic info">{{ icon('bars') }}</span><h3>Tóm tắt</h3></div>
+    <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
+      <div class="kpi" style="border:0;padding:0"><div class="body"><div class="lbl">Lần khám</div><div class="val">{{ g.visits|length }}</div></div></div>
+      <div class="kpi" style="border:0;padding:0"><div class="body"><div class="lbl">Gần nhất</div><div class="val" style="font-size:18px">{{ g.last_visit|dmy if g.last_visit else '—' }}</div></div></div>
+    </div>
+    {% if g.members %}<div class="sec"><h4>Đã khám cho</h4><div class="al-list">{% for n in g.members %}<span class="al">{{ icon('user') }}{{ n }}</span>{% endfor %}</div></div>{% endif %}
+  </div>
+</div>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('history') }} Lịch sử khám</h2>
+<div class="card">
+  {% if g.visits %}<ul class="plain">{% for v in g.visits %}<li class="row"><span><b class="num">{{ v.date|dmy }}</b> ·
+    <a href="/thanh-vien/{{ v.member_id }}">{{ v.member }}</a> — <a href="/ban-ghi/{{ v.sid }}/{{ v.rid }}">{{ v.facility or v.type or 'Lần khám' }}</a>
+    {% if v.reason %}<span class="small muted">· {{ v.reason }}</span>{% endif %}</span></li>{% endfor %}</ul>
+  {% else %}<div class="empty">{{ icon('hospital') }}Chưa có lần khám nào ghi tên người này.</div>{% endif %}
+</div>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('pencil') }} {{ 'Sửa thông tin' if g.card else 'Bổ sung thông tin liên hệ' }}</h2>
+<form class="card" method="post">
+  <input type="hidden" name="action" value="save">
+  {{ prac_fields(i, g.name) }}
+  <div class="actions"><button class="btn">{{ icon('check') }} Lưu</button></div>
+</form>
+{% if g.card %}
+<form method="post" style="margin-top:10px"><input type="hidden" name="action" value="delete">
+  <button class="btn danger sm" data-confirm="Xoá thông tin bạn đã nhập cho {{ g.name }}? Hồ sơ y khoa và lịch sử khám không bị ảnh hưởng.">{{ icon('trash') }} Xoá thông tin đã nhập</button></form>
+{% endif %}
+{% endblock %}

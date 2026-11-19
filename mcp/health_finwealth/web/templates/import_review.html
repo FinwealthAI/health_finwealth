@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Duyệt phiếu · {{ APP_NAME }}{% endblock %}
+
+{% macro inp(name, value, label='', ph='', cls='', type='text', mode='') -%}
+<div class="{{ cls }}">{% if label %}<label>{{ label }}</label>{% endif %}
+  <input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}" placeholder="{{ ph }}"{% if mode %} inputmode="{{ mode }}"{% endif %}></div>
+{%- endmacro %}
+{% macro sel(name, value, options, label='', cls='') -%}
+<div class="{{ cls }}">{% if label %}<label>{{ label }}</label>{% endif %}
+  <select name="{{ name }}"><option value="">—</option>{% for k, v in options.items() %}<option value="{{ k }}" {{ 'selected' if k == value }}>{{ v }}</option>{% endfor %}</select></div>
+{%- endmacro %}
+{% macro delbox(name) -%}<label class="del"><input type="checkbox" name="{{ name }}._delete"> xoá</label>{%- endmacro %}
+
+{% macro lab_row(i, r) -%}
+<div class="rowedit lab">
+  {{ inp('lab_results.' ~ i ~ '.name', r.name, ph='Tên xét nghiệm', cls='wide') }}
+  {{ inp('lab_results.' ~ i ~ '.value', r.value, ph='Kết quả') }}
+  {{ inp('lab_results.' ~ i ~ '.unit', r.unit, ph='Đơn vị') }}
+  {{ inp('lab_results.' ~ i ~ '.reference_range', r.reference_range, ph='Tham chiếu') }}
+  {{ sel('lab_results.' ~ i ~ '.flag', r.flag, FLAGS) }}
+  {{ inp('lab_results.' ~ i ~ '.group', r.group, ph='Nhóm') }}
+  <input type="hidden" name="lab_results.{{ i }}.loinc" value="{{ r.loinc or '' }}">
+  <input type="hidden" name="lab_results.{{ i }}.method_or_note" value="{{ r.method_or_note or '' }}">
+  {{ delbox('lab_results.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro med_row(i, r) -%}
+<div class="rowedit med">
+  {{ inp('medications.' ~ i ~ '.name', r.name, ph='Tên thuốc + hàm lượng', cls='wide') }}
+  {{ inp('medications.' ~ i ~ '.dosage', r.dosage, ph='Cách dùng', cls='wide') }}
+  {{ inp('medications.' ~ i ~ '.quantity', r.quantity, ph='Số lượng') }}
+  {{ inp('medications.' ~ i ~ '.duration_days', r.duration_days, ph='Số ngày', mode='numeric') }}
+  <input type="hidden" name="medications.{{ i }}.active_ingredient" value="{{ r.active_ingredient or '' }}">
+  {{ delbox('medications.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro dx_row(i, r) -%}
+<div class="rowedit dx">
+  {{ inp('diagnoses.' ~ i ~ '.name', r.name, ph='Chẩn đoán', cls='wide') }}
+  {{ inp('diagnoses.' ~ i ~ '.icd10', r.icd10, ph='Mã ICD-10') }}
+  <label class="del"><input type="checkbox" name="diagnoses.{{ i }}.is_primary" {{ 'checked' if r.is_primary }}> bệnh chính</label>
+  <label class="del"><input type="checkbox" name="diagnoses.{{ i }}.is_chronic" {{ 'checked' if r.is_chronic }}> mạn tính</label>
+  {{ delbox('diagnoses.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro vital_row(i, r) -%}
+<div class="rowedit vital">
+  {{ sel('vital_signs.' ~ i ~ '.kind', r.kind, VITAL_KINDS) }}
+  {{ inp('vital_signs.' ~ i ~ '.value', r.value, ph='Giá trị (HA: 130/85)') }}
+  {{ inp('vital_signs.' ~ i ~ '.unit', r.unit, ph='Đơn vị') }}
+  {{ delbox('vital_signs.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro img_row(i, r) -%}
+<div class="rowedit img">
+  {{ inp('imaging_or_procedures.' ~ i ~ '.name', r.name, ph='Siêu âm / X-quang / nội soi…', cls='wide') }}
+  {{ inp('imaging_or_procedures.' ~ i ~ '.findings', r.findings, ph='Mô tả', cls='wide') }}
+  {{ inp('imaging_or_procedures.' ~ i ~ '.conclusion', r.conclusion, ph='Kết luận', cls='wide') }}
+  {{ delbox('imaging_or_procedures.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro line_row(i, r) -%}
+<div class="rowedit line">
+  {{ inp('billing.lines.' ~ i ~ '.description', r.description, ph='Nội dung', cls='wide') }}
+  {{ inp('billing.lines.' ~ i ~ '.amount', r.amount, ph='Thành tiền', mode='numeric') }}
+  {{ delbox('billing.lines.' ~ i) }}
+</div>
+{%- endmacro %}
+{% macro section(id, title, items, row) -%}
+<div class="card" id="{{ id }}" style="margin-top:12px">
+  <div class="row"><h3>{{ title }} <span class="small muted">({{ items|length }})</span></h3>
+    <a href="#" class="small" data-add-row="{{ id }}">＋ thêm dòng</a></div>
+  <div class="rows" style="margin-top:8px">{% for r in items %}{{ row(loop.index0, r) }}{% endfor %}</div>
+  <template>{{ row('__i__', {}) }}</template>
+</div>
+{%- endmacro %}
+
+{% block main %}
+{% set m = draft.member %}{% set b = doc.billing or {} %}
+<p class="small"><a href="/nhap-phieu">← Phiếu chưa lưu</a></p>
+<h1>Duyệt phiếu của {{ m.name }}</h1>
+{% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
+{% if draft.warnings %}
+<div class="card" style="margin-bottom:12px"><h3>Cần kiểm tra</h3>
+  <ul class="warnings small" style="margin:6px 0 0;padding-left:18px">
+  {% for w in draft.warnings %}<li style="color:{{ 'var(--warn)' if w.level == 'nghiem_trong' else ('var(--amber)' if w.level == 'kiem_tra' else 'var(--muted)') }}">
+    {{ '⛔' if w.level == 'nghiem_trong' else ('⚠️' if w.level == 'kiem_tra' else 'ℹ️') }} {{ w.message }}</li>{% endfor %}
+  </ul></div>
+{% endif %}
+{% set ai_opts = ai_providers() if draft.files else [] %}
+{% set can_ai = ai_opts | selectattr('available') | list %}
+{% set via = {'local': 'model trên máy', 'openrouter': 'OpenRouter', 'gemini': 'Gemini'} %}
+{% if draft.meta and draft.meta.ai_error %}<div class="alert warn small ic-row">{{ icon('alert') }}<div><b>AI ({{ via.get(draft.meta.via, draft.meta.via) }}) chưa đọc được phiếu:</b>
+  {{ draft.meta.ai_error }}<br>Ảnh vẫn được giữ — chọn AI khác bên dưới để đọc lại, hoặc nhập tay theo ảnh.</div></div>
+{% elif draft.mode == 'api' %}<div class="alert info small ic-row">{{ icon('sparkles') }}<div>AI đã đọc phiếu này{% if draft.meta and draft.meta.model %}
+  <span class="muted">({{ via.get(draft.meta.via, '') }}{{ ' · ' if draft.meta.via }}{{ draft.meta.model }}{% if draft.meta.seconds %}, {{ draft.meta.seconds }} giây{% endif %})</span>{% endif %} — đối chiếu từng con số với ảnh gốc trước khi ghi.</div></div>
+{% elif draft.files and not can_ai %}<div class="alert info small ic-row">{{ icon('info') }}<div>Chưa có AI nào dùng được (mở LM Studio, hoặc đặt OPENROUTER_API_KEY / GEMINI_API_KEY trong mcp/.env) — nhập tay theo ảnh bên cạnh.</div></div>{% endif %}
+
+<div class="review">
+  <form method="post" id="luu">
+    {% if can_ai %}{% from "_widgets.html" import ai_picker %}
+    <details class="card ai-box" {{ 'open' if draft.mode != 'api' or (draft.meta and draft.meta.ai_error) }}>
+      <summary>{{ icon('sparkles') }} {{ 'Đọc lại bằng AI khác' if draft.mode == 'api' else 'Để AI đọc phiếu này' }}</summary>
+      {{ ai_picker(ai_opts, ai_default(ai_opts, request.cookies.get('hf_ai')), 'Đọc bằng', False) }}
+      <button class="btn" name="action" value="ai" formnovalidate data-busy="AI đang đọc… (model trên máy có thể mất 1–2 phút)"
+        {% if doc.lab_results or doc.diagnoses or doc.medications %}data-confirm="AI sẽ đọc lại ảnh và THAY nội dung đang có trong bản nháp. Tiếp tục?"{% endif %}>{{ icon('sparkles') }} Đọc bằng AI đã chọn</button>
+    </details>
+    {% endif %}
+    <div class="card">
+      <h3>Thông tin chung</h3>
+      <div class="fields" style="margin-top:8px">
+        {{ sel('document_kind', doc.document_kind, KIND_LABEL, 'Loại giấy') }}
+        {{ inp('document_date', doc.document_date, 'Ngày (của phiếu)', type='date') }}
+        {{ sel('visit_kind', doc.visit_kind, VISIT_KINDS, 'Hình thức khám') }}
+        {{ inp('facility', doc.facility, 'Nơi khám', cls='wide') }}
+        {{ inp('department', doc.department, 'Khoa / phòng') }}
+        {{ inp('doctor', doc.doctor, 'Bác sĩ') }}
+        {{ inp('reason', doc.reason, 'Lý do khám', cls='wide') }}
+        {{ inp('follow_up_date', doc.follow_up_date, 'Hẹn tái khám', type='date') }}
+      </div>
+      <h3 style="margin-top:14px">Người bệnh ghi trên phiếu</h3>
+      <div class="fields" style="margin-top:8px">
+        {{ inp('patient.name', doc.patient.name, 'Họ tên') }}
+        {{ inp('patient.birth_date', doc.patient.birth_date, 'Ngày/năm sinh', ph='YYYY-MM-DD hoặc YYYY') }}
+        {{ sel('patient.gender', doc.patient.gender, {'male': 'Nam', 'female': 'Nữ'}, 'Giới tính') }}
+        {{ inp('patient.patient_code', doc.patient.patient_code, 'Mã bệnh nhân') }}
+      </div>
+    </div>
+
+    {{ section('sec-dx', 'Chẩn đoán', doc.diagnoses or [], dx_row) }}
+    {{ section('sec-lab', 'Xét nghiệm', doc.lab_results or [], lab_row) }}
+    {{ section('sec-vital', 'Chỉ số sinh tồn', doc.vital_signs or [], vital_row) }}
+    {{ section('sec-med', 'Thuốc', doc.medications or [], med_row) }}
+    {{ section('sec-img', 'Chẩn đoán hình ảnh / thăm dò', doc.imaging_or_procedures or [], img_row) }}
+
+    <div class="card" style="margin-top:12px">
+      <h3>Viện phí</h3>
+      <div class="fields" style="margin-top:8px">
+        {{ inp('billing.invoice_number', b.invoice_number, 'Số hoá đơn') }}
+        {{ inp('billing.invoice_date', b.invoice_date, 'Ngày hoá đơn', type='date') }}
+        {{ inp('billing.total_amount', b.total_amount, 'Tổng chi phí (đ)', mode='numeric') }}
+        {{ inp('billing.insurance_paid', b.insurance_paid, 'BHYT chi trả (đ)', mode='numeric') }}
+        {{ inp('billing.patient_paid', b.patient_paid, 'Gia đình trả (đ)', mode='numeric') }}
+      </div>
+    </div>
+    {{ section('sec-line', 'Dòng chi phí', b.lines or [], line_row) }}
+
+    <div class="card" style="margin-top:12px">
+      <div class="fields">
+        <div class="wide"><label>Kết luận / lời dặn</label><textarea name="conclusion">{{ doc.conclusion or '' }}</textarea></div>
+        <div class="wide"><label>Chỗ đọc không chắc (để nhớ kiểm lại)</label><textarea name="unreadable_notes">{{ doc.unreadable_notes or '' }}</textarea></div>
+      </div>
+    </div>
+
+    <div class="sticky-actions actions">
+      <button class="btn ghost" name="action" value="save">Lưu bản sửa</button>
+      <button class="btn" name="action" value="commit" data-busy="Đang ghi…">Ghi vào hồ sơ</button>
+      {% if draft.warnings | selectattr('level', 'equalto', 'nghiem_trong') | list %}
+      <label class="del" style="color:var(--warn)"><input type="checkbox" name="force"> Tôi đã kiểm tra các cảnh báo ⛔, vẫn ghi</label>
+      {% endif %}
+      <button class="btn danger" name="action" value="discard" data-confirm="Bỏ phiếu này?" formnovalidate>Bỏ</button>
+    </div>
+  </form>
+
+  <div class="viewer">
+    {% for f in draft.files %}
+      {% set url = '/nhap-phieu/' ~ draft.id ~ '/tep/' ~ loop.index0 %}
+      {% if f.lower().endswith('.pdf') %}<iframe src="{{ url }}" title="{{ f|basename }}"></iframe>
+      {% else %}<a href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" alt="Trang {{ loop.index }}"></a>{% endif %}
+      <div class="small muted" style="margin:4px 0 12px">{{ f|basename }}</div>
+    {% else %}
+      <div class="card empty">Không có file gốc (phiếu được nhập từ MCP không kèm file, hoặc nhập tay).</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

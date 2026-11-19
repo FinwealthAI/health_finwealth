@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Dòng thời gian · {{ m.name }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Dòng thời gian của {{ m.name }}</h1></div>
+{% if years|length > 1 %}
+<div class="chips">
+  <a class="chip {{ 'on' if year == 'all' }}" href="?nam=all">Tất cả ({{ total }})</a>
+  {% for y in years %}<a class="chip {{ 'on' if year == y }}" href="?nam={{ y }}">{{ y }}</a>{% endfor %}
+</div>
+{% endif %}
+{% if not days %}<div class="card empty">{{ icon('history') }}Chưa có hồ sơ nào trong khoảng này.</div>{% endif %}
+<ol class="timeline">
+{% for d in days %}
+  <li>
+    <div class="tl-date"><b>{{ d.date|dmy }}</b>{% if d.facilities %}<div class="small muted">{{ d.facilities|join(' · ') }}</div>{% endif %}</div>
+    <div class="card tl-body">
+      {% for g in d.groups %}
+      <div class="tl-group"><span class="badge">{{ icon({"Encounter":"hospital","Condition":"clipboard","MedicationRequest":"pill","DiagnosticReport":"flask","Procedure":"activity","Immunization":"syringe","DocumentReference":"file","AllergyIntolerance":"alert"}.get(g.type, "file")) }} {{ g.label }}</span>
+        {% for it in g['items'] %}<a class="tl-item" href="/ban-ghi/{{ it.sid }}/{{ it.rid }}">{{ it.text }}</a>{% endfor %}
+      </div>
+      {% endfor %}
+      {% if d.vitals %}
+      <div class="tl-group"><span class="badge">{{ icon('activity') }} Sinh tồn</span>
+        {% for o in d.vitals %}<a class="tl-item {{ 'flag' if o.flag }}" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endfor %}
+      </div>{% endif %}
+      {% if d.labs %}
+      <div class="tl-group"><span class="badge">{{ icon('flask') }} Xét nghiệm</span>
+        <span class="small">{{ d.labs|length }} chỉ số{% if d.abnormal %} · <span style="color:var(--warn)">{{ d.abnormal|length }} ngoài ngưỡng</span>{% endif %}</span>
+        {% for o in d.labs if o.flag %}<a class="tl-item flag" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endfor %}
+        <details><summary>Xem cả {{ d.labs|length }} chỉ số</summary>
+          {% for o in d.labs %}<a class="tl-item {{ 'flag' if o.flag }}" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endfor %}
+        </details>
+      </div>{% endif %}
+    </div>
+  </li>
+{% endfor %}
+</ol>
+{% endblock %}

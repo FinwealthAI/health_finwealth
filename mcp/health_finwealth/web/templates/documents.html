@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Tài liệu · {{ m.name }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Tài liệu của {{ m.name }}</h1></div>
+<p class="small muted">Phiếu gốc (ảnh, PDF) đã lưu kèm hồ sơ — mở được kể cả khi file trên máy đã bị xoá.</p>
+<div class="grid">
+{% for d in docs %}
+  <div class="card">
+    <div class="card-h"><span class="chip-ic info">{{ icon('file') }}</span><h3>{{ d.type }}</h3><span class="small muted">{{ d.date|dmy }}</span></div>
+    {% if d.description %}<div class="small muted">{{ d.description }}</div>{% endif %}
+    <div class="files" style="margin-top:6px">
+      {% for f in d.files %}{% if f.has %}<a href="/ban-ghi/{{ d.sid }}/{{ d.rid }}/tep/{{ f.i }}" target="_blank" rel="noopener">{{ icon('clip') }} {{ f.title }}</a>
+      {% else %}<span class="small muted">{{ f.title }} (không lưu kèm)</span>{% endif %}{% endfor %}
+    </div>
+    <a class="small" href="/ban-ghi/{{ d.sid }}/{{ d.rid }}">Xem chi tiết {{ icon('chevron') }}</a>
+  </div>
+{% else %}
+  <div class="card empty">{{ icon('file') }}Chưa có tài liệu nào. Phiếu nhập qua «Nhập phiếu» sẽ được lưu kèm ở đây.</div>
+{% endfor %}
+</div>
+{% endblock %}

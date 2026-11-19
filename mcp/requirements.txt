@@ -1,0 +1,10 @@
+# Health Finwealth (giao diện web + MCP + nhập phiếu + sổ bồi thường)
+mcp>=2.3,<3
+httpx>=0.28
+jinja2>=3.1
+python-multipart>=0.0.20
+uvicorn>=0.30
+google-genai==1.52.0
+# HF_BACKEND=local + HF_DB_KEY: mã hoá file DB (SQLCipher)
+sqlcipher3-binary==0.6.0
+pytest>=8

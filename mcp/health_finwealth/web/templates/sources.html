@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Nguồn hồ sơ · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="page-h"><h1>Nguồn hồ sơ</h1></div>
+<p class="small muted">Mỗi lần nhập phiếu hoặc tải một file hồ sơ lên là một nguồn. Nhập nhầm thì xoá đúng nguồn đó rồi nhập lại.</p>
+<div class="grid">
+{% for s in items %}
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('folder') }}</span><h3>{{ s.patient or 'Không rõ người bệnh' }}</h3><span class="badge">{{ s.kind }}</span></div>
+    <div class="small muted">Tạo {{ s.created|dmy }} · {{ s.total }} bản ghi</div>
+    <div class="small" style="margin-top:6px">{% for t, n in s.counts[:6] %}{{ TYPE_LABEL.get(t, t) }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}{% if s.counts|length > 6 %} · …{% endif %}</div>
+    <div class="actions" style="margin-top:10px">
+      <a class="btn ghost sm" href="/nguon/{{ s.id }}">{{ icon('search') }} Xem</a>
+      <form method="post" action="/nguon/{{ s.id }}/xoa">
+        <button class="btn danger sm" data-confirm="Xoá nguồn này và {{ s.total }} bản ghi bên trong? Không hoàn tác được. (Hồ sơ bồi thường đã tạo trong sổ vẫn giữ nguyên.)">{{ icon('trash') }} Xoá</button>
+      </form>
+    </div>
+  </div>
+{% else %}
+  <div class="card empty">Chưa có nguồn nào.</div>
+{% endfor %}
+</div>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('download') }} Tải lên file hồ sơ chuẩn FHIR</h2>
+<form class="card stack" method="post" enctype="multipart/form-data">
+  <p class="small muted" style="margin:0">Dành cho file hồ sơ điện tử chuẩn FHIR (JSON/XML) xuất từ hệ thống y tế. Phiếu giấy, ảnh, PDF thì dùng
+    <a href="/nhap-phieu">Nhập phiếu</a>.</p>
+  <input type="file" name="bundle" accept=".json,.xml,application/json,application/xml" required>
+  <div><button class="btn" data-busy="Đang xử lý…">Tải lên</button></div>
+</form>
+{% endblock %}

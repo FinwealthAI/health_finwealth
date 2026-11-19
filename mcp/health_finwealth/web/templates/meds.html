@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_widgets.html" import doses_block %}
+{% block title %}Uống thuốc · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="page-h"><h1>Nhắc uống thuốc</h1>
+  <div class="toolbar">
+    <a class="btn sm ghost" href="/nhac-thuoc/lich.ics">{{ icon('calendar') }} Tải lịch về điện thoại (.ics)</a>
+    <a class="btn sm" href="/nhac-thuoc/tao">{{ icon('plus') }} Thêm thuốc</a>
+  </div>
+</div>
+
+{% for s in sugg %}
+<div class="alert amber ic-row">{{ icon('pill') }}<div><b>{{ s.member.name }}</b> — lần khám {{ s.date|dmy }}{% if s.facility %} tại {{ s.facility }}{% endif %}:
+  chẩn đoán <b>{{ s.diagnoses|join(', ') }}</b>, đơn {{ s.todo|length }} thuốc ({{ s.todo|map(attribute='text')|join(', ')|truncate(90) }}) chưa có lịch nhắc.
+  <a href="/nhac-thuoc/tao?{{ {'member': s.member.id, 'ngay': s.date, 'noi': s.key[1]}|qs }}">Tạo lịch nhắc</a></div></div>
+{% endfor %}
+
+<div class="grid" style="margin-top:12px">
+  <div class="card" style="grid-column:1/-1">
+    <div class="card-h"><span class="chip-ic">{{ icon('clock') }}</span>{% set is_today = doses.day == today() %}<h3>{{ 'Hôm nay' if is_today else 'Ngày' }} · {{ doses.day|dmy }}</h3></div>
+    {% if doses.total %}{{ doses_block(doses, '/nhac-thuoc') }}
+    {% else %}<div class="empty">{{ icon('pill') }}Không có liều nào {{ 'hôm nay' if is_today else 'trong ngày này' }}.{% if not running %} Lập lịch từ đơn thuốc của lần khám, hoặc «Thêm thuốc».{% endif %}</div>{% endif %}
+  </div>
+</div>
+
+<h2 id="lich" style="display:flex;align-items:center;gap:8px">{{ icon('calendar') }} Lịch đang chạy ({{ running|length }})</h2>
+<div class="grid">
+{% for r in running %}
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>{{ r.med_name }}<div class="small muted" style="font-weight:400">{{ r.member_name }}</div></h3>
+      <span class="badge {{ 'info' if r.running else '' }}">{% if r.upcoming %}từ {{ r.start_date|dmy }}{% elif r.days_left is not none %}còn {{ r.days_left + 1 }} ngày{% else %}dài hạn{% endif %}</span></div>
+    <div class="al-list" style="margin:0 0 8px">{% for t in r.times %}<span class="al">{{ icon('clock') }}{{ t }}</span>{% endfor %}</div>
+    <div class="small muted">{{ r.start_date|dmy }} → {{ r.end_date|dmy if r.end_date else 'không hạn' }}{% if r.note %} · {{ r.note }}{% endif %}</div>
+    {% if r.dosage %}<div class="small" style="margin-top:2px">{{ r.dosage }}</div>{% endif %}
+    {% if r.conditions %}<div class="small muted" style="margin-top:2px">{{ icon('clipboard') }} {{ r.conditions }}</div>{% endif %}
+    <details><summary>Sửa / dừng</summary>
+      <form method="post" action="/nhac-thuoc/{{ r.id }}" class="fields" style="margin-top:8px">
+        <input type="hidden" name="action" value="save">
+        <div><label>Giờ uống</label><input name="times" value="{{ r.times|join(', ') }}" placeholder="07:00, 19:00"></div>
+        <div><label>Đến ngày</label><input type="date" name="end" value="{{ r.end_date or '' }}"></div>
+        <div class="wide"><label>Ghi chú</label><input name="note" value="{{ r.note or '' }}" placeholder="Sau ăn"></div>
+        <div class="wide actions" style="margin-top:0"><button class="btn sm">{{ icon('check') }} Lưu</button>
+          <button class="btn sm ghost" name="action" value="stop">Dừng nhắc</button>
+          <button class="btn sm danger" name="action" value="delete" data-confirm="Xoá lịch nhắc {{ r.med_name }}? Các lần đã đánh dấu uống cũng mất.">{{ icon('trash') }} Xoá</button></div>
+      </form>
+    </details>
+  </div>
+{% else %}
+  <div class="card empty">{{ icon('calendar') }}Chưa có lịch nào đang chạy.</div>
+{% endfor %}
+</div>
+
+{% if ended %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('history') }} Đã kết thúc / đã dừng</h2>
+<div class="card"><ul class="plain">{% for r in ended %}<li class="row"><span><b>{{ r.med_name }}</b> <span class="small muted">· {{ r.member_name|short_name }} ·
+  {{ r.start_date|dmy }} → {{ r.end_date|dmy if r.end_date else '…' }}{{ ' · đã dừng' if not r.active }}</span></span>
+  <form method="post" action="/nhac-thuoc/{{ r.id }}" class="toolbar">{% if not r.active %}<button class="btn sm ghost" name="action" value="resume">Nhắc lại</button>{% endif %}
+    <button class="icon-btn danger" name="action" value="delete" title="Xoá" data-confirm="Xoá lịch {{ r.med_name }}?">{{ icon('trash') }}</button></form></li>{% endfor %}</ul></div>
+{% endif %}
+
+<div class="card" style="margin-top:20px">
+  <div class="card-h"><span class="chip-ic info">{{ icon('phone') }}</span><h3>Báo trên điện thoại</h3></div>
+  <p class="small" style="margin:0">Tải file <a href="/nhac-thuoc/lich.ics">lịch .ics</a> rồi mở trên điện thoại (iPhone: Lịch; Android: Google Calendar → Nhập).
+    Mỗi giờ uống là một sự kiện lặp hằng ngày tới hết đợt thuốc, có chuông báo đúng giờ. Đổi lịch ở đây thì tải lại file và nhập lại.
+    Theo từng người: {% for m in members %}<a href="/nhac-thuoc/lich.ics?member={{ m.id }}">{{ m.name|short_name }}</a>{{ ' · ' if not loop.last }}{% endfor %}.</p>
+  <p class="small muted" style="margin:6px 0 0">Lịch điện thoại thường đồng bộ lên Google / iCloud — tên thuốc sẽ nằm ở đó. App chạy http trong mạng nội bộ
+    nên trình duyệt không cho gửi thông báo đẩy trực tiếp.</p>
+</div>
+{% endblock %}

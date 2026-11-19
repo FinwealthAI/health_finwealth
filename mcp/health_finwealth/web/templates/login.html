@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Đăng nhập · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="card login">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><span class="logo" style="width:44px;height:44px;border-radius:13px">{{ icon('heart') }}</span><h1 style="margin:0">Health <span style="color:var(--brand)">Finwealth</span></h1></div>
+  <p class="muted small">Đăng nhập bằng tài khoản của gia đình.</p>
+  {% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <div><label for="u">Tên đăng nhập</label>
+      <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
+    <div><label for="p">Mật khẩu</label>
+      <input id="p" type="password" name="password" autocomplete="current-password" required></div>
+    <button class="btn block">Đăng nhập</button>
+  </form>
+</div>
+{% endblock %}

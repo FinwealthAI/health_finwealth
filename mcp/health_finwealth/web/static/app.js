@@ -1,0 +1,205 @@
+// Health Finwealth — vài hành vi nhỏ, không phụ thuộc thư viện ngoài. Không có JS trang vẫn dùng được (form thường).
+document.addEventListener("click", (ev) => {
+  // Thêm dòng (xét nghiệm, thuốc…): nhân bản dòng mẫu, đánh lại chỉ số trong tên ô
+  const add = ev.target.closest("[data-add-row]");
+  if (add) {
+    ev.preventDefault();
+    const box = document.getElementById(add.dataset.addRow);
+    const tpl = box.querySelector("template");
+    const idx = box.querySelectorAll(".rowedit, .med-row").length;
+    const node = tpl.content.cloneNode(true);
+    node.querySelectorAll("[name]").forEach((el) => { el.name = el.name.replace("__i__", idx); });
+    box.querySelector(".rows").appendChild(node);
+    const n = box.querySelector("input[name=n]");
+    if (n) n.value = idx + 1;
+    return;
+  }
+  // Xác nhận trước thao tác không hoàn tác được
+  const confirmBtn = ev.target.closest("[data-confirm]");
+  if (confirmBtn && !window.confirm(confirmBtn.dataset.confirm)) ev.preventDefault();
+});
+
+// Chọn "người mới" thì hiện ô nhập thông tin người mới
+document.addEventListener("change", (ev) => {
+  if (ev.target.matches("select[data-new-toggle]")) {
+    const box = document.getElementById(ev.target.dataset.newToggle);
+    if (box) box.hidden = ev.target.value !== "__new__";
+  }
+  // Bỏ chọn một thuốc → làm mờ dòng đó
+  if (ev.target.matches(".med-row input[type=checkbox]")) {
+    ev.target.closest(".med-row").classList.toggle("off", !ev.target.checked);
+  }
+});
+
+// Nút gửi: chống bấm hai lần khi AI đang đọc phiếu
+document.addEventListener("submit", (ev) => {
+  const btn = ev.submitter;
+  if (btn && btn.dataset.busy) {
+    setTimeout(() => { btn.disabled = true; btn.textContent = btn.dataset.busy; }, 0);
+  }
+});
+
+// Biểu đồ rộng hơn màn hình (điện thoại): cuộn sẵn tới mép phải — nơi có dữ liệu mới nhất
+const toEnd = () => document.querySelectorAll(".scroll-end").forEach((el) => { el.scrollLeft = el.scrollWidth; });
+toEnd();
+window.addEventListener("load", toEnd);
+window.addEventListener("resize", toEnd);   // xoay ngang/dọc điện thoại: giữ mép phải (dữ liệu mới nhất)
+
+// ------------------------------------------------------------------ tooltip + đường dóng cho biểu đồ
+// Phần tử có data-v (giá trị, đậm) / data-l (nhãn) / data-rows (JSON [{name,value,slot}]) / data-cx (toạ độ đường dóng).
+// Nhãn là dữ liệu hồ sơ → chỉ gán bằng textContent.
+const tip = document.getElementById("tip");
+
+function place(ev, el) {
+  let x, y;
+  if (ev && typeof ev.clientX === "number" && ev.type && ev.type.startsWith("pointer")) { x = ev.clientX; y = ev.clientY; }
+  else { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top; }
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 14, top = y - h - 12;
+  if (left + w > window.innerWidth - 8) left = x - w - 14;
+  if (top < 8) top = y + 18;
+  tip.style.left = Math.max(8, left) + "px";
+  tip.style.top = Math.max(8, top) + "px";
+}
+
+function crosshair(el, on) {
+  const svg = el.ownerSVGElement || el.closest("svg");
+  const xh = svg && svg.querySelector(".xhair");
+  if (!xh) return;
+  if (on && el.dataset.cx) { xh.setAttribute("x1", el.dataset.cx); xh.setAttribute("x2", el.dataset.cx); }
+  xh.classList.toggle("on", !!on && !!el.dataset.cx);
+}
+
+function showTip(el, ev) {
+  if (!tip) return;
+  tip.replaceChildren();
+  const v = document.createElement("span");
+  v.className = "v";
+  v.textContent = el.dataset.v || "";
+  tip.append(v);
+  if (el.dataset.l) {
+    const l = document.createElement("span");
+    l.className = "l";
+    l.textContent = el.dataset.l;
+    tip.append(l);
+  }
+  if (el.dataset.rows) {
+    let rows = [];
+    try { rows = JSON.parse(el.dataset.rows); } catch (e) { rows = []; }
+    for (const r of rows) {
+      const row = document.createElement("span");
+      row.className = "row";
+      const key = document.createElement("span");
+      key.className = "key bg-" + String(r.slot || "other").replace(/[^a-z0-9]/g, "");
+      const name = document.createElement("span");
+      name.textContent = r.name;
+      const val = document.createElement("b");
+      val.textContent = r.value;
+      row.append(key, name, val);
+      tip.append(row);
+    }
+  }
+  tip.hidden = false;
+  place(ev, el);
+  crosshair(el, true);
+}
+
+function hideTip(el) {
+  if (tip) tip.hidden = true;
+  if (el) crosshair(el, false);
+}
+
+document.addEventListener("pointerover", (ev) => { const el = ev.target.closest("[data-v]"); if (el) showTip(el, ev); });
+document.addEventListener("pointermove", (ev) => {
+  const el = ev.target.closest("[data-v]");
+  if (el && tip && !tip.hidden) place(ev, el);
+});
+document.addEventListener("pointerout", (ev) => {
+  const el = ev.target.closest("[data-v]");
+  if (el && !(ev.relatedTarget && el.contains(ev.relatedTarget))) hideTip(el);
+});
+document.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-v]"); if (el) showTip(el, ev); });
+document.addEventListener("focusout", (ev) => { const el = ev.target.closest("[data-v]"); if (el) hideTip(el); });
+window.addEventListener("scroll", () => { if (tip && !tip.hidden) tip.hidden = true; }, { passive: true });
+
+// ------------------------------------------------------------------ bảng điều khiển: kéo-thả sắp xếp ô
+const dash = document.querySelector(".dash.edit");
+if (dash) {
+  let dragged = null;
+  const saveOrder = () => {
+    const fd = new FormData();
+    fd.append("action", "reorder");
+    fd.append("order", [...dash.querySelectorAll(":scope > .w")].map((w) => w.dataset.wid).join(","));
+    fetch("/bang-dieu-khien", { method: "POST", body: fd, credentials: "same-origin",
+                                headers: { "X-Requested-With": "fetch" } })
+      .then((r) => { if (!r.ok) location.reload(); })
+      .catch(() => location.reload());
+  };
+  // Chỉ kéo được khi nắm tay cầm — để chọn chữ / bấm ô chọn bên trong ô vẫn bình thường
+  dash.addEventListener("pointerdown", (ev) => {
+    const grip = ev.target.closest(".grip");
+    if (grip) grip.closest(".w").setAttribute("draggable", "true");
+  });
+  dash.addEventListener("dragstart", (ev) => {
+    const w = ev.target.closest(".w");
+    if (!w || w.getAttribute("draggable") !== "true") return;
+    dragged = w;
+    w.classList.add("dragging");
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", w.dataset.wid);
+  });
+  dash.addEventListener("dragover", (ev) => {
+    if (!dragged) return;
+    ev.preventDefault();
+    const over = ev.target.closest(".w");
+    if (!over || over === dragged || over.parentElement !== dash) return;
+    const items = [...dash.querySelectorAll(":scope > .w")];
+    if (items.indexOf(dragged) < items.indexOf(over)) over.after(dragged); else over.before(dragged);
+  });
+  dash.addEventListener("drop", (ev) => { if (dragged) ev.preventDefault(); });
+  dash.addEventListener("dragend", () => {
+    if (!dragged) return;
+    dragged.classList.remove("dragging");
+    dragged.removeAttribute("draggable");
+    dragged = null;
+    saveOrder();
+  });
+  document.addEventListener("pointerup", () => {
+    dash.querySelectorAll(".w[draggable]").forEach((w) => { if (w !== dragged) w.removeAttribute("draggable"); });
+  });
+}
+
+// ------------------------------------------------------------------ uống thuốc: đánh dấu không tải lại trang
+function refreshDoseCounters(box) {
+  if (!box) return;
+  const all = box.querySelectorAll(".dose").length;
+  const done = box.querySelectorAll(".dose.taken").length;
+  box.querySelectorAll("[data-dose-taken]").forEach((el) => { el.textContent = done; });
+  box.querySelectorAll(".meter").forEach((m) => {
+    const pct = all ? Math.round((done / all) * 100) : 0;
+    m.querySelector("span").style.width = pct + "%";
+    m.classList.toggle("done", all > 0 && done === all);
+    m.setAttribute("aria-valuenow", String(pct));
+  });
+}
+
+document.addEventListener("submit", (ev) => {
+  const form = ev.target.closest("form[data-dose]");
+  if (!form) return;
+  ev.preventDefault();
+  const fd = new FormData(form);
+  const on = fd.get("on") === "1";
+  const row = form.closest(".dose");
+  fetch(form.action, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+    .then((r) => {
+      if (!r.ok) { form.submit(); return; }
+      row.classList.toggle("taken", on);
+      if (on) row.classList.remove("late");
+      form.querySelector("[name=on]").value = on ? "0" : "1";
+      const btn = form.querySelector("button");
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.title = on ? "Bỏ đánh dấu" : "Đánh dấu đã uống";
+      refreshDoseCounters(form.closest("[data-doses]"));
+    })
+    .catch(() => form.submit());
+});

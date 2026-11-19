@@ -1,0 +1,77 @@
+{# Biểu đồ dùng chung. Hình học tính sẵn trong web/charts.py; JS (app.js) thêm tooltip + đường dóng qua data-v/data-l. #}
+
+{% macro trend(c, label, unit_note='', maxw=0) %}
+<div class="viz scroll-end"{% if maxw %} style="max-width:{{ maxw }}px;margin:0 auto"{% endif %}>
+<svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ label }}: {{ c.points|length }} lần đo từ {{ c.first_date|dmy }} đến {{ c.last_date|dmy }}, gần nhất {{ c.end.label }}">
+  {% if c.band %}<rect class="band" x="{{ c.left }}" y="{{ c.band.y }}" width="{{ c.right - c.left }}" height="{{ c.band.h }}"/>{% endif %}
+  {% for t in c.yticks %}<line class="gl" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+  <text class="tick" x="{{ c.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+  <line class="base" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"/>
+  {% for t in c.xticks %}<text class="tick" x="{{ t.x }}" y="{{ c.h - 8 }}" text-anchor="{{ t.anchor }}">{{ t.label }}</text>{% endfor %}
+  <path class="area" d="{{ c.area }}"/>
+  <polyline class="line" points="{{ c.polyline }}"/>
+  <line class="xhair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.bottom }}"/>
+  {% for p in c.points %}<circle class="pt{{ ' flag' if p.flag }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"/>{% endfor %}
+  <text class="end-l" x="{{ c.end.x }}" y="{{ c.end.y }}">{{ c.end.label }}</text>
+  {% for hh in c.hits %}<rect class="hit" x="{{ hh.x }}" y="{{ c.top }}" width="{{ hh.w }}" height="{{ c.bottom - c.top }}"
+    tabindex="0" data-cx="{{ hh.cx }}" data-v="{{ hh.value }}" data-l="{{ hh.date|dmy }}{{ ' · ngoài ngưỡng' if hh.flag }}"><title>{{ hh.date|dmy }}: {{ hh.value }}{{ ' (ngoài ngưỡng)' if hh.flag }}</title></rect>{% endfor %}
+</svg>
+</div>
+<ul class="legend">
+  {% if c.band %}<li><span class="sw" style="background:var(--ok-soft);outline:1px solid var(--ok)"></span>Khoảng tham chiếu</li>{% endif %}
+  {% if c.points|selectattr('flag')|list %}<li><span class="sw" style="background:var(--critical);border-radius:50%"></span>{{ icon('alert') }} Ngoài ngưỡng ghi trên phiếu</li>{% endif %}
+  {% if unit_note %}<li>{{ unit_note }}</li>{% endif %}
+</ul>
+{% endmacro %}
+
+{% macro columns(c, label, unit='lần khám') %}
+<div class="viz scroll-end">
+<svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ label }}">
+  {% for t in c.yticks %}<line class="gl" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+  <text class="tick" x="{{ c.left - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+  {% for col in c.cols %}
+  <g class="col" tabindex="0" data-v="{{ col.total }} {{ unit }}" data-l="{{ col.tip }}" data-rows='{{ col.detail|tojson }}'>
+    <rect class="hit" x="{{ col.x }}" y="{{ c.top }}" width="{{ col.w }}" height="{{ c.bottom - c.top }}"/>
+    {% for s in col.segs %}<path class="seg f-{{ s.slot }}" d="{{ s.d }}"/>{% endfor %}
+    {% if col.show_cap %}<text class="cap" x="{{ col.cx }}" y="{{ col.cap.y }}">{{ col.total }}</text>{% endif %}
+    <text class="tick" x="{{ col.cx }}" y="{{ c.h - 6 }}" text-anchor="middle">{{ col.label }}</text>
+    <title>{{ col.tip }}: {{ col.total }} {{ unit }}</title>
+  </g>
+  {% endfor %}
+  <line class="base" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"/>
+</svg>
+</div>
+{% if c.legend|length > 1 %}<ul class="legend">{% for s in c.legend %}<li><span class="sw bg-{{ s.slot }}"></span>{{ s.name }}</li>{% endfor %}</ul>{% endif %}
+{% if c.table %}
+<details><summary>Xem dạng bảng</summary>
+  <div style="overflow-x:auto"><table class="table"><thead><tr><th>Tháng</th>{% for n in c.names %}<th class="r">{{ n|short_name }}</th>{% endfor %}<th class="r">Tổng</th></tr></thead>
+  <tbody>{% for r in c.table %}<tr><td class="nowrap">{{ r.month }}</td>{% for v in r.cells %}<td class="r num">{{ v }}</td>{% endfor %}<td class="r num"><b>{{ r.total }}</b></td></tr>{% endfor %}</tbody></table></div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro barlist(items) %}
+<div class="barlist">
+  {% for b in items %}<div class="r" title="{{ b.label }}: {{ b.value }}"><span class="t">{{ b.label }}</span>
+    <span><span class="b" style="display:block;width:{{ b.pct }}%"></span></span><span class="n">{{ b.value|num }}</span></div>{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro segbar(parts, fmt) %}
+<div class="segbar" role="img" aria-label="{% for p in parts %}{{ p.name }} {{ p.pct|round|int }}%{{ ', ' if not loop.last }}{% endfor %}">
+  {% for p in parts %}<span class="bg-{{ p.slot }}" style="flex:{{ p.pct }}" tabindex="0" data-v="{{ fmt(p.value) }}" data-l="{{ p.name }} · {{ p.pct|round|int }}%"></span>{% endfor %}
+</div>
+<ul class="legend" style="margin-top:4px">{% for p in parts %}<li><span class="sw bg-{{ p.slot }}"></span>{{ p.name }} <b class="num" style="color:var(--ink)">{{ fmt(p.value) }}</b></li>{% endfor %}</ul>
+{% endmacro %}
+
+{% macro spark(points, cls='') %}{% if points %}<svg class="spark {{ cls }}" viewBox="0 0 96 26" width="96" height="26" aria-hidden="true"><polyline points="{{ points }}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>{% endif %}{% endmacro %}
+
+{# Sparkline trong thẻ chỉ số: dải ngưỡng nền xanh, đường xám (nhấn nhẹ), chấm lần đo mới nhất mang màu trạng thái.
+   Trang trí (aria-hidden): giá trị, trạng thái và ngày đo đã có bằng chữ ngay trong thẻ. #}
+{% macro spark_band(g, level) %}<svg class="sparkb" viewBox="0 0 {{ g.w }} {{ g.h }}" width="{{ g.w }}" height="{{ g.h }}" aria-hidden="true">
+{% if g.band and g.band.h > 0 %}<rect class="band" x="0" y="{{ g.band.y }}" width="{{ g.w }}" height="{{ g.band.h }}" rx="2"/>{% endif %}
+<polyline class="line" points="{{ g.points }}" fill="none"/>
+<circle class="end lv-{{ level or 'none' }}" cx="{{ g.last.x }}" cy="{{ g.last.y }}" r="3.5"/></svg>{% endmacro %}
+
+{# Một lần đo: vị trí giá trị so với dải ngưỡng #}
+{% macro range_bar(r, level) %}<div class="rbar" aria-hidden="true"><span class="rb-band" style="left:{{ r.band_left }}%;width:{{ r.band_width }}%"></span><span class="rb-dot lv-{{ level or 'none' }}" style="left:{{ r.pos }}%"></span></div>{% endmacro %}

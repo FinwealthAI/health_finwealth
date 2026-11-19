@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_widgets.html" import render_widget %}
+{% block main %}
+<div class="page-h">
+  <h1>Sức khoẻ gia đình</h1>
+  <div class="toolbar">
+    {% if edit %}<a class="btn sm" href="/">{{ icon('check') }} Xong</a>
+    {% else %}<a class="btn sm ghost" href="/?sua=1">{{ icon('sliders') }} Tuỳ chỉnh bảng</a>{% endif %}
+  </div>
+</div>
+
+{% set urgent = open_claims | selectattr('status', 'equalto', 'chua_nop') | list %}
+{% for c in urgent if c.days_left is not none and c.days_left <= 7 %}
+  <div class="alert warn ic-row">{{ icon('clock') }}<div>Hồ sơ bồi thường {{ c.insurer }} của {{ c.member_name }} (khám {{ c.visit_date|dmy }})
+    {% if c.days_left < 0 %}đã quá hạn nộp {{ -c.days_left }} ngày{% else %}còn {{ c.days_left }} ngày để nộp{% endif %} —
+    <a href="/boi-thuong">xem</a></div></div>
+{% endfor %}
+{% if drafts %}<div class="alert info ic-row">{{ icon('file') }}<div>Có {{ drafts|length }} phiếu chưa lưu vào hồ sơ — <a href="/nhap-phieu">xem và lưu</a></div></div>{% endif %}
+{% if edit %}<div class="alert info ic-row">{{ icon('info') }}<div>Đang tuỳ chỉnh: kéo tay cầm {{ icon('grip') }} để sắp xếp (trên điện thoại dùng nút
+  {{ icon('up') }}{{ icon('down') }}), {{ icon('resize') }} đổi cỡ, {{ icon('x') }} bỏ ô. Thêm ô mới ở cuối trang. Bố cục lưu riêng cho tài khoản này.</div></div>{% endif %}
+
+<div class="dash{{ ' edit' if edit }}">
+  {% for it in widgets %}{{ render_widget(it, edit, members) }}{% endfor %}
+</div>
+{% if not widgets %}<div class="card empty" style="margin-top:12px">{{ icon('dashboard') }}Bảng đang trống. <a href="/?sua=1">Thêm ô</a></div>{% endif %}
+
+{% if edit %}
+<form class="card addbox" method="post" action="/bang-dieu-khien" style="margin-top:16px">
+  <div class="card-h"><span class="chip-ic">{{ icon('plus') }}</span><h3>Thêm ô</h3></div>
+  <input type="hidden" name="action" value="add">
+  <div class="fields">
+    <div><label for="add-kind">Loại ô</label><select id="add-kind" name="kind">
+      <optgroup label="Cả nhà">{% for k, w in WIDGETS.items() if w.scope == 'family' %}<option value="{{ k }}">{{ w.title }} — {{ w.desc }}</option>{% endfor %}</optgroup>
+      <optgroup label="Một thành viên">{% for k, w in WIDGETS.items() if w.scope == 'member' %}<option value="{{ k }}">{{ w.title }} — {{ w.desc }}</option>{% endfor %}</optgroup>
+    </select></div>
+    <div><label for="add-member">Thành viên (cho ô của một người)</label><select id="add-member" name="member">
+      {% for m in members %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></div>
+    <div style="align-self:end"><button class="btn">{{ icon('plus') }} Thêm vào bảng</button></div>
+  </div>
+</form>
+<form method="post" action="/bang-dieu-khien" style="margin-top:10px">
+  <input type="hidden" name="action" value="reset">
+  <button class="linkbtn" data-confirm="Khôi phục bố cục mặc định? Các ô đã thêm sẽ mất.">{{ icon('reset') }} Khôi phục bố cục mặc định</button>
+</form>
+{% endif %}
+<p class="small muted" style="margin-top:20px">{{ icon('info') }} Số liệu để theo dõi, không thay chẩn đoán của bác sĩ.</p>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Tiền sử bệnh · {{ m.name }}{% endblock %}
+
+{% macro visit_block(v, m) %}
+<div class="visit">
+  <div class="vh"><b>{{ v.date|dmy }}</b>
+    <span>{% if v.encounters %}<a href="/ban-ghi/{{ v.encounters[0].sid }}/{{ v.encounters[0].rid }}">{{ v.facility or (v.types|first) or 'Lần khám' }}</a>{% else %}{{ v.facility or 'Lần khám' }}{% endif %}</span>
+    {% if v.reasons %}<span class="small muted">· {{ v.reasons|join(', ') }}</span>{% endif %}
+    {% if v.key in sugg_keys %}<a class="badge amber" href="/nhac-thuoc/tao?{{ {'member': m.id, 'ngay': v.date, 'noi': v.key[1]}|qs }}">{{ icon('pill') }} Tạo lịch nhắc thuốc</a>{% endif %}
+  </div>
+  {% if v.doctors %}<div class="vrow">{{ icon('stethoscope') }}<span class="pill-list">{% for d in v.doctors %}<a href="/bac-si?q={{ d|urlq }}">{{ d }}</a>{% endfor %}</span></div>{% endif %}
+  {% if v.diagnoses|length > 1 %}<div class="vrow">{{ icon('clipboard') }}<span class="small">{{ v.diagnoses|join(' · ') }}</span></div>{% endif %}
+  {% if v.meds %}<div class="vrow">{{ icon('pill') }}<span class="pill-list">{% for x in v.meds %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}" title="{{ x.dosage or '' }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}
+  {% if v.procedures %}<div class="vrow">{{ icon('activity') }}<span class="pill-list">{% for x in v.procedures %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}
+  {% if v.labs or v.reports %}<div class="vrow">{{ icon('flask') }}<span class="pill-list">
+    {% for x in v.reports %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}
+    {% if v.labs %}<span class="small muted">{{ v.labs }} chỉ số{% if v.abnormal %}, <span style="color:var(--warn)">{{ v.abnormal|length }} ngoài ngưỡng</span>{% endif %}</span>{% endif %}
+    {% for x in v.abnormal %}<a class="flag" href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}: {{ x.value }}</a>{% endfor %}</span></div>{% endif %}
+  {% if v.immunizations %}<div class="vrow">{{ icon('syringe') }}<span class="small">{{ v.immunizations|join(' · ') }}</span></div>{% endif %}
+  {% if v.documents %}<div class="vrow">{{ icon('clip') }}<span class="pill-list">{% for x in v.documents %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}
+</div>
+{% endmacro %}
+
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Tiền sử bệnh của {{ m.name }}</h1></div>
+<p class="small muted" style="margin-top:-6px">Theo từng bệnh: mỗi bệnh kèm các lần khám có chẩn đoán đó, và trong mỗi lần khám là thuốc, xét nghiệm,
+  thủ thuật, bác sĩ, tài liệu. {{ h.problems|length }} bệnh · {{ h.visit_count }} lần khám.</p>
+
+{% if not h.problems and not h.unassigned %}<div class="card empty">{{ icon('clipboard') }}Chưa có chẩn đoán hay lần khám nào.</div>{% endif %}
+
+<div class="stack">
+{% for p in h.problems %}
+  <div class="card problem {{ 'active' if p.active else ('resolved' if p.status or p.resolved else '') }}">
+    <div class="card-h" style="margin-bottom:2px">
+      <span class="chip-ic {{ 'amber' if p.active else ('ok' if p.status or p.resolved else '') }}">{{ icon('clipboard') }}</span>
+      <h3>{% if p.records %}<a href="/ban-ghi/{{ p.records[0].sid }}/{{ p.records[0].rid }}" style="color:inherit;text-decoration:none">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</h3>
+      {% if p.active %}<span class="badge amber">{{ icon('activity') }} {{ p.status_label or 'Đang có' }}</span>
+      {% elif p.resolved %}<span class="badge ok">{{ icon('check') }} Đã khỏi {{ p.resolved|dmy }}</span>
+      {% elif p.status_label %}<span class="badge ok">{{ icon('check') }} {{ p.status_label }}</span>
+      {% else %}<span class="badge">Chẩn đoán lần khám</span>{% endif %}
+    </div>
+    <div class="meta">
+      {% if p.code %}<span>{{ icon('info') }}{{ p.code }}</span>{% endif %}
+      {% if p.first %}<span>{{ icon('calendar') }}{% if p.first != p.last %}{{ p.first|dmy }} – {{ p.last|dmy }}{% else %}{{ p.first|dmy }}{% endif %}</span>{% endif %}
+      <span>{{ icon('hospital') }}{{ p.visits|length }} lần khám</span>
+      {% if p.doctors %}<span>{{ icon('stethoscope') }}{{ p.doctors|join(', ') }}</span>{% endif %}
+    </div>
+    {% if p.meds %}<div class="vrow" style="margin:0 0 6px">{{ icon('pill') }}<span class="small"><b>Thuốc đã dùng:</b> {{ p.meds|join(' · ') }}</span></div>{% endif %}
+    {% for v in p.visits[:3] %}{{ visit_block(v, m) }}{% endfor %}
+    {% if p.visits|length > 3 %}<details><summary>Xem thêm {{ p.visits|length - 3 }} lần khám cũ hơn</summary>
+      {% for v in p.visits[3:] %}{{ visit_block(v, m) }}{% endfor %}</details>{% endif %}
+    {% if not p.visits %}<div class="small muted">{{ icon('info') }} Chưa nối được với lần khám nào (bản ghi không trỏ tới lần khám).</div>{% endif %}
+  </div>
+{% endfor %}
+</div>
+
+{% if h.unassigned %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('hospital') }} Lần khám không gắn chẩn đoán ({{ h.unassigned|length }})</h2>
+<p class="small muted" style="margin-top:-4px">Khám sức khoẻ, xét nghiệm định kỳ, tiêm chủng… — hoặc phiếu không ghi chẩn đoán.</p>
+<div class="card">
+  {% for v in h.unassigned[:8] %}{{ visit_block(v, m) }}{% endfor %}
+  {% if h.unassigned|length > 8 %}<details><summary>Xem thêm {{ h.unassigned|length - 8 }} lần khám</summary>
+    {% for v in h.unassigned[8:] %}{{ visit_block(v, m) }}{% endfor %}</details>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% import "_charts.html" as ch %}
+{% import "_widgets.html" as wd %}
+{% block title %}{{ m.name }} · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/">{{ icon('back') }} Tổng quan</a>
+<div class="page-h">
+  <span class="avatar lg">{{ (m.name|short_name)[:1] }}</span>
+  <div style="flex:1;min-width:200px"><h1 style="margin:0">{{ m.name }}</h1>
+    <span class="muted">{{ GENDER.get(m.gender, '') }}{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}
+      {% if m.birth_date %} · sinh {{ m.birth_date|dmy }}{% endif %}</span></div>
+</div>
+<div class="actions" style="margin-top:0">
+  <a class="btn" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>
+  <a class="btn ghost" href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }} Tiền sử bệnh</a>
+  <a class="btn ghost" href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('history') }} Dòng thời gian</a>
+  <a class="btn ghost" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }} Xét nghiệm & chỉ số</a>
+  <a class="btn ghost" href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }} Tài liệu</a>
+</div>
+
+{# Dị ứng đặt trên cùng: thông tin an toàn quan trọng nhất khi đi khám / mua thuốc #}
+<div class="allergy-box{{ ' none' if not v.active_allergies }}" style="margin-top:14px" id="di-ung">
+  <span class="chip-ic">{{ icon('alert') }}</span>
+  <div style="flex:1;min-width:0">
+    {% if v.active_allergies %}
+    <h3>Dị ứng ({{ v.active_allergies|length }})</h3>
+    <div class="al-list">{% for a in v.active_allergies %}
+      <a class="al{{ ' high' if a.criticality == 'high' }}" href="/ban-ghi/{{ a.sid }}/{{ a.rid }}">{% if a.criticality == 'high' %}{{ icon('alert') }}{% endif %}{{ a.name }}
+        {% if a.category_labels or a.reactions %}<span class="small">{{ (a.category_labels + a.reactions)|join(' · ') }}</span>{% endif %}</a>{% endfor %}</div>
+    {% if v.active_allergies|selectattr('criticality', 'equalto', 'high')|list %}<div class="small" style="margin-top:6px;color:var(--warn)">{{ icon('alert') }} Viền đỏ = mức nguy hiểm cao — báo bác sĩ / dược sĩ trước khi dùng thuốc.</div>{% endif %}
+    {% else %}
+    <h3>Chưa ghi nhận dị ứng</h3>
+    <div class="small muted">Hồ sơ chưa có thông tin dị ứng — không có nghĩa là không dị ứng.</div>
+    {% endif %}
+    {% set old = v.allergies|rejectattr('active')|list %}
+    {% if old %}<details><summary>{{ old|length }} dị ứng đã hết / không còn</summary>
+      <div class="al-list">{% for a in old %}<a class="al" href="/ban-ghi/{{ a.sid }}/{{ a.rid }}">{{ a.name }} <span class="small">{{ CLINICAL.get(a.status, a.status) }}</span></a>{% endfor %}</div></details>{% endif %}
+  </div>
+</div>
+
+{# Theo dõi: trạng thái + lý do + mọi chỉ số chính so với ngưỡng — phần quan trọng nhất của trang #}
+<section class="card watch lv-{{ w.level }}" style="margin-top:14px" id="theo-doi">
+  <div class="watch-h"><h3 style="margin:0;display:flex;align-items:center;gap:8px">{{ icon('activity') }} Theo dõi</h3>{{ wd.status_pill(w) }}</div>
+  {{ wd.reasons_list(w, m, 8) }}
+  {% if w.tiles %}<div class="mtiles">{% for x in w.tiles %}{{ wd.metric_tile(x, m) }}{% endfor %}</div>
+  <p class="small muted" style="margin:10px 0 0">{{ icon('info') }} Ngưỡng ưu tiên lấy từ phiếu; không có thì dùng ngưỡng tham khảo chung cho người lớn
+    (di chuột vào ô để xem). Người có bệnh nền có mục tiêu riêng do bác sĩ đặt. <a href="/thanh-vien/{{ m.id }}/xet-nghiem">Tất cả xét nghiệm & chỉ số</a></p>
+  {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số nào. <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a></div>{% endif %}
+</section>
+
+{% for s in sugg[:2] %}
+<div class="alert amber ic-row">{{ icon('pill') }}<div>Lần khám <b>{{ s.date|dmy }}</b>{% if s.facility %} tại {{ s.facility }}{% endif %} có chẩn đoán
+  <b>{{ s.diagnoses|join(', ') }}</b> và đơn {{ s.todo|length }} thuốc chưa có lịch nhắc —
+  <a href="/nhac-thuoc/tao?{{ {'member': m.id, 'ngay': s.date, 'noi': s.key[1]}|qs }}">tạo lịch nhắc uống thuốc</a></div></div>
+{% endfor %}
+
+<div class="grid" style="margin-top:14px">
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc &amp; nhắc uống</h3>
+      <a class="more" href="/nhac-thuoc">Lịch nhắc {{ icon('chevron') }}</a></div>
+    {% if meds_plan %}
+    <ul class="plain">{% for r in meds_plan %}<li class="row"><span><b>{{ r.med_name }}</b>
+      <span class="small muted">· {{ r.times|join(', ') }}{% if r.note %} · {{ r.note }}{% endif %}</span></span>
+      <span class="badge {{ 'info' if r.running else '' }}">{% if r.upcoming %}từ {{ r.start_date|dmy }}{% elif r.days_left is not none %}còn {{ r.days_left + 1 }} ngày{% else %}dài hạn{% endif %}</span></li>{% endfor %}</ul>
+    {% elif v.meds %}
+    <ul class="plain">{% for x in v.meds %}<li>{{ x.name }}{% if x.dosage %} <span class="small muted">— {{ x.dosage }}</span>{% endif %}
+      {% if x.date %}<span class="small muted">({{ x.date|dmy }})</span>{% endif %}</li>{% endfor %}</ul>
+    <div class="small muted" style="margin-top:6px">Chưa có lịch nhắc. <a href="/nhac-thuoc/tao?member={{ m.id }}">Tạo lịch</a></div>
+    {% else %}<div class="empty">{{ icon('pill') }}Không có thuốc đang dùng.</div>{% endif %}
+    <div class="sec"><h4>{{ icon('clipboard') }} Bệnh đang theo dõi</h4>
+      {% if problems %}<ul>{% for p in problems %}<li>{{ p.name }}{% if p.code %} <span class="small muted">{{ p.code }}</span>{% endif %}</li>{% endfor %}</ul>
+      {% elif v.chronic %}<ul>{% for c in v.chronic %}<li>{{ c.name }}</li>{% endfor %}</ul>
+      {% else %}<div class="empty">Không có.</div>{% endif %}</div>
+    <div class="sec"><h4>{{ icon('calendar') }} Lịch hẹn sắp tới</h4>
+      {% if v.appointments %}<ul>{% for a in v.appointments %}<li><b>{{ a.date|dmy }}</b> {{ a.what }}</li>{% endfor %}</ul>
+      {% else %}<div class="empty">Không có.</div>{% endif %}</div>
+  </div>
+
+  <div class="card" id="tiem-chung">
+    <div class="card-h"><span class="chip-ic">{{ icon('syringe') }}</span><h3>Tiêm chủng</h3></div>
+    {% if v.immunizations %}
+    {% for g in v.immunizations[:10] %}<div class="imm"><span class="n"><a href="/ban-ghi/{{ g.sid }}/{{ g.rid }}">{{ g.name }}</a>
+      <span class="small muted"> · gần nhất {{ g.last|dmy }}</span></span><span class="cnt" title="{{ g.dates|map('dmy')|join(', ') }}">{{ g.count }} mũi</span></div>{% endfor %}
+    {% if v.immunizations|length > 10 %}<details><summary>Thêm {{ v.immunizations|length - 10 }} loại</summary>
+      {% for g in v.immunizations[10:] %}<div class="imm"><span class="n">{{ g.name }}<span class="small muted"> · {{ g.last|dmy }}</span></span><span class="cnt">{{ g.count }} mũi</span></div>{% endfor %}</details>{% endif %}
+    {% else %}<div class="empty">{{ icon('syringe') }}Chưa có thông tin tiêm chủng.</div>{% endif %}
+  </div>
+</div>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('hospital') }} Lần khám gần đây</h2>
+<div class="card">
+  {% if v.encounters %}<ul class="plain">
+    {% for x in v.encounters %}<li><b class="num">{{ x.date|dmy }}</b> · {% if x.sid %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.facility or x.type or 'Lần khám' }}</a>{% else %}{{ x.facility or x.type or 'Lần khám' }}{% endif %}
+      {% if x.diagnoses %}<div class="small">{{ x.diagnoses|join(' · ') }}</div>{% elif x.reason %}<div class="small muted">{{ x.reason }}</div>{% endif %}</li>{% endfor %}
+  </ul>{% else %}<div class="empty">{{ icon('hospital') }}Chưa có lần khám nào.</div>{% endif %}
+</div>
+
+<h2 id="bao-hiem" style="display:flex;align-items:center;gap:8px">{{ icon('shield') }} Bảo hiểm</h2>
+<div class="grid">
+  {% for c in covs %}
+  <div class="card">
+    <div class="row"><b>{{ c.insurer }}</b><span class="badge {{ 'info' if c.kind == 'bhyt' else 'ok' }}">{{ 'Thanh toán trực tiếp' if c.kind == 'bhyt' else 'Bồi thường sau' }}</span></div>
+    <div class="small" style="margin-top:4px">
+      {% if c.card_number %}Số thẻ/HĐ: {{ c.card_number }}<br>{% endif %}
+      {% if c.valid_from and c.valid_to %}Hiệu lực: {{ c.valid_from|dmy }} – {{ c.valid_to|dmy }}<br>{% elif c.valid_to %}Hiệu lực đến {{ c.valid_to|dmy }}<br>{% elif c.valid_from %}Hiệu lực từ {{ c.valid_from|dmy }}<br>{% endif %}
+      {% if c.benefit_percent %}Mức hưởng: {{ c.benefit_percent }}%<br>{% endif %}
+      {% if c.primary_facility %}KCB ban đầu: {{ c.primary_facility }}<br>{% endif %}
+      {% if c.claim_deadline_days %}Nộp hồ sơ trong {{ c.claim_deadline_days }} ngày sau khám<br>{% endif %}
+      {% if c.annual_limit %}Hạn mức: {{ c.annual_limit|vnd }}{% if limits.get(c.id) %} · còn <b>{{ limits[c.id].left|vnd }}</b>{% endif %}{% endif %}
+    </div>
+    <form method="post" action="/thanh-vien/{{ m.id }}/bao-hiem" style="margin-top:8px">
+      <input type="hidden" name="delete_id" value="{{ c.id }}">
+      <button class="linkbtn" data-confirm="Xoá thẻ/hợp đồng này? (Không xoá được nếu đã có hồ sơ bồi thường gắn với nó)">Xoá</button>
+    </form>
+  </div>
+  {% endfor %}
+  <details class="card" {{ 'open' if not covs }}>
+    <summary style="margin:0;font-weight:600">Thêm thẻ / kỳ hợp đồng</summary>
+    <p class="small muted">Mỗi năm hợp đồng là một mục riêng — gia hạn hay đổi công ty thì thêm mục mới, hồ sơ cũ vẫn giữ kỳ cũ.</p>
+    <form method="post" action="/thanh-vien/{{ m.id }}/bao-hiem" class="fields">
+      <div><label>Loại</label><select name="kind"><option value="bhyt">BHYT (trực tiếp)</option><option value="tu_nhan">Tư nhân (bồi thường sau)</option></select></div>
+      <div><label>Đơn vị</label><input name="insurer" placeholder="BHYT / tên công ty" required></div>
+      <div><label>Số thẻ / số HĐ</label><input name="card_number"></div>
+      <div><label>Hiệu lực từ</label><input type="date" name="valid_from"></div>
+      <div><label>Đến</label><input type="date" name="valid_to"></div>
+      <div><label>Mức hưởng BHYT (%)</label><input name="benefit_percent" inputmode="numeric"></div>
+      <div><label>Nơi KCB ban đầu</label><input name="primary_facility"></div>
+      <div><label>Hạn mức/năm (đ)</label><input name="annual_limit" inputmode="numeric"></div>
+      <div><label>Hạn nộp hồ sơ (ngày)</label><input name="claim_deadline_days" inputmode="numeric"></div>
+      <div class="wide"><button class="btn">Lưu</button></div>
+    </form>
+  </details>
+</div>
+
+{% if claims %}
+<h2>Hồ sơ bồi thường</h2>
+<div class="grid">{% for c in claims %}{% with back = '/thanh-vien/' ~ m.id %}{% include "_claim.html" %}{% endwith %}{% endfor %}</div>
+{% endif %}
+{% endblock %}

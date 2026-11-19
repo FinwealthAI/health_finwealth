@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Nguồn hồ sơ · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/nguon">{{ icon('back') }} Nguồn hồ sơ</a>
+<div class="page-h"><h1>Bản ghi trong nguồn</h1></div>
+<div class="chips">
+  {% for t, n in counts %}<a class="chip {{ 'on' if t == rtype }}" href="?loai={{ t }}">{{ TYPE_LABEL.get(t, t) }} ({{ n }})</a>{% endfor %}
+</div>
+<div class="card">
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>Ngày</th><th>{{ TYPE_LABEL.get(rtype, rtype) }}</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td class="nowrap">{{ r.date|dmy }}</td><td><a href="/ban-ghi/{{ sid }}/{{ r.rid }}">{{ r.title }}</a></td></tr>{% endfor %}</tbody>
+  </table>
+  {% if rows|length >= 200 %}<p class="small muted">Chỉ hiện 200 bản ghi mới nhất.</p>{% endif %}
+  {% else %}<div class="empty">Không có bản ghi.</div>{% endif %}
+</div>
+{% endblock %}

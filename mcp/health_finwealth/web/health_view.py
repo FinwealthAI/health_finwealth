@@ -1,0 +1,327 @@
+"""Dựng dữ liệu hiển thị cho từng thành viên từ kho hồ sơ (chỉ số chính, xu hướng, thuốc, lần khám, lịch hẹn)."""
+from __future__ import annotations
+
+import asyncio
+import re
+from datetime import date
+
+from .. import compact
+from ..records import HealthRecords
+from . import charts, fhir_view, watch
+
+# Chỉ số chính: (nhãn, mã LOINC chấp nhận, từ khoá tên khi bản ghi không có mã)
+KEY_METRICS = [
+    ("Huyết áp", {"85354-9", "55284-4"}, ("huyet ap", "blood pressure")),
+    ("Đường huyết", {"14749-6", "2345-7", "14771-0", "1558-6", "2339-0"}, ("glucose", "duong huyet")),
+    ("HbA1c", {"4548-4"}, ("hba1c",)),
+    ("LDL-C", {"22748-8", "13457-7", "18262-6"}, ("ldl",)),
+    ("Cholesterol", {"14647-2", "2093-3"}, ("cholesterol toan phan",)),
+    ("Triglycerid", {"14927-8", "2571-8"}, ("triglycerid",)),
+    ("Creatinin", {"14682-9", "2160-0"}, ("creatinin",)),
+    ("Cân nặng", {"29463-7"}, ("can nang", "body weight")),
+    ("BMI", {"39156-5"}, ("bmi", "body mass index")),
+]
+MED_ACTIVE = {"active", "on-hold", "unknown"}
+FLAGGED = {"High", "Low", "Cao", "Thấp", "Bất thường", "Abnormal", "H", "L", "HH", "LL", "A", "AA", "Rất cao", "Rất thấp",
+           "Critical high", "Critical low"}
+
+
+def is_flagged(o: dict) -> bool:
+    """Ngoài ngưỡng: theo đánh giá ghi trên phiếu; phiếu KHÔNG có đánh giá thì so với khoảng tham chiếu trên phiếu
+    (dữ liệu từ cổng bệnh viện / Synthea thường chỉ có khoảng tham chiếu). Dùng chung cho mọi trang."""
+    if o.get("interpretation"):
+        return o["interpretation"] in FLAGGED
+    n = number(o.get("value"))
+    lo, hi = parse_ref(o.get("reference_range"))
+    return n is not None and ((hi is not None and n > hi) or (lo is not None and n < lo))
+
+
+def is_systolic(name: str | None) -> bool:
+    n = compact.fold(name or "")
+    return "tam thu" in n or "systolic" in n
+
+
+def value_text(v) -> str:
+    if isinstance(v, dict):
+        num = v.get("value")
+        txt = f"{num:g}".replace(".", ",") if isinstance(num, (int, float)) else str(num)
+        return f"{txt} {v.get('unit') or ''}".strip()
+    if isinstance(v, list):  # huyết áp: LUÔN tâm thu/tâm trương, số nguyên
+        comps = [c for c in v if isinstance(c.get("value"), dict) and isinstance(c["value"].get("value"), (int, float))]
+        comps.sort(key=lambda c: 0 if is_systolic(c.get("name")) else 1)
+        unit = next((c["value"].get("unit") for c in comps if c["value"].get("unit")), "")
+        return "/".join(str(round(c["value"]["value"])) for c in comps) + (f" {unit.replace('mm[Hg]', 'mmHg')}" if unit else "")
+    return "" if v is None else str(v)
+
+
+def number(v) -> float | None:
+    if isinstance(v, dict) and isinstance(v.get("value"), (int, float)):
+        return float(v["value"])
+    if isinstance(v, list):
+        for c in v:
+            if is_systolic(c.get("name")) and isinstance(c.get("value"), dict):
+                return float(c["value"]["value"])
+    return None
+
+
+def sparkline_points(values: list[float], w: int = 96, h: int = 26) -> str:
+    """Toạ độ polyline SVG (template tự vẽ). Rỗng nếu < 2 điểm."""
+    if len(values) < 2:
+        return ""
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1
+    return " ".join(f"{i * w / (len(values) - 1):.1f},{h - 3 - (v - lo) / span * (h - 6):.1f}"
+                    for i, v in enumerate(values))
+
+
+URINE_WORDS = ("nieu", "nuoc tieu", "urine")
+
+
+def metric_series(observations: list[dict], codes: set[str], words: tuple[str, ...]) -> list[dict]:
+    """Khớp theo mã LOINC; bản ghi KHÔNG có mã thì khớp theo tên — nhưng loại xét nghiệm nước tiểu
+    (vd "Glucose niệu" không được nhập chung chuỗi với đường huyết)."""
+    def by_name(o):
+        n = compact.fold(o.get("name"))
+        return any(w in n for w in words) and not any(u in n for u in URINE_WORDS)
+    return [o for o in observations if o.get("code") in codes or (not o.get("code") and by_name(o))]
+
+
+ALLERGY_ACTIVE = {None, "active"}
+
+
+def allergy_list(rows: list[dict]) -> list[dict]:
+    """Dị ứng, mỗi dị nguyên một dòng (bản ghi mới nhất thắng); đang có trước, nguy hiểm cao trước."""
+    out: dict[str, dict] = {}
+    for r in rows:  # mới → cũ
+        a = compact.allergy(r)
+        name = a.get("name") or "Dị ứng không rõ tên"
+        k = compact.fold(name)
+        if k in out:
+            continue
+        cats = [c.strip() for c in (a.get("category") or "").split(",") if c.strip()]
+        out[k] = {"name": name, "date": a.get("date"), "criticality": a.get("criticality"), "categories": cats,
+                  "category_labels": [fhir_view.ENUMS["category"].get(c, c) for c in cats],
+                  "reactions": a.get("reactions") or [], "status": a.get("clinical_status"),
+                  "active": a.get("clinical_status") in ALLERGY_ACTIVE, "sid": r["source_id"],
+                  "rid": r["source_resource_id"]}
+    items = list(out.values())
+    items.sort(key=lambda a: a["criticality"] != "high")
+    items.sort(key=lambda a: not a["active"])
+    return items
+
+
+def immunization_list(rows: list[dict]) -> list[dict]:
+    """Tiêm chủng gom theo vắc-xin: số mũi, mũi gần nhất (bỏ mũi 'không tiêm' / nhập nhầm)."""
+    out: dict[str, dict] = {}
+    for r in rows:  # mới → cũ
+        i = compact.immunization(r)
+        if i.get("status") in ("not-done", "entered-in-error"):
+            continue
+        name = i.get("name") or "Vắc-xin"
+        g = out.setdefault(compact.fold(name), {"name": name, "count": 0, "last": i.get("date"), "dates": [],
+                                               "sid": r["source_id"], "rid": r["source_resource_id"]})
+        g["count"] += 1
+        if i.get("date"):
+            g["dates"].append(i["date"])
+    return sorted(out.values(), key=lambda g: g["last"] or "", reverse=True)
+
+
+async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6) -> dict:
+    obs_rows, med_rows, enc_rows, cond_rows, appt_rows, alg_rows, imm_rows = await asyncio.gather(
+        records._rows(m, "Observation"), records._rows(m, "MedicationRequest"), records._rows(m, "Encounter"),
+        records._rows(m, "Condition"), records._rows(m, "Appointment"), records._rows(m, "AllergyIntolerance"),
+        records._rows(m, "Immunization"))
+    observations = [compact.observation(r) for r in obs_rows]  # mới → cũ
+    today_d = date.today()
+    metrics = []
+    for label, codes, words in KEY_METRICS:
+        series = metric_series(observations, codes, words)
+        if not series:
+            continue
+        last = series[0]
+        nums = [n for n in (number(o.get("value")) for o in reversed(series[:12])) if n is not None]
+        trend = ""
+        if len(nums) >= 2 and nums[-2] != 0:
+            pct = (nums[-1] - nums[-2]) / abs(nums[-2]) * 100
+            trend = "→" if abs(pct) < 3 else ("↑" if pct > 0 else "↓")
+        num = number(last.get("value"))
+        a = watch.assess(label, last, num, last.get("reference_range"), parse_ref)
+        prev = next(((o, number(o.get("value"))) for o in series[1:] if number(o.get("value")) is not None), (None, None))
+        unit = "mmHg" if label == "Huyết áp" else ((last.get("value") or {}).get("unit") or "" if isinstance(
+            last.get("value"), dict) else "")
+        age = watch.days_since(last.get("date"), today_d)
+        level = watch.LEVEL.get(a["status"]) if a["status"] else None
+        metrics.append({"label": label, "key": last.get("code") or compact.fold(last.get("name")),
+                        "value": value_text(last.get("value")), "date": last.get("date"),
+                        "ref": last.get("reference_range"), "trend": trend,
+                        "flag": level == "out",
+                        "spark": sparkline_points(nums), "count": len(series),
+                        # theo dõi: trạng thái so với ngưỡng (ghi rõ ngưỡng lấy từ đâu), xu hướng, độ cũ
+                        "status": a["status"], "status_label": watch.label_for(label, a["status"]), "level": level,
+                        "basis": a["basis"], "basis_text": a["basis_text"],
+                        "delta": watch.delta(num, prev[1], (prev[0] or {}).get("date"), a["lo"], a["hi"], unit),
+                        "age_days": age, "stale": age is not None and age > watch.STALE_DAYS,
+                        "sparkg": charts.spark(nums, a["lo"], a["hi"]),
+                        "rangebar": charts.range_bar(num, a["lo"], a["hi"]) if len(nums) < 2 else None})
+    meds = [x for x in (compact.medication(r) for r in med_rows) if x.get("status") in MED_ACTIVE]
+    conds = [compact.condition(r) for r in cond_rows]
+    today = date.today().isoformat()
+    appts = []
+    for r in appt_rows:
+        a = r["resource_raw"]
+        start = (a.get("start") or "")[:10]
+        if start >= today and a.get("status") in ("booked", "proposed", "pending"):
+            appts.append({"date": start, "what": a.get("description") or "Lịch hẹn"})
+    appts.sort(key=lambda x: x["date"])
+    # Một lần đi khám thường có nhiều phiếu (xét nghiệm, phiếu khám, đơn thuốc) → mỗi phiếu một Encounter.
+    # Gộp theo (ngày, nơi khám) để dòng thời gian hiện ĐÚNG MỘT lần khám.
+    visits: dict[tuple, dict] = {}
+    all_visits: set[tuple] = set()
+    for r in enc_rows:
+        x = compact.encounter(r)
+        key = (x.get("date"), compact.fold(x.get("facility")))
+        all_visits.add(key)
+        v = visits.get(key)
+        if v is None:
+            if len(visits) >= encounters_limit:
+                continue
+            x["diagnoses"] = _unique(c["name"] for c in conds if c.get("date") == x.get("date") and c.get("name"))[:4]
+            x["sid"], x["rid"] = r.get("source_id"), r.get("source_resource_id")
+            visits[key] = x
+        elif not v.get("reason") and x.get("reason"):
+            v["reason"] = x["reason"]
+    encounters = list(visits.values())
+    allergies = allergy_list(alg_rows)
+    return {"member": m, "metrics": metrics, "meds": meds[:10],
+            "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
+                                                     if c.get("clinical_status") == "active" and c.get("name"))],
+            "appointments": appts[:5], "encounters": encounters,
+            "abnormal": [x for x in metrics if x["flag"]],
+            "allergies": allergies, "active_allergies": [a for a in allergies if a["active"]],
+            "immunizations": immunization_list(imm_rows),
+            "visit_dates": sorted(d for d, _ in all_visits if d),
+            "counts": {"Observation": len(obs_rows), "MedicationRequest": len(med_rows), "Encounter": len(all_visits),
+                       "Condition": len(conds), "AllergyIntolerance": len(alg_rows), "Immunization": len(imm_rows)}}
+
+
+def _unique(names) -> list[str]:
+    seen, out = set(), []
+    for n in names:
+        k = compact.fold(n)
+        if k not in seen:
+            seen.add(k)
+            out.append(n)
+    return out
+
+
+async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
+    """Mọi xét nghiệm của một người, gom theo loại, kèm chuỗi theo thời gian (cũ → mới)."""
+    groups: dict[str, dict] = {}
+    for r in await records._rows(m, "Observation"):
+        o = compact.observation(r)
+        key = o.get("code") or compact.fold(o.get("name"))
+        g = groups.setdefault(key, {"key": key, "name": o.get("name"), "code": o.get("code"), "points": [],
+                                    "ref": o.get("reference_range"), "vital": o.get("category") == "vital-signs"})
+        g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")),
+                            "num": number(o.get("value")), "flag": is_flagged(o)})
+    out = []
+    for g in groups.values():
+        g["points"].sort(key=lambda p: p["date"] or "")
+        g["spark"] = sparkline_points([p["num"] for p in g["points"] if p["num"] is not None])
+        g["last"] = g["points"][-1]
+        out.append(g)
+    out.sort(key=lambda g: g["last"]["date"] or "", reverse=True)
+    out.sort(key=lambda g: g["vital"])  # xét nghiệm trước, chỉ số sinh tồn sau (sort ổn định giữ thứ tự ngày)
+    return out
+
+
+# ------------------------------------------------------------------ bước 4: dòng thời gian, biểu đồ, bản ghi
+TYPE_LABEL = {
+    "Encounter": "Lần khám", "Condition": "Chẩn đoán", "Observation": "Chỉ số / xét nghiệm",
+    "MedicationRequest": "Đơn thuốc", "MedicationStatement": "Thuốc đang dùng", "DiagnosticReport": "Phiếu kết quả",
+    "Procedure": "Thủ thuật", "Immunization": "Tiêm chủng", "DocumentReference": "Tài liệu", "Media": "Hình ảnh",
+    "AllergyIntolerance": "Dị ứng", "Patient": "Người bệnh", "Organization": "Cơ sở y tế",
+    "Practitioner": "Nhân viên y tế", "Appointment": "Lịch hẹn", "CarePlan": "Kế hoạch điều trị",
+    "CareTeam": "Nhóm điều trị", "Goal": "Mục tiêu", "Coverage": "Bảo hiểm",
+    "Claim": "Hồ sơ bảo hiểm (kiểu Mỹ)", "ExplanationOfBenefit": "Giải trình bảo hiểm (kiểu Mỹ)",
+    "Provenance": "Nguồn gốc dữ liệu", "Device": "Thiết bị", "ImagingStudy": "Ảnh chẩn đoán", "Location": "Địa điểm",
+    "ServiceRequest": "Chỉ định", "Binary": "Tệp", "Composition": "Văn bản tổng hợp",
+}
+TIMELINE_TYPES = ["Encounter", "Condition", "Observation", "MedicationRequest", "DiagnosticReport", "Procedure",
+                  "Immunization", "DocumentReference", "AllergyIntolerance"]
+
+
+def _summary(rtype: str, row: dict) -> str:
+    fn = next((f for t, f in compact.RECORD_TYPES.values() if t == rtype), None)
+    item = fn(row) if fn else {}
+    if rtype == "Encounter":
+        return " · ".join(x for x in (item.get("type"), item.get("reason")) if x) or "Lần khám"
+    if rtype == "DiagnosticReport":
+        return " — ".join(x for x in (item.get("name"), (item.get("conclusion") or "")[:120]) if x)
+    if rtype == "DocumentReference":
+        att = ((row["resource_raw"].get("content") or [{}])[0].get("attachment") or {})
+        return " — ".join(x for x in (item.get("type"), att.get("title")) if x) or "Tài liệu"
+    return item.get("name") or row.get("sort_title") or rtype
+
+
+async def timeline(records: HealthRecords, m: dict) -> list[dict]:
+    """Mỗi NGÀY một mốc: nơi khám, chẩn đoán, chỉ số (gom, nêu chỉ số ngoài ngưỡng), thuốc, phiếu, tài liệu…"""
+    batches = await asyncio.gather(*[records._rows(m, t) for t in TIMELINE_TYPES])
+    days: dict[str, dict] = {}
+    for rtype, rows in zip(TIMELINE_TYPES, batches):
+        for r in rows:
+            day = (r.get("sort_date") or "")[:10]
+            if not day:
+                continue
+            d = days.setdefault(day, {"date": day, "facilities": [], "groups": {}, "labs": [], "vitals": [],
+                                      "abnormal": []})
+            ref = {"sid": r["source_id"], "rid": r["source_resource_id"]}
+            if rtype == "Observation":
+                o = compact.observation(r)
+                entry = {**ref, "name": o.get("name"), "value": value_text(o.get("value")),
+                         "flag": is_flagged(o)}
+                (d["vitals"] if o.get("category") == "vital-signs" else d["labs"]).append(entry)
+                if entry["flag"]:
+                    d["abnormal"].append(entry)
+                continue
+            if rtype == "Encounter":
+                fac = compact.encounter(r).get("facility")
+                if fac and fac not in d["facilities"]:
+                    d["facilities"].append(fac)
+            text = _summary(rtype, r)
+            group = d["groups"].setdefault(rtype, [])
+            if rtype in ("Condition", "MedicationRequest") and any(compact.fold(x["text"]) == compact.fold(text) for x in group):
+                continue  # cùng chẩn đoán/thuốc ghi lại trên nhiều phiếu của một lần khám → hiện một lần
+            group.append({**ref, "text": text})
+    out = []
+    for day in sorted(days, reverse=True):
+        d = days[day]
+        d["groups"] = [{"label": TYPE_LABEL.get(t, t), "type": t, "items": d["groups"][t]}
+                       for t in TIMELINE_TYPES if t in d["groups"]]
+        out.append(d)
+    return out
+
+
+def parse_ref(text: str | None) -> tuple[float | None, float | None]:
+    """'3,9 - 6,4' / '3.9–6.4 mmol/L' / '< 5,2' / '> 0,9' → (thấp, cao)."""
+    if not text:
+        return None, None
+    t = text.strip().replace(",", ".")
+    # "3.9-6.4" / "70-110" (viết liền, rất hay gặp trên phiếu VN): dấu gạch là DẤU NỐI, không phải dấu âm của số sau
+    m = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:-|–|—|~|đến|to)\s*(\d+(?:\.\d+)?)", t)
+    if m and not t.startswith(("<", "≤", ">", "≥")):
+        return float(m.group(1)), float(m.group(2))
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", t)]
+    if not nums:
+        return None, None
+    if t.startswith(("<", "≤")):
+        return None, nums[0]
+    if t.startswith((">", "≥")):
+        return nums[0], None
+    return None, None
+
+
+def chart(points: list[dict], ref: str | None, w: int = 640, h: int = 230) -> dict | None:
+    """Biểu đồ xu hướng một chỉ số (đường + vùng + dải tham chiếu + lớp hover). None nếu < 2 điểm số."""
+    lo_ref, hi_ref = parse_ref(ref)
+    return charts.trend(points, lo_ref, hi_ref, w=w, h=h)

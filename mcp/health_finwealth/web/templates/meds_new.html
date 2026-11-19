@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Lập lịch uống thuốc · {{ APP_NAME }}{% endblock %}
+
+{% macro med_row(i, r) %}
+<div class="med-row{{ '' if r.checked and not r.covered else ' off' }}">
+  <input type="checkbox" name="rows.{{ i }}.on" value="1" {{ 'checked' if r.checked and not r.covered }} aria-label="Nhắc thuốc này">
+  <div>
+    <div class="fields">
+      <div class="wide"><label>Thuốc</label><input name="rows.{{ i }}.name" value="{{ r.name }}" placeholder="Metformin 850mg"></div>
+      <div><label>Giờ uống</label><input name="rows.{{ i }}.times" value="{{ r.times|join(', ') }}" placeholder="07:00, 19:00"></div>
+      <div><label>Từ ngày</label><input type="date" name="rows.{{ i }}.start" value="{{ r.start }}"></div>
+      <div><label>Đến ngày</label><input type="date" name="rows.{{ i }}.end" value="{{ r.end or '' }}"></div>
+      <div><label>Ghi chú</label><input name="rows.{{ i }}.note" value="{{ r.note or '' }}" placeholder="Sau ăn"></div>
+      <div class="wide"><label>Liều trên đơn</label><input name="rows.{{ i }}.dosage" value="{{ r.dosage or '' }}"></div>
+    </div>
+    <input type="hidden" name="rows.{{ i }}.ref" value="{{ r.source_ref or '' }}">
+    <div class="small" style="margin-top:6px">
+      {% if r.covered %}<span class="badge ok">{{ icon('check') }} Đã có lịch — tích lại để ghi đè</span>{% endif %}
+      {% if r.prn %}<span class="badge amber">Dùng khi cần — mặc định không nhắc</span>{% endif %}
+      {% if r.finished %}<span class="badge">Đợt thuốc đã hết ({{ r.end|dmy }})</span>{% endif %}
+      {% if r.unsure %}<span class="badge amber">{{ icon('alert') }} Không đọc được số lần/ngày — đặt tạm 08:00, xem lại</span>{% endif %}
+      {% if r.days %}<span class="muted">{{ r.days }} ngày theo đơn</span>{% elif not r.prn and r.source_ref %}<span class="muted">Đơn không ghi số ngày — để trống «Đến ngày» = nhắc tới khi dừng</span>{% endif %}
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% block main %}
+<a class="crumb" href="/nhac-thuoc">{{ icon('back') }} Nhắc uống thuốc</a>
+<div class="page-h"><h1>Lập lịch uống thuốc</h1></div>
+
+<form method="post" class="stack">
+  <div class="card">
+    <div class="fields">
+      <div><label>Cho</label><select name="member">{% for x in members %}<option value="{{ x.id }}" {{ 'selected' if x.id == m.id }}>{{ x.name }}</option>{% endfor %}</select></div>
+      {% if visit %}<div class="wide"><label>Theo đơn của lần khám</label>
+        <div><b>{{ visit.date|dmy }}</b>{% if visit.facility %} · {{ visit.facility }}{% endif %}{% if visit.doctors %} · {{ visit.doctors|join(', ') }}{% endif %}</div>
+        {% if visit.diagnoses %}<div class="small muted">{{ icon('clipboard') }} {{ visit.diagnoses|join(' · ') }}</div>{% endif %}</div>{% endif %}
+    </div>
+    <input type="hidden" name="visit_date" value="{{ visit.date if visit else '' }}">
+    <input type="hidden" name="facility" value="{{ visit.facility if visit and visit.facility else '' }}">
+    <input type="hidden" name="conditions" value="{{ visit.diagnoses|join(' · ') if visit else '' }}">
+  </div>
+  <div class="alert info ic-row">{{ icon('info') }}<div>Giờ uống đọc từ liều ghi trên đơn («sáng / trưa / chiều / tối», «ngày 2 lần», «mỗi 8 giờ»…). Ngày kết thúc tính từ
+    số ngày trên đơn. Kiểm tra lại trước khi lưu — nhắc nhở không thay chỉ dẫn của bác sĩ / dược sĩ.</div></div>
+  <div id="med-rows">
+    <input type="hidden" name="n" value="{{ rows|length }}">
+    <div class="rows">{% for r in rows %}{{ med_row(loop.index0, r) }}{% endfor %}</div>
+    <template>{{ med_row('__i__', {'name': '', 'times': ['08:00'], 'start': today(), 'end': None, 'checked': True, 'covered': False}) }}</template>
+    <button class="btn ghost sm" data-add-row="med-rows" style="margin-top:8px">{{ icon('plus') }} Thêm thuốc khác</button>
+  </div>
+  <div class="actions sticky-actions"><button class="btn">{{ icon('check') }} Lưu lịch nhắc</button><a class="btn ghost" href="/nhac-thuoc">Huỷ</a></div>
+</form>
+{% endblock %}

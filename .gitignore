@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Bí mật và dữ liệu sức khoẻ — KHÔNG BAO GIỜ commit
+.env
+*.env
+!.env.example
+mcp/data/
+mcp/drafts/
+data/
+drafts/
+*.db
+*.db-shm
+*.db-wal
+*.db.plain-*
+
+# Chạy cục bộ
+run-local/
+
+# Hệ điều hành / IDE
+.DS_Store
+.idea/
+.vscode/

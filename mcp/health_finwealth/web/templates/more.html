@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Khác · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="page-h"><h1>Khác</h1></div>
+<div class="grid">
+  <a class="card" href="/bac-si"><div class="card-h"><span class="chip-ic">{{ icon('stethoscope') }}</span><h3>Bác sĩ &amp; nhân viên y tế</h3></div><p class="small muted">Danh bạ gộp từ phiếu khám, lịch sử khám với từng người, yêu thích.</p></a>
+  <a class="card" href="/nhac-thuoc"><div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Nhắc uống thuốc</h3></div><p class="small muted">Lịch uống theo đơn, đánh dấu đã uống, tải lịch về điện thoại.</p></a>
+  <a class="card" href="/nguon"><div class="card-h"><span class="chip-ic">{{ icon('folder') }}</span><h3>Nguồn hồ sơ</h3></div><p class="small muted">Xem, xoá các lần nhập; tải lên file hồ sơ chuẩn FHIR.</p></a>
+  <a class="card" href="/nguoi-dung"><div class="card-h"><span class="chip-ic">{{ icon('users') }}</span><h3>Người dùng</h3></div><p class="small muted">Tài khoản đăng nhập{{ ' — tạo tài khoản mới' if me.role == 'admin' }}.</p></a>
+  <div class="card">
+    <div class="card-h"><span class="chip-ic info">{{ icon('sparkles') }}</span><h3>Kết nối AI (Claude, Cursor…)</h3></div>
+    <p class="small">Địa chỉ MCP: <code>{{ mcp_url }}</code></p>
+    <p class="small muted">Cần mã <code>MCP_AUTH_TOKEN</code> trong file <code>mcp/.env</code> trên máy chủ, gửi kèm dạng
+      <code>Authorization: Bearer …</code>. Chỉ dùng được từ máy trong mạng Tailscale (Claude Code, Cursor, cấu hình MCP cục bộ
+      của Claude Desktop) — claude.ai trên web không vào được mạng nội bộ.</p>
+  </div>
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('user') }}</span><h3>Tài khoản</h3></div>
+    <p class="small">{{ me.full_name or me.username }} · @{{ me.username }} · {{ 'Quản trị' if me.role == 'admin' else 'Thành viên' }}</p>
+    <form method="post" action="/dang-xuat"><button class="btn ghost">{{ icon('logout') }} Đăng xuất</button></form>
+  </div>
+</div>
+{% endblock %}

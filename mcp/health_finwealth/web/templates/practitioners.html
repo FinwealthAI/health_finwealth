@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_prac.html" import prac_fields %}
+{% block title %}Bác sĩ · {{ APP_NAME }}{% endblock %}
+
+
+
+{% block main %}
+<div class="page-h"><h1>Bác sĩ &amp; nhân viên y tế</h1></div>
+<p class="small muted" style="margin-top:-6px">Gộp từ mọi phiếu khám và hồ sơ của cả nhà (cùng tên = một người), kèm lịch sử khám với từng người.
+  Thông tin liên hệ (điện thoại, chuyên khoa…) do bạn nhập, lưu riêng cho tài khoản này — <b>không ghi vào hồ sơ y khoa</b>.</p>
+
+<form class="search" method="get" role="search">
+  <input name="q" value="{{ q }}" placeholder="Tìm theo tên, chuyên khoa, nơi làm việc, thành viên…" aria-label="Tìm bác sĩ">
+  <button class="btn ghost">{{ icon('search') }} Tìm</button>
+</form>
+
+<div class="grid">
+{% for g in groups %}
+  {% set i = g.info %}
+  <div class="card">
+    <div class="pcard">
+      <span class="avatar {{ SERIES[loop.index0 % SERIES|length] }}">{{ (g.name|short_name)[:1]|upper }}</span>
+      <div class="body">
+        <div class="row" style="align-items:flex-start">
+          <h3><a href="/bac-si/{{ g.id }}">{{ g.name }}</a></h3>
+          <form method="post" action="/bac-si/{{ g.id }}"><input type="hidden" name="action" value="favorite">
+            <input type="hidden" name="back" value="/bac-si{{ '?q=' ~ (q|urlq) if q }}">
+            <button class="star-btn{{ ' on' if g.favorite }}" title="{{ 'Bỏ yêu thích' if g.favorite else 'Đánh dấu yêu thích' }}" aria-pressed="{{ 'true' if g.favorite else 'false' }}">{{ icon('star') }}</button></form>
+        </div>
+        <div class="small muted">{{ [i.specialty, g.facility]|select|join(' · ') or 'Chưa rõ chuyên khoa' }}</div>
+        <div class="contact">
+          {% for p in i.phones or [] %}<a href="tel:{{ p }}">{{ icon('phone') }}{{ p }}</a>{% endfor %}
+          {% for e in i.emails or [] %}<a href="mailto:{{ e }}">{{ icon('mail') }}{{ e }}</a>{% endfor %}
+        </div>
+        <div class="small" style="margin-top:6px">{% if g.visits %}{{ icon('hospital') }} {{ g.visits|length }} lần khám · gần nhất {{ g.last_visit|dmy }}
+          {% if g.members %}<div class="small muted">{{ icon('users') }} {{ g.members|map('short_name')|join(', ') }}</div>{% endif %}
+          {% else %}<span class="muted">Chưa có lần khám ghi nhận</span>{% endif %}</div>
+        <div style="margin-top:6px">{% if g.card and g.card.specialty or g.card and g.card.phone %}<span class="badge info">{{ icon('pencil') }} Đã bổ sung</span>{% endif %}
+          {% if not g.records and not g.card %}<span class="badge amber">Chỉ có tên trên phiếu</span>{% endif %}</div>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <div class="card empty">{{ icon('stethoscope') }}{% if q %}Không có ai khớp «{{ q }}».{% else %}Chưa có bác sĩ nào. Phiếu khám có tên bác sĩ sẽ tự hiện ở đây.{% endif %}</div>
+{% endfor %}
+</div>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('plus') }} Thêm vào danh bạ</h2>
+<details class="card" {{ 'open' if prefill }}>
+  <summary style="margin:0;font-weight:600">Thêm bác sĩ / nhân viên y tế</summary>
+  <form method="post" action="/bac-si" style="margin-top:10px">
+    {{ prac_fields({}, prefill) }}
+    <div class="actions"><button class="btn">{{ icon('check') }} Lưu vào danh bạ</button></div>
+  </form>
+</details>
+{% endblock %}

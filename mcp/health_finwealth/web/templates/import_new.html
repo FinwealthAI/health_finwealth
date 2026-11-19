@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Nhập phiếu · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="page-h"><h1>Nhập phiếu khám</h1></div>
+<div class="grid">
+  <form class="card stack" method="post" enctype="multipart/form-data">
+    <div>
+      <label for="files">Ảnh hoặc PDF (nhiều trang của CÙNG một lần khám)</label>
+      <input id="files" type="file" name="files" accept="image/*,application/pdf" multiple>
+      <div class="small muted">Trên điện thoại: chọn "Chụp ảnh" để chụp phiếu ngay.</div>
+    </div>
+    <div>
+      <label for="member">Của ai</label>
+      <select id="member" name="member" data-new-toggle="newbox" required>
+        <option value="" disabled {{ 'selected' if not preset }}>— chọn thành viên —</option>
+        {% for m in members %}<option value="{{ m.id }}" {{ 'selected' if preset == m.id }}>{{ m.name }}{% if m.birth_date %} ({{ m.birth_date[:4] }}){% endif %}</option>{% endfor %}
+        <option value="__new__">＋ Người mới…</option>
+      </select>
+    </div>
+    <div id="newbox" class="fields" hidden>
+      <div class="wide"><label>Họ tên đầy đủ</label><input name="new_name"></div>
+      <div><label>Ngày sinh</label><input type="date" name="new_birth"></div>
+      <div><label>Giới tính</label><select name="new_gender"><option value="">—</option><option value="male">Nam</option><option value="female">Nữ</option></select></div>
+    </div>
+    {% from "_widgets.html" import ai_picker %}
+    {{ ai_picker(ai_opts, ai_choice, 'Đọc phiếu bằng', True) }}
+    <button class="btn block" data-busy="Đang đọc phiếu… (model trên máy có thể mất 1–2 phút)">Tiếp tục</button>
+  </form>
+
+  <div class="card">
+    <div class="card-h"><span class="chip-ic amber">{{ icon('file') }}</span><h3>Phiếu chưa lưu</h3></div>
+    {% if drafts %}<ul class="plain" style="margin-top:6px">
+      {% for d in drafts %}<li><a href="/nhap-phieu/{{ d.id }}">{{ d.kind or 'Phiếu' }} · {{ d.member }}</a>
+        <div class="small muted">{{ d.date|dmy }} · tạo {{ d.created_at[:10]|dmy }}{% if d.blocking %} · <span style="color:var(--warn)">{{ d.blocking }} cảnh báo cần xem</span>{% endif %}</div></li>{% endfor %}
+    </ul>{% else %}<div class="empty">Không có phiếu nào chưa lưu.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

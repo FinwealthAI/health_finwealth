@@ -1,0 +1,14 @@
+{# Form thông tin bác sĩ (thêm / sửa danh bạ) #}
+{% macro prac_fields(i, name='') %}
+<div class="fields">
+  <div class="wide"><label>Họ tên *</label><input name="name" value="{{ i.name or name }}" required placeholder="BS. Nguyễn Văn A"></div>
+  <div><label>Chuyên khoa / chức danh</label><input name="specialty" value="{{ i.specialty or '' }}" placeholder="Nội tiết"></div>
+  <div><label>Nơi làm việc</label><input name="workplace" value="{{ i.workplace or '' }}" placeholder="BV Chợ Rẫy"></div>
+  <div><label>Điện thoại</label><input name="phone" inputmode="tel" value="{{ (i.phones or [])|join(', ') }}"></div>
+  <div><label>Email</label><input name="email" type="text" inputmode="email" value="{{ (i.emails or [])|join(', ') }}"></div>
+  <div><label>Giới tính</label><select name="gender"><option value="">—</option>
+    <option value="male" {{ 'selected' if i.gender == 'male' }}>Nam</option><option value="female" {{ 'selected' if i.gender == 'female' }}>Nữ</option></select></div>
+  <div class="wide"><label>Địa chỉ phòng khám</label><input name="address" value="{{ i.address or '' }}"></div>
+  <div class="wide"><label>Ghi chú</label><input name="note" value="{{ i.note or '' }}" placeholder="Lịch khám ngoài giờ, cách đặt hẹn…"></div>
+</div>
+{% endmacro %}

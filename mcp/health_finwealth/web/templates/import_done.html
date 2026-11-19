@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="card">
+  <div class="card-h"><span class="chip-ic ok">{{ icon('check') }}</span><h1 style="margin:0;flex:1">Đã ghi vào hồ sơ của {{ result.member }}</h1></div>
+  <p class="muted">{{ result.resources_sent }} bản ghi đã lưu.</p>
+  {% if result.claim %}
+  <div class="alert amber">Đã mở hồ sơ bồi thường <b>{{ result.claim.insurer }}</b>: yêu cầu {{ result.claim.amount_claimed }},
+    hạn nộp {{ result.claim.deadline|dmy }}.
+    {% if result.claim.missing_documents %}<br>Còn thiếu: {{ result.claim.missing_documents|join(', ') }}.{% endif %}</div>
+  {% elif result.invoice_id %}
+  <div class="alert info">Đã ghi hoá đơn. Không mở hồ sơ bồi thường vì người này chưa có bảo hiểm tư nhân còn hiệu lực vào ngày khám
+    (khai ở trang thành viên → Bảo hiểm).</div>
+  {% endif %}
+  {% if med_cta %}
+  <div class="alert amber ic-row">{{ icon('pill') }}<div>Phiếu có chẩn đoán và đơn {{ med_cta.count }} thuốc —
+    <a href="/nhac-thuoc/tao?{{ {'member': med_cta.member, 'ngay': med_cta.ngay}|qs }}">tạo lịch nhắc uống thuốc</a> để không quên liều.</div></div>
+  {% endif %}
+  <div class="actions">
+    <a class="btn" href="/nhap-phieu">{{ icon('file-plus') }} Nhập phiếu khác</a>
+    {% if result.claim %}<a class="btn ghost" href="/boi-thuong">Xem bồi thường</a>{% endif %}
+    <a class="btn ghost" href="/">Về tổng quan</a>
+  </div>
+</div>
+{% endblock %}

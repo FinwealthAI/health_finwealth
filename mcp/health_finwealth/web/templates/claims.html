@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Bồi thường · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="page-h"><h1>Bồi thường bảo hiểm</h1></div>
+<div class="stats">
+  {% for k, label in [('total_cost', 'Tổng viện phí'), ('bhyt_paid', 'BHYT đã trả'), ('family_paid', 'Gia đình đã trả'),
+                      ('private_reimbursed', 'Bảo hiểm tư nhân đã hoàn'), ('private_pending', 'Đang chờ hoàn'), ('out_of_pocket', 'Thực chi từ túi')] %}
+  <div class="stat"><span>{{ label }} {{ year }}</span><b class="num">{{ money[k]|vnd }}</b></div>
+  {% endfor %}
+</div>
+<p class="small muted">Chỉ tính hoá đơn đã nhập. <a href="?nam={{ year - 1 }}">{{ icon('back') }} Năm {{ year - 1 }}</a>
+  {% if year < today()[:4]|int %} · <a href="?nam={{ year + 1 }}">Năm {{ year + 1 }} {{ icon('chevron') }}</a>{% endif %}</p>
+
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('clock') }} Cần xử lý</h2>
+<div class="grid">
+  {% for c in open_claims %}{% with back = '/boi-thuong' %}{% include "_claim.html" %}{% endwith %}{% else %}
+  <div class="card empty">{{ icon('check') }}Không có hồ sơ nào đang mở. Hồ sơ tự mở khi bạn nhập hoá đơn của người có bảo hiểm tư nhân.</div>
+  {% endfor %}
+</div>
+{% if done %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('check') }} Đã xong</h2>
+<div class="grid">{% for c in done %}{% with back = '/boi-thuong' %}{% include "_claim.html" %}{% endwith %}{% endfor %}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Người dùng · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/khac">{{ icon('back') }} Khác</a>
+<div class="page-h"><h1>Người dùng</h1></div>
+<div class="card">
+  <ul class="plain">
+    {% for u in users %}<li><b>{{ u.full_name or u.username }}</b> <span class="small muted">@{{ u.username }}</span>
+      <span class="badge {{ 'info' if u.role == 'admin' }}">{{ 'Quản trị' if u.role == 'admin' else 'Thành viên' }}</span>
+      {% if u.username == me.username %}<span class="small muted">(bạn)</span>{% endif %}</li>{% endfor %}
+  </ul>
+</div>
+{% if is_admin %}
+<h2>Tạo tài khoản</h2>
+<p class="small muted">Mỗi tài khoản có kho hồ sơ RIÊNG — người dùng này không thấy hồ sơ trong tài khoản của bạn và ngược lại.
+  Cả nhà dùng chung một kho thì chỉ cần dùng chung một tài khoản.</p>
+{% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
+<form class="card fields" method="post">
+  <div><label>Họ tên</label><input name="full_name" required></div>
+  <div><label>Tên đăng nhập</label><input name="username" autocapitalize="none" spellcheck="false" required></div>
+  <div><label>Mật khẩu (≥ 8 ký tự)</label><input type="password" name="password" autocomplete="new-password" required></div>
+  <div><label>Nhập lại mật khẩu</label><input type="password" name="password2" autocomplete="new-password" required></div>
+  <div><label>Vai trò</label><select name="role"><option value="user">Thành viên</option><option value="admin">Quản trị</option></select></div>
+  <div class="wide"><button class="btn">Tạo</button></div>
+</form>
+{% else %}
+<p class="small muted">Chỉ quản trị viên mới tạo được tài khoản.</p>
+{% endif %}
+{% endblock %}

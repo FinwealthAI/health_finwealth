@@ -1,0 +1,32 @@
+{# Thẻ một hồ sơ bồi thường. Biến: c, back #}
+{% set st = c.status %}
+{% set late = st == 'chua_nop' and c.days_left is not none and c.days_left <= 7 %}
+<div class="card claim {{ 'urgent' if late else ('wait' if st in ('da_nop','cho_bo_sung') else ('done' if st == 'da_tra' else '')) }}">
+  <div class="row">
+    <div><span class="badge {{ {'chua_nop':'amber','cho_bo_sung':'warn','da_nop':'info','da_tra':'ok','tu_choi':'warn'}.get(st, '') }}">{{ c.status_label }}</span>
+      <b>{{ c.insurer }}</b></div>
+    <span class="small muted">#{{ c.id }}</span>
+  </div>
+  <div class="small muted" style="margin-top:4px">{{ c.member_name }} · khám {{ c.visit_date|dmy }} · {{ c.facility or '' }}</div>
+  <div style="margin-top:6px">Yêu cầu <b class="num">{{ c.amount_claimed|vnd }}</b>
+    {% if c.amount_paid is not none %} · nhận <b class="num">{{ c.amount_paid|vnd }}</b>{% endif %}
+    {% if c.claim_number %} · mã {{ c.claim_number }}{% endif %}</div>
+  {% if st == 'chua_nop' and c.deadline %}
+  <div class="small" style="margin-top:2px"><b>Hạn nộp {{ c.deadline|dmy }}</b> —
+    {% if c.days_left < 0 %}<span style="color:var(--warn)">quá hạn {{ -c.days_left }} ngày</span>{% else %}còn {{ c.days_left }} ngày{% endif %}</div>
+  {% endif %}
+  <ul class="check">{% for x in c.checklist %}<li>{{ '✅' if x.have else '⬜' }} {{ x.label }}</li>{% endfor %}</ul>
+  {% if c.files %}<div class="files">{% for f in c.files %}<a href="/boi-thuong/{{ c.id }}/tep/{{ loop.index0 }}" target="_blank" rel="noopener">📎 {{ f|basename }}</a>{% endfor %}</div>{% endif %}
+  {% if c.note %}<div class="small muted">Ghi chú: {{ c.note }}</div>{% endif %}
+  <details><summary>Cập nhật</summary>
+    <form method="post" action="/boi-thuong/{{ c.id }}" class="fields" style="margin-top:8px">
+      <input type="hidden" name="back" value="{{ back }}">
+      <div><label>Trạng thái</label><select name="status">
+        {% for k, v in CLAIM_STATUS.items() %}<option value="{{ k }}" {{ 'selected' if k == st }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label>Số tiền nhận (đ)</label><input name="amount_paid" inputmode="numeric" value="{{ c.amount_paid or '' }}"></div>
+      <div><label>Mã hồ sơ trên app</label><input name="claim_number" value="{{ c.claim_number or '' }}"></div>
+      <div class="wide"><label>Ghi chú</label><input name="note" placeholder="Giấy cần bổ sung, lý do từ chối…"></div>
+      <div class="wide"><button class="btn">Lưu</button></div>
+    </form>
+  </details>
+</div>

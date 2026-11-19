@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {{ APP_NAME }}{% endblock %}
+{% set TYPE_ICON = {'Encounter': 'hospital', 'Condition': 'clipboard', 'Observation': 'activity', 'MedicationRequest': 'pill',
+  'MedicationStatement': 'pill', 'Medication': 'pill', 'DiagnosticReport': 'flask', 'Procedure': 'activity',
+  'Immunization': 'syringe', 'DocumentReference': 'file', 'Media': 'image', 'AllergyIntolerance': 'alert',
+  'Patient': 'user', 'Practitioner': 'stethoscope', 'Organization': 'hospital', 'Location': 'pin', 'Appointment': 'calendar',
+  'CarePlan': 'clipboard', 'CareTeam': 'users', 'Goal': 'check', 'Coverage': 'shield', 'Claim': 'receipt',
+  'ExplanationOfBenefit': 'receipt', 'ServiceRequest': 'file', 'Binary': 'clip'} %}
+{% block main %}
+<div class="toolbar" style="margin-bottom:4px">
+  {% if member %}<a class="crumb" href="/thanh-vien/{{ member.id }}">{{ icon('back') }} {{ member.name }}</a>{% endif %}
+  <a class="crumb" href="/nguon/{{ sid }}?loai={{ rtype }}">{{ icon('folder') }} Nguồn chứa bản ghi này</a>
+</div>
+<div class="page-h">
+  <span class="chip-ic {{ 'warn' if rtype == 'AllergyIntolerance' }}" style="width:42px;height:42px">{{ icon(TYPE_ICON.get(rtype, 'file')) }}</span>
+  <div style="flex:1;min-width:200px">
+    <h1 style="margin:0">{{ title }}</h1>
+    <span class="muted">{{ TYPE_NAME.get(rtype, rtype) }}{% if row.sort_date %} · {{ row.sort_date|dmy }}{% endif %}</span>
+  </div>
+  {% if rtype == 'Practitioner' %}<a class="btn ghost sm" href="/bac-si/ban-ghi/{{ sid }}/{{ rid }}">{{ icon('stethoscope') }} Xem trong danh bạ bác sĩ</a>{% endif %}
+</div>
+
+{% if rows %}
+<div class="card">
+  <table class="table detail">
+    {% for r in rows %}<tr><th>{{ r.label }}</th>
+      <td style="white-space:pre-line">{% for p in r.parts %}{% if p.href %}<a href="{{ p.href }}">{{ p.text }}</a>{% else %}{{ p.text }}{% endif %}{% if not loop.last %}{{ '\n' if r.multi else '; ' }}{% endif %}{% endfor %}</td></tr>{% endfor %}
+  </table>
+</div>
+{% else %}<div class="card empty">{{ icon('info') }}Không có trường nào để hiển thị — xem dữ liệu gốc bên dưới.</div>{% endif %}
+
+{% if results %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('flask') }} Kết quả ({{ results|length }})</h2>
+<div class="card" style="overflow-x:auto">
+  <table class="table">
+    <thead><tr><th>Chỉ số</th><th class="r">Kết quả</th><th>Tham chiếu</th></tr></thead>
+    <tbody>{% for x in results %}<tr><td><a href="/ban-ghi/{{ sid }}/{{ x.rid }}">{{ x.name }}</a></td>
+      <td class="r num nowrap" style="{{ 'color:var(--warn);font-weight:600' if x.flag }}">{% if x.flag %}{{ icon('alert') }} {% endif %}{{ x.value }}</td>
+      <td class="small muted">{{ x.ref or '' }}{% if x.flag and x.interp %} · {{ x.interp }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if related %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('link') }} Trong lần khám này</h2>
+<div class="card">
+  {% for g in related %}
+  <div class="tl-group"><span class="badge">{{ icon(TYPE_ICON.get(g.type, 'file')) }} {{ g.label }} · {{ g['items']|length }}</span>
+    {% for it in g['items'][:40] %}<a class="tl-item {{ 'flag' if it.flag }}" href="/ban-ghi/{{ sid }}/{{ it.rid }}">{{ it.text }}</a>{% endfor %}
+    {% if g['items']|length > 40 %}<span class="small muted">… và {{ g['items']|length - 40 }} mục nữa</span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if files %}
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('clip') }} Tệp đính kèm</h2>
+{% for f in files %}
+<div class="card" style="margin-bottom:12px">
+  <div class="card-h"><span class="chip-ic info">{{ icon('image' if f.kind == 'image' else 'file') }}</span>
+    <h3>{{ f.title }} <span class="small muted" style="font-weight:400">{{ f.type }}{% if f.size %} · {{ (f.size / 1024)|round|int }} KB{% endif %}</span></h3>
+    {% if f.src and f.src != 'external' %}<a class="more" href="{{ f.url }}" target="_blank" rel="noopener">{{ icon('external') }} Mở</a>
+      <a class="more" href="{{ f.url }}?tai=1">{{ icon('download') }} Tải về</a>{% endif %}</div>
+  {% if not f.src %}<div class="empty">{{ icon('info') }}Tệp không lưu kèm trong hồ sơ.</div>
+  {% elif f.src == 'external' %}<div class="small">{{ icon('external') }} Tệp nằm ở địa chỉ ngoài (app không tự tải):
+    <a href="{{ f.external }}" target="_blank" rel="noopener noreferrer">{{ f.external|truncate(80) }}</a></div>
+  {% elif f.kind == 'image' %}<a href="{{ f.url }}" target="_blank" rel="noopener"><img class="att-img" src="{{ f.url }}" alt="{{ f.title }}"></a>
+  {% elif f.kind == 'pdf' %}<iframe class="att-frame" src="{{ f.url }}" title="{{ f.title }}"></iframe>
+  {% elif f.kind == 'html' %}<iframe class="att-frame" sandbox src="{{ f.url }}" title="{{ f.title }}"></iframe>
+  {% elif f.kind == 'text' and f.text is not none %}<pre class="raw" style="margin:0">{{ f.text }}</pre>
+  {% else %}<div class="empty">{{ icon('download') }}Định dạng này ({{ f.type or 'không rõ' }}) không xem trực tiếp được — bấm «Tải về» để mở bằng phần mềm trên máy.</div>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
+<details class="card" style="margin-top:14px"><summary style="margin:0">{{ icon('info') }} Dữ liệu gốc (FHIR)</summary>
+  <pre class="raw">{{ raw_json }}</pre>
+</details>
+{% endblock %}

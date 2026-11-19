@@ -1,0 +1,212 @@
+"""Nghiệp vụ: thành viên gia đình, tra hồ sơ, tổng quan, chuỗi xét nghiệm.
+
+Một THÀNH VIÊN = một người, có thể có nhiều NGUỒN (mỗi bệnh viện / mỗi lần nhập là một
+nguồn). Gộp nguồn theo (tên đã bỏ dấu, ngày sinh).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from collections import defaultdict
+from datetime import date
+from typing import Any
+
+from . import compact
+from .names import best_name
+
+
+class MemberNotFound(ValueError):
+    pass
+
+
+def _patient_name(p: dict) -> str:
+    return best_name(p.get("name")) or "(không tên)"
+
+
+def _age(birth: str | None, today: date | None = None) -> int | None:
+    if not birth or len(birth) < 10:
+        return None
+    today = today or date.today()
+    y, m, d = (int(x) for x in birth[:10].split("-"))
+    return today.year - y - ((today.month, today.day) < (m, d))
+
+
+def member_id(name: str, birth_date: str | None) -> str:
+    """Id 8 ký tự của một thành viên (ổn định theo tên bỏ dấu + ngày sinh)."""
+    return hashlib.sha1(f"{compact.fold(name)}|{birth_date or ''}".encode()).hexdigest()[:8]
+
+
+def build_members(patient_rows: list[dict], today: date | None = None) -> list[dict]:
+    groups: dict[tuple[str, str], dict] = {}
+    for row in patient_rows:
+        p = row["resource_raw"] if isinstance(row.get("resource_raw"), dict) else {}
+        name = _patient_name(p)
+        birth = p.get("birthDate") if isinstance(p.get("birthDate"), str) else None   # dữ liệu lạ không được làm vỡ trang
+        try:
+            age = _age(birth, today)
+        except ValueError:
+            age = None
+        key = (compact.fold(name), birth or "")
+        g = groups.setdefault(key, {
+            "id": member_id(name, birth),
+            "name": name,
+            "gender": p.get("gender") if isinstance(p.get("gender"), str) else None,
+            "birth_date": birth,
+            "age": age,
+            "deceased": bool(p.get("deceasedDateTime") or p.get("deceasedBoolean")),
+            "source_ids": [],
+        })
+        if row["source_id"] not in g["source_ids"]:
+            g["source_ids"].append(row["source_id"])
+    return sorted(groups.values(), key=lambda m: m["birth_date"] or "")
+
+
+def resolve_member(members: list[dict], member: str) -> dict:
+    """Nhận id 8 ký tự hoặc một phần tên (không phân biệt dấu)."""
+    needle = compact.fold(member)
+    for m in members:
+        if m["id"] == member:
+            return m
+    hits = [m for m in members if needle and needle in compact.fold(m["name"])]
+    if len(hits) == 1:
+        return hits[0]
+    names = ", ".join(f"{m['name']} ({m['id']})" for m in members)
+    if not hits:
+        raise MemberNotFound(f"Không có thành viên khớp '{member}'. Hiện có: {names}")
+    raise MemberNotFound(f"'{member}' khớp nhiều người: " + ", ".join(f"{m['name']} ({m['id']})" for m in hits))
+
+
+def public_member(m: dict) -> dict:
+    return {k: v for k, v in m.items() if k != "source_ids"} | {"source_count": len(m["source_ids"])}
+
+
+class HealthRecords:
+    def __init__(self, client):  # store.local.LocalStore
+        self.client = client
+
+    async def members(self) -> list[dict]:
+        return build_members(await self.client.query_all("Patient"))
+
+    async def _targets(self, member: str | None) -> list[dict]:
+        members = await self.members()
+        if not member or compact.fold(member) in {"all", "tat ca", "ca nha"}:
+            return members
+        return [resolve_member(members, member)]
+
+    async def _rows(self, m: dict, resource_type: str, where: dict | None = None, max_rows: int = 2000) -> list[dict]:
+        batches = await asyncio.gather(*[
+            self.client.query_all(resource_type, {**(where or {}), "source_id": sid}, max_rows=max_rows)
+            for sid in m["source_ids"]
+        ])
+        rows = [r for batch in batches for r in batch]
+        rows.sort(key=lambda r: r.get("sort_date") or "", reverse=True)
+        return rows
+
+    async def records(
+        self,
+        record_type: str,
+        member: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        keyword: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        if record_type not in compact.RECORD_TYPES:
+            raise ValueError(f"record_type phải là một trong: {', '.join(compact.RECORD_TYPES)}")
+        resource_type, fn = compact.RECORD_TYPES[record_type]
+        where: dict[str, Any] = {}
+        dates = [f"ge{since}"] if since else []
+        if until:
+            dates.append(f"le{until}")
+        if dates:
+            where["date"] = dates if len(dates) > 1 else dates[0]
+        out = []
+        for m in await self._targets(member):
+            items = [fn(r) for r in await self._rows(m, resource_type, where)]
+            if keyword:
+                items = [i for i in items if compact.matches_keyword(i, keyword)]
+            out.append({
+                "member": m["name"],
+                "member_id": m["id"],
+                "total": len(items),
+                "items": items[:limit],
+                "truncated": len(items) > limit,
+            })
+        return {"record_type": record_type, "results": out}
+
+    async def overview(self, member: str) -> dict:
+        m = resolve_member(await self.members(), member)
+        conds, meds, allergies, obs, encs, imms = await asyncio.gather(
+            self._rows(m, "Condition"),
+            self._rows(m, "MedicationRequest"),
+            self._rows(m, "AllergyIntolerance"),
+            self._rows(m, "Observation"),
+            self._rows(m, "Encounter"),
+            self._rows(m, "Immunization"),
+        )
+        conditions = [compact.condition(r) for r in conds]
+        active = [c for c in conditions if c.get("clinical_status") in (None, "active", "recurrence", "relapse")]
+        medications = [compact.medication(r) for r in meds]
+        latest: dict[str, dict] = {}
+        for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi mã là giá trị mới nhất
+            o = compact.observation(r)
+            latest.setdefault(o.get("code") or o.get("name") or "?", o)
+        vitals = [o for o in latest.values() if o.get("category") == "vital-signs"]
+        labs = [o for o in latest.values() if o.get("category") != "vital-signs"]
+        return {
+            "member": public_member(m),
+            "active_conditions": active,
+            "past_condition_count": len(conditions) - len(active),
+            "active_medications": [x for x in medications if x.get("status") in ("active", "on-hold")],
+            "allergies": [compact.allergy(r) for r in allergies],
+            "latest_vitals": vitals[:15],
+            "latest_labs": sorted(labs, key=lambda o: o.get("date") or "", reverse=True)[:30],
+            "recent_encounters": [compact.encounter(r) for r in encs[:5]],
+            "immunizations": [compact.immunization(r) for r in imms[:10]],
+            "record_counts": {
+                "conditions": len(conds), "medications": len(meds), "observations": len(obs),
+                "encounters": len(encs), "immunizations": len(imms),
+            },
+        }
+
+    async def lab_tests(self, member: str) -> dict:
+        m = resolve_member(await self.members(), member)
+        tests: dict[str, dict] = {}
+        for r in await self._rows(m, "Observation"):
+            o = compact.observation(r)
+            key = o.get("code") or o.get("name") or "?"
+            t = tests.setdefault(key, {"name": o.get("name"), "code": o.get("code"),
+                                       "category": o.get("category"), "count": 0,
+                                       "last_date": o.get("date"), "last_value": o.get("value")})
+            t["count"] += 1
+        return {"member": m["name"], "member_id": m["id"],
+                "tests": sorted(tests.values(), key=lambda t: (-t["count"], t["name"] or ""))}
+
+    async def lab_trend(self, member: str, test: str, since: str | None = None) -> dict:
+        m = resolve_member(await self.members(), member)
+        where = {"date": f"ge{since}"} if since else None
+        series: dict[str, dict] = defaultdict(lambda: {"points": []})
+        for r in await self._rows(m, "Observation", where):
+            o = compact.observation(r)
+            if test != o.get("code") and not compact.matches_keyword({"n": o.get("name")}, test):
+                continue
+            s = series[o.get("code") or o.get("name") or "?"]
+            s.setdefault("name", o.get("name"))
+            s.setdefault("code", o.get("code"))
+            if o.get("reference_range"):
+                s.setdefault("reference_range", o["reference_range"])
+            point = {"date": o.get("date"), "value": o.get("value")}
+            if o.get("interpretation"):
+                point["interpretation"] = o["interpretation"]
+            s["points"].append(point)
+        result = []
+        for s in series.values():
+            s["points"].sort(key=lambda p: p["date"] or "")
+            s["count"] = len(s["points"])
+            result.append(s)
+        result.sort(key=lambda s: -s["count"])
+        if not result:
+            return {"member": m["name"], "test": test, "series": [],
+                    "hint": "Không thấy xét nghiệm khớp — gọi list_lab_tests để xem tên/mã có sẵn"}
+        return {"member": m["name"], "member_id": m["id"], "test": test, "series": result[:5],
+                "other_matches": len(result) - 5 if len(result) > 5 else 0}
