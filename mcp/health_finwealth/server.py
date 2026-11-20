@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 import hmac
 import logging
 import sys
@@ -64,6 +66,11 @@ class NewMember(BaseModel):
     name: str = Field(description="Họ tên đầy đủ, có dấu.")
     birth_date: str | None = Field(None, description="YYYY-MM-DD (hoặc YYYY nếu chỉ biết năm).")
     gender: Literal["male", "female", "other"] | None = None
+
+
+class UploadedFile(BaseModel):
+    name: str = Field(description="Tên file gốc, vd 'phieu-xet-nghiem.jpg'.")
+    content_base64: str = Field(description="Nội dung file mã hoá base64 (ảnh JPG/PNG/WEBP/HEIC hoặc PDF, ≤ 15 MB).")
 
 RecordType = Literal[
     "conditions", "medications", "allergies", "immunizations", "encounters",
@@ -160,7 +167,8 @@ def build_server(settings: Settings) -> MCPServer:
 
     @mcp.tool(annotations=DRAFT_ONLY)
     async def prepare_import(document: ExtractedDocument, member: str | None = None,
-                             new_member: NewMember | None = None, source_files: list[str] | None = None) -> dict:
+                             new_member: NewMember | None = None, source_files: list[str] | None = None,
+                             upload_files: list[UploadedFile] | None = None) -> dict:
         """MODE MCP: tạo BẢN NHÁP từ dữ liệu bạn đã tự đọc trên phiếu (chưa ghi gì vào hồ sơ).
 
         Args:
@@ -168,10 +176,19 @@ def build_server(settings: Settings) -> MCPServer:
             member: thành viên có sẵn (id hoặc một phần tên, xem list_family_members).
             new_member: người chưa có hồ sơ: {name, birth_date YYYY-MM-DD, gender male|female}.
             source_files: đường dẫn file gốc TRÊN MÁY CHẠY SERVER để đính kèm (tuỳ chọn).
+            upload_files: file gốc gửi kèm từ máy KHÁC (ảnh/PDF, base64, tối đa 12 file) — server lưu lại để đính kèm.
         """
         async def run():
-            return await _draft_reply(document, member, new_member.model_dump() if new_member else None,
-                                      importer.check_files(source_files), "mcp")
+            sent = []
+            for f in upload_files or []:
+                if len(f.content_base64) > importer.MAX_FILE_BYTES * 4 // 3 + 4:   # chặn trước khi giải mã vào RAM
+                    raise importer.ImportError_(f"File quá lớn (>{importer.MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
+                try:
+                    sent.append((f.name, base64.b64decode(f.content_base64, validate=True)))
+                except (binascii.Error, ValueError) as exc:
+                    raise importer.ImportError_(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
+            paths = importer.check_files(source_files) + importer.save_uploads(sent)
+            return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
         return await guarded(run())
 
     @mcp.tool(annotations=DRAFT_ONLY)

@@ -247,3 +247,44 @@ def test_user_changes_own_password(db):
     # POST từ trang khác bị chặn
     assert me.post("/doi-mat-khau", data={"current": "matkhau-moi2", "password": "x" * 9, "password2": "x" * 9},
                    headers={"origin": "http://evil.com"}).status_code == 403
+
+
+def test_save_uploads_validates_before_writing(db):
+    """File gửi kèm qua MCP: chỉ ảnh/PDF thật, tên file không thoát khỏi thư mục upload, quyền 600."""
+    with pytest.raises(importer.ImportError_, match="không phải ảnh"):
+        importer.save_uploads([("ok.png", PNG), ("x.png", b"<script>alert(1)</script>")])
+    assert not (db / "files").exists() or not any((db / "files").iterdir())     # lỗi ở file 2 → không ghi file nào
+    with pytest.raises(importer.ImportError_, match="Tối đa"):
+        importer.save_uploads([("a.png", PNG)] * (importer.MAX_UPLOAD_FILES + 1))
+    [p] = importer.save_uploads([("../../etc/phiếu 1.png", PNG)])
+    assert p.parent.parent == db / "files" and p.name == "01-phiếu1.png"
+    assert p.read_bytes() == PNG and (p.stat().st_mode & 0o777) == 0o600
+
+
+def test_mcp_prepare_import_accepts_uploaded_files(db):
+    import base64
+
+    from health_finwealth.config import Settings
+    from health_finwealth.server import build_server
+    with ledger.connect() as conn:
+        users.create(conn, "nha_c", "matkhau-c1")
+    mcp = build_server(Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha_c"))
+    doc = {"document_kind": "xet_nghiem", "document_date": "2026-11-12",
+           "patient": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+           "lab_results": [{"name": "Glucose", "value": "5,1", "unit": "mmol/L"}]}
+    new = {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"}
+
+    def call(**kw):
+        res = run(mcp.call_tool("prepare_import", {"document": doc, "new_member": new, **kw}))
+        return json.loads(res.content[0].text)
+
+    bad = call(upload_files=[{"name": "p.png", "content_base64": "khong-phai-base64!!"}])
+    assert "base64" in bad["error"]
+    out = call(upload_files=[{"name": "p.png", "content_base64": base64.b64encode(PNG).decode()}])
+    draft = importer.load_draft(out["draft_id"], "nha_c")
+    assert len(draft["files"]) == 1 and open(draft["files"][0], "rb").read() == PNG
+    done = run(importer.commit(LocalStore("nha_c"), out["draft_id"], owner="nha_c"))
+    assert done["stored"] > 0
+    with ledger.connect() as conn:
+        raw = [json.loads(r["raw"]) for r in conn.execute("SELECT raw FROM fhir_resource WHERE resource_type='DocumentReference'")]
+    assert any(c["attachment"].get("data") == base64.b64encode(PNG).decode() for d in raw for c in d.get("content", []))

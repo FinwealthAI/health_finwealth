@@ -118,6 +118,38 @@ def check_files(paths: list[str] | None) -> list[Path]:
     return out
 
 
+MAX_UPLOAD_FILES = 12
+
+
+def save_uploads(items: list[tuple[str, bytes]]) -> list[Path]:
+    """Lưu file gửi kèm (từ MCP ở máy khác) vào data/files/upload-<ngẫu nhiên>/, quyền 600 — như upload trên web.
+    Chỉ nhận ảnh / PDF thật (theo nội dung), tối đa MAX_UPLOAD_FILES file, mỗi file ≤ MAX_FILE_BYTES. Tên file chỉ giữ
+    ký tự an toàn (không có đường dẫn) nên không ghi ra ngoài thư mục upload được. Kiểm hết rồi mới ghi."""
+    if len(items) > MAX_UPLOAD_FILES:
+        raise ImportError_(f"Tối đa {MAX_UPLOAD_FILES} file mỗi phiếu.")
+    for name, data in items:
+        if not data:
+            raise ImportError_(f"File rỗng: {name}")
+        if len(data) > MAX_FILE_BYTES:
+            raise ImportError_(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {name}")
+        if not sniff_kind(data[:16]):
+            raise ImportError_(f"Nội dung {name} không phải ảnh hoặc PDF — chỉ nhận JPG/PNG/WEBP/HEIC/PDF.")
+    if not items:
+        return []
+    folder = ledger.DB_PATH.parent / "files" / f"upload-{secrets.token_hex(6)}"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(folder.parent, 0o700)
+    saved = []
+    for i, (name, data) in enumerate(items):
+        clean = "".join(ch for ch in os.path.basename(name or "") if ch.isalnum() or ch in "._-")[-80:] or "tep"
+        dst = folder / f"{i + 1:02d}-{clean}"
+        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        saved.append(dst)
+    return saved
+
+
 def align_with_member(doc: ExtractedDocument, member: dict) -> dict:
     """Người dùng chọn/gõ thành viên là nguồn đúng; AI hay đọc sót dấu tên riêng. Nếu tên AI đọc chỉ lệch nhẹ thì lấy
     theo thành viên (khỏi phải sửa tay); lệch hẳn (có thể nhầm người) thì giữ nguyên để cảnh báo chặn.
