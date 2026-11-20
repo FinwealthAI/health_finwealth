@@ -112,9 +112,14 @@ def lookup(name: str, unit: str | None = None, group: str | None = None) -> tupl
         return None
     hit = _ALIAS_INDEX.get(_key(name))
     if not hit:
-        # "Glucose (đói)", "HbA1c - máu toàn phần": thử bỏ phần sau ngoặc / gạch
-        base = re.split(r"[(\-–:]", _key(name))[0].strip()
+        # "Glucose (đói)", "HbA1c - máu toàn phần": thử bỏ phần sau ngoặc / gạch. Gạch dính liền ("AFP-L3", "RDW-SD")
+        # là một phần của TÊN xét nghiệm khác, không phải chú thích → không cắt (AFP-L3 ≠ AFP).
+        base = re.split(r"[(:]", _key(name))[0].strip()
         hit = _ALIAS_INDEX.get(base)
+    if not hit:
+        head, sep, tail = re.split(r"[(:]", _key(name))[0].partition("-")
+        if sep and (" " in tail.strip() or (len(tail.strip()) >= 4 and not re.search(r"\d", tail))):
+            hit = _ALIAS_INDEX.get(head.strip())
     if not hit:
         return None
     (mol_code, mass_code), canonical = hit

@@ -23,6 +23,14 @@ def test_loinc_depends_on_unit_and_skips_urine():
     assert loinc_vn.lookup("Xét nghiệm lạ", "U/L") is None
 
 
+def test_hyphenated_test_code_is_not_cut_to_its_parent():
+    # Yersin 24/12/2021: "AFP-L3" (tỷ lệ %) từng bị cắt ở dấu gạch thành "AFP" và nhận mã AFP 1834-1
+    assert loinc_vn.lookup("AFP-L3", "%") is None
+    assert loinc_vn.lookup("AFP", "ng/mL")[0] == "1834-1"
+    assert loinc_vn.lookup("HbA1c - máu toàn phần", "%")[0] == "4548-4"      # gạch + chú thích thì vẫn cắt
+    assert loinc_vn.lookup("Glucose - lúc đói", "mmol/L")[0] == "14749-6"
+
+
 def test_rdw_sd_and_cv_get_distinct_codes():
     # "RDW - SD" từng bị cắt ở dấu gạch thành "rdw" và nhận nhầm mã 788-0 của RDW-CV
     for name in ("RDW - SD", "RDW-SD", "rdw sd", "- RDW - SD"):
