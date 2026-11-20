@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-from . import compact
+from . import analyte_about, analytes, compact
 from .names import best_name
 
 
@@ -148,9 +148,9 @@ class HealthRecords:
         active = [c for c in conditions if c.get("clinical_status") in (None, "active", "recurrence", "relapse")]
         medications = [compact.medication(r) for r in meds]
         latest: dict[str, dict] = {}
-        for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi mã là giá trị mới nhất
+        for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi chỉ số là giá trị mới nhất
             o = compact.observation(r)
-            latest.setdefault(o.get("code") or o.get("name") or "?", o)
+            latest.setdefault(analytes.key(o), o)
         vitals = [o for o in latest.values() if o.get("category") == "vital-signs"]
         labs = [o for o in latest.values() if o.get("category") != "vital-signs"]
         return {
@@ -172,33 +172,58 @@ class HealthRecords:
     async def lab_tests(self, member: str) -> dict:
         m = resolve_member(await self.members(), member)
         tests: dict[str, dict] = {}
-        for r in await self._rows(m, "Observation"):
+        for r in await self._rows(m, "Observation"):  # mới → cũ
             o = compact.observation(r)
-            key = o.get("code") or o.get("name") or "?"
-            t = tests.setdefault(key, {"name": o.get("name"), "code": o.get("code"),
+            key = analytes.key(o)
+            t = tests.setdefault(key, {"name": analytes.display_name(o), "key": key, "code": o.get("code"),
                                        "category": o.get("category"), "count": 0,
-                                       "last_date": o.get("date"), "last_value": o.get("value")})
+                                       "last_date": o.get("date"), "last_value": o.get("value"), "names_on_reports": []})
             t["count"] += 1
+            t["code"] = t["code"] or o.get("code")
+            if o.get("name") and o["name"] not in t["names_on_reports"]:
+                t["names_on_reports"].append(o["name"])
+        for t in tests.values():
+            if t["names_on_reports"] == [t["name"]]:
+                del t["names_on_reports"]
         return {"member": m["name"], "member_id": m["id"],
                 "tests": sorted(tests.values(), key=lambda t: (-t["count"], t["name"] or ""))}
 
     async def lab_trend(self, member: str, test: str, since: str | None = None) -> dict:
         m = resolve_member(await self.members(), member)
         where = {"date": f"ge{since}"} if since else None
-        series: dict[str, dict] = defaultdict(lambda: {"points": []})
-        for r in await self._rows(m, "Observation", where):
+        groups: dict[str, list[dict]] = defaultdict(list)
+        for r in await self._rows(m, "Observation", where):  # mới → cũ
             o = compact.observation(r)
-            if test != o.get("code") and not compact.matches_keyword({"n": o.get("name")}, test):
+            if test != o.get("code") and not analytes.matches(o, test) \
+                    and not compact.matches_keyword({"n": o.get("name")}, test):
                 continue
-            s = series[o.get("code") or o.get("name") or "?"]
-            s.setdefault("name", o.get("name"))
-            s.setdefault("code", o.get("code"))
-            if o.get("reference_range"):
-                s.setdefault("reference_range", o["reference_range"])
-            point = {"date": o.get("date"), "value": o.get("value")}
-            if o.get("interpretation"):
-                point["interpretation"] = o["interpretation"]
-            s["points"].append(point)
+            groups[analytes.key(o)].append(o)
+        series: dict[str, dict] = {}
+        for k, obs in groups.items():
+            # cả chuỗi về đơn vị của lần đo mới nhất (ngưỡng tham chiếu mới nhất vẫn đúng); giữ giá trị gốc khi có đổi
+            unit = analytes.series_unit(obs)
+            s = series[k] = {"name": analytes.display_name(obs[0]), "code": next((o["code"] for o in obs if o.get("code")), None),
+                             "points": []}
+            names = list(dict.fromkeys(o.get("name") for o in obs if o.get("name")))
+            if names != [s["name"]]:
+                s["names_on_reports"] = names
+            ref = next((o["reference_range"] for o in obs if o.get("reference_range")), None)
+            if ref:
+                s["reference_range"] = ref
+            about = analyte_about.about(obs[0])
+            if about:
+                s["about"] = about
+            for o in obs:
+                point = {"date": o.get("date"), "value": o.get("value")}
+                if unit and analytes.unit_of(o) != unit:
+                    x = analytes.convert(o, unit)
+                    if x is not None:
+                        label = next((analytes.unit_label(p) for p in obs if analytes.unit_of(p) == unit), unit)
+                        point = {"date": o.get("date"), "value": {"value": float(f"{x:.4g}"), "unit": label},
+                                 "original": o.get("value")}
+                if o.get("interpretation"):
+                    point["interpretation"] = o["interpretation"]
+                s["points"].append(point)
         result = []
         for s in series.values():
             s["points"].sort(key=lambda p: p["date"] or "")

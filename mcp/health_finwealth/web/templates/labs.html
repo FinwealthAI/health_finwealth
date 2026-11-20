@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_charts.html" as ch %}
+{% import "_widgets.html" as wd %}
 {% block title %}Xét nghiệm & chỉ số · {{ m.name }}{% endblock %}
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
@@ -11,7 +12,7 @@
 {% for g in labs %}
   {% if loop.first or g.vital != loop.previtem.vital %}<h2 style="grid-column:1/-1;margin:6px 0 0;display:flex;align-items:center;gap:8px">{{ icon('activity' if g.vital else 'flask') }} {{ 'Chỉ số sinh tồn' if g.vital else 'Xét nghiệm' }}</h2>{% endif %}
   <div class="card">
-    <div class="row"><h3><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.name }}</a></h3>{% if g.code %}<span class="small muted">LOINC {{ g.code }}</span>{% endif %}</div>
+    <div class="row"><h3><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.name }}</a>{{ wd.about_icon(g.name, g.about) }}</h3>{% if g.code %}<span class="small muted">LOINC {{ g.code }}</span>{% endif %}</div>
     <div class="row" style="margin-top:6px">
       <div><b class="num" style="{{ 'color:var(--warn)' if g.last.flag }}">{% if g.last.flag %}{{ icon('alert') }} {% endif %}{{ g.last.value }}</b>
         <span class="small muted">{{ g.last.date|dmy }}</span>

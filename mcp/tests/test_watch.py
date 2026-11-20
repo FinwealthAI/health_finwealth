@@ -116,7 +116,7 @@ def test_member_status_levels_and_reasons():
     w = {k: watch.member_status(x, None, TODAY) for k, x in v.items()}
     assert {k: x["level"] for k, x in w.items()} == {"binh": "critical", "tania": "warning", "lan": "good", "an": "stale"}
     assert w["binh"]["reasons"][0]["text"] == "Ngoài ngưỡng: Đường huyết (cao, đang xấu đi)"
-    assert w["binh"]["reasons"][0]["href"] == "/thanh-vien/binh/xet-nghiem/14749-6"        # một chỉ số → link thẳng
+    assert w["binh"]["reasons"][0]["href"] == "/thanh-vien/binh/xet-nghiem/glucose"        # một chỉ số → link thẳng (khoá chuẩn)
     assert w["tania"]["reasons"][0]["text"] == "Ngoài ngưỡng ở lần đo cũ: Huyết áp (cao, đang xấu đi) — nên đo lại"
     assert w["lan"]["reasons"][0]["sev"] == "good"
     assert "Số liệu gần nhất từ 03/06/2019" in w["an"]["reasons"][-1]["text"]

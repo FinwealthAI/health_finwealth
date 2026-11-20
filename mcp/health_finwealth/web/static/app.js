@@ -129,6 +129,14 @@ document.addEventListener("pointerout", (ev) => {
   const el = ev.target.closest("[data-v]");
   if (el && !(ev.relatedTarget && el.contains(ev.relatedTarget))) hideTip(el);
 });
+// Nút ⓘ giải thích chỉ số: trên điện thoại không có "rê chuột" (tooltip vừa hiện đã tắt khi nhấc tay) → chạm thì
+// ghim tooltip lại, chạm chỗ khác thì tắt.
+let pinned = null;
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest(".about-i");
+  if (el) { ev.preventDefault(); showTip(el, ev); pinned = el; return; }
+  if (pinned) { hideTip(pinned); pinned = null; }
+});
 document.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-v]"); if (el) showTip(el, ev); });
 document.addEventListener("focusout", (ev) => { const el = ev.target.closest("[data-v]"); if (el) hideTip(el); });
 window.addEventListener("scroll", () => { if (tip && !tip.hidden) tip.hidden = true; }, { passive: true });

@@ -5,9 +5,13 @@ import asyncio
 import re
 from datetime import date
 
-from .. import compact
+from .. import analyte_about, analytes, compact
 from ..records import HealthRecords
 from . import charts, fhir_view, watch
+
+# chỉ số chính → chỉ số chuẩn (analytes) tương ứng: khớp cả bản ghi khác tên / khác đơn vị
+METRIC_ANALYTE = {"Đường huyết": "glucose", "HbA1c": "hba1c", "LDL-C": "ldl", "Cholesterol": "chol",
+                  "Triglycerid": "tg", "Creatinin": "creat"}
 
 # Chỉ số chính: (nhãn, mã LOINC chấp nhận, từ khoá tên khi bản ghi không có mã)
 KEY_METRICS = [
@@ -77,13 +81,29 @@ def sparkline_points(values: list[float], w: int = 96, h: int = 26) -> str:
 URINE_WORDS = ("nieu", "nuoc tieu", "urine")
 
 
-def metric_series(observations: list[dict], codes: set[str], words: tuple[str, ...]) -> list[dict]:
-    """Khớp theo mã LOINC; bản ghi KHÔNG có mã thì khớp theo tên — nhưng loại xét nghiệm nước tiểu
-    (vd "Glucose niệu" không được nhập chung chuỗi với đường huyết)."""
+def metric_series(observations: list[dict], codes: set[str], words: tuple[str, ...], analyte: str | None = None) -> list[dict]:
+    """Khớp theo mã LOINC hoặc chỉ số chuẩn; bản ghi KHÔNG nhận ra thì khớp theo tên — nhưng loại xét nghiệm nước
+    tiểu (vd "Glucose niệu" không được nhập chung chuỗi với đường huyết)."""
     def by_name(o):
         n = compact.fold(o.get("name"))
         return any(w in n for w in words) and not any(u in n for u in URINE_WORDS)
-    return [o for o in observations if o.get("code") in codes or (not o.get("code") and by_name(o))]
+
+    def hit(o):
+        a = analytes.identify(o) if analyte else None
+        if a is not None:
+            return a.id == analyte
+        return o.get("code") in codes or (not o.get("code") and by_name(o))
+    return [o for o in observations if hit(o)]
+
+
+def series_numbers(series: list[dict]) -> list[float | None]:
+    """Giá trị số của chuỗi (mới → cũ), đổi về đơn vị của lần đo mới nhất — để xu hướng không so mg/dL với mmol/L."""
+    unit = analytes.series_unit(series)
+    out = []
+    for o in series:
+        x = analytes.convert(o, unit) if unit else None
+        out.append(x if x is not None else (number(o.get("value")) if analytes.unit_of(o) in (None, unit) else None))
+    return out
 
 
 ALLERGY_ACTIVE = {None, "active"}
@@ -135,23 +155,24 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     today_d = date.today()
     metrics = []
     for label, codes, words in KEY_METRICS:
-        series = metric_series(observations, codes, words)
+        series = metric_series(observations, codes, words, METRIC_ANALYTE.get(label))
         if not series:
             continue
         last = series[0]
-        nums = [n for n in (number(o.get("value")) for o in reversed(series[:12])) if n is not None]
+        conv = series_numbers(series) if label != "Huyết áp" else [number(o.get("value")) for o in series]
+        nums = [n for n in reversed(conv[:12]) if n is not None]
         trend = ""
         if len(nums) >= 2 and nums[-2] != 0:
             pct = (nums[-1] - nums[-2]) / abs(nums[-2]) * 100
             trend = "→" if abs(pct) < 3 else ("↑" if pct > 0 else "↓")
         num = number(last.get("value"))
         a = watch.assess(label, last, num, last.get("reference_range"), parse_ref)
-        prev = next(((o, number(o.get("value"))) for o in series[1:] if number(o.get("value")) is not None), (None, None))
+        prev = next(((o, x) for o, x in zip(series[1:], conv[1:]) if x is not None), (None, None))
         unit = "mmHg" if label == "Huyết áp" else ((last.get("value") or {}).get("unit") or "" if isinstance(
             last.get("value"), dict) else "")
         age = watch.days_since(last.get("date"), today_d)
         level = watch.LEVEL.get(a["status"]) if a["status"] else None
-        metrics.append({"label": label, "key": last.get("code") or compact.fold(last.get("name")),
+        metrics.append({"label": label, "key": analytes.key(last), "about": analyte_about.about(last),
                         "value": value_text(last.get("value")), "date": last.get("date"),
                         "ref": last.get("reference_range"), "trend": trend,
                         "flag": level == "out",
@@ -216,14 +237,22 @@ def _unique(names) -> list[str]:
 
 async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
     """Mọi xét nghiệm của một người, gom theo loại, kèm chuỗi theo thời gian (cũ → mới)."""
-    groups: dict[str, dict] = {}
-    for r in await records._rows(m, "Observation"):
+    by_key: dict[str, list[dict]] = {}
+    for r in await records._rows(m, "Observation"):  # mới → cũ
         o = compact.observation(r)
-        key = o.get("code") or compact.fold(o.get("name"))
-        g = groups.setdefault(key, {"key": key, "name": o.get("name"), "code": o.get("code"), "points": [],
-                                    "ref": o.get("reference_range"), "vital": o.get("category") == "vital-signs"})
-        g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")),
-                            "num": number(o.get("value")), "flag": is_flagged(o)})
+        by_key.setdefault(analytes.key(o), []).append(o)
+    groups: dict[str, dict] = {}
+    for key, obs in by_key.items():
+        first = obs[0]
+        nums = series_numbers(obs) if first.get("category") != "vital-signs" else [number(o.get("value")) for o in obs]
+        names = list(dict.fromkeys(o.get("name") for o in obs if o.get("name")))
+        g = groups[key] = {"key": key, "name": analytes.display_name(first), "code": next((o["code"] for o in obs if o.get("code")), None),
+                           "points": [], "ref": next((o["reference_range"] for o in obs if o.get("reference_range")), None),
+                           "vital": first.get("category") == "vital-signs", "about": analyte_about.about(first),
+                           "names_on_reports": names if names != [analytes.display_name(first)] else []}
+        for o, x in zip(obs, nums):
+            g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")), "num": x, "flag": is_flagged(o),
+                                "name": o.get("name")})
     out = []
     for g in groups.values():
         g["points"].sort(key=lambda p: p["date"] or "")

@@ -24,7 +24,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from .. import compact, ledger
+from .. import analytes, compact, ledger
 from ..errors import StoreError
 from ..config import Settings
 from ..names import best_name
@@ -477,7 +477,11 @@ def build(settings: Settings):
     async def member_lab_detail(request: Request, ctx: Ctx) -> Response:
         m = resolve_member(await ctx.records.members(), request.path_params["mid"])
         key = request.path_params["key"]
-        g = next((x for x in await lab_history(ctx.records, m) if x["key"] == key), None)
+        labs = await lab_history(ctx.records, m)
+        g = next((x for x in labs if x["key"] == key), None)
+        if g is None:   # đường dẫn cũ theo mã LOINC (trước khi gom theo chỉ số chuẩn) → nhóm chứa mã đó
+            a = analytes.identify({"code": key})
+            g = next((x for x in labs if x["code"] == key or (a and x["key"] == a.id)), None)
         if g is None:
             raise ValueError("Không tìm thấy xét nghiệm này.")
         return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270))

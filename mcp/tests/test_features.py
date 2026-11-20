@@ -316,7 +316,7 @@ def test_dashboard_builds_every_widget_kind(tmp_path, monkeypatch):
     by = {it["kind"]: it for it in items if not it["error"]}
     assert set(by) == set(dashboard.WIDGETS)
     assert items[-1]["error"]                                         # thành viên không còn → báo, không vỡ trang
-    assert by["chart"]["data"]["c"] and by["chart"]["title"] == "Glucose"
+    assert by["chart"]["data"]["c"] and by["chart"]["title"] == "Glucose máu (đường huyết)"   # tên chỉ số chuẩn
     vc = by["visits_chart"]["data"]
     assert sum(c["total"] for c in vc["cols"]) == 3 and vc["legend"] == [{"name": "Nguyễn Văn Bình", "slot": "s1"}]
     assert by["stats"]["data"]["visits"] == 3 and by["stats"]["data"]["members"] == 1

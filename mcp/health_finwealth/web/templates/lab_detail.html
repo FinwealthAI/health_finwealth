@@ -5,6 +5,10 @@
 <a class="crumb" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('back') }} Xét nghiệm &amp; chỉ số của {{ m.name }}</a>
 <h1>{{ g.name }}</h1>
 <p class="muted small">{% if g.code %}LOINC {{ g.code }} · {% endif %}{{ g.points|length }} lần đo{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</p>
+{% if g.about %}<div class="card about" style="display:flex;gap:10px;align-items:flex-start;max-width:72ch">{{ icon('info') }}
+  <div><b>{{ g.name }} là gì?</b> {{ g.about }}
+    <div class="small muted" style="margin-top:4px">Thông tin chung để tham khảo — đọc kết quả theo khoảng tham chiếu trên phiếu và lời khuyên của bác sĩ.</div></div></div>{% endif %}
+{% if g.names_on_reports|length > 1 %}<p class="small muted">Tên trên các phiếu: {{ g.names_on_reports|join(' · ') }}</p>{% endif %}
 
 {% if c %}
 <div class="card">{{ ch.trend(c, g.name, ('Tham chiếu ' ~ g.ref) if g.ref else '', 860) }}</div>

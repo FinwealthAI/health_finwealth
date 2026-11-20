@@ -132,8 +132,9 @@ def build_server(settings: Settings) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_lab_tests(member: str) -> dict:
-        """Các loại xét nghiệm / chỉ số đã đo của một người: tên, mã (LOINC nếu có), số lần đo,
-        ngày và giá trị gần nhất. Dùng để chọn đúng tên/mã trước khi gọi get_lab_trend.
+        """Các loại xét nghiệm / chỉ số đã đo của một người: tên, khoá chỉ số chuẩn (`key`), mã (LOINC nếu có),
+        số lần đo, ngày và giá trị gần nhất. Cùng một xét nghiệm ghi khác tên ở các nơi khám đã được gom về một dòng
+        (`names_on_reports` liệt kê các tên gốc). Dùng để chọn đúng khoá/tên trước khi gọi get_lab_trend.
 
         Args:
             member: id thành viên hoặc một phần tên.
@@ -143,10 +144,14 @@ def build_server(settings: Settings) -> MCPServer:
     @mcp.tool(annotations=READ_ONLY)
     async def get_lab_trend(member: str, test: str, since: str | None = None) -> dict:
         """Chuỗi giá trị theo thời gian (cũ → mới) của một xét nghiệm / chỉ số, kèm ngưỡng tham chiếu.
+        Các lần đo cùng chỉ số ở nơi khác (tên khác, đơn vị khác) nằm chung một chuỗi; giá trị đã đổi về đơn vị
+        của lần đo mới nhất, điểm nào bị đổi có thêm `original` (giá trị ghi trên phiếu). `about` (nếu có):
+        giải thích ngắn chỉ số đo gì, dùng để làm gì — thông tin chung, ngưỡng trên phiếu vẫn được ưu tiên.
 
         Args:
             member: id thành viên hoặc một phần tên.
-            test: mã chính xác (vd LOINC "4548-4") hoặc một phần tên (vd "glucose", "cholesterol", "huyet ap").
+            test: khoá chỉ số chuẩn (vd "hbv-dna", "glucose" — xem list_lab_tests), mã LOINC (vd "4548-4")
+                hoặc một phần tên (vd "glucose", "cholesterol", "huyet ap").
             since: chỉ lấy từ ngày này (YYYY-MM-DD).
         """
         return await guarded(records.lab_trend(member, test, since))
