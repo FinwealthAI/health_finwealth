@@ -22,8 +22,9 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;padding-bottom:72px}
 a{color:var(--brand)}
-.topbar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 88%,transparent);
-  backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);
+/* Nền đặc, KHÔNG backdrop-filter: blur trên thanh sticky bắt trình duyệt làm mờ lại nội dung mỗi khung hình khi cuộn
+   → giật và hở dải trắng (thấy rõ trên Chrome/Linux với trang dài nhiều biểu đồ). */
+.topbar{position:sticky;top:0;z-index:5;background:var(--card);
   border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:9px 16px}
 .brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:16.5px;color:var(--ink);text-decoration:none;white-space:nowrap}
 .brand b{color:var(--brand);font-weight:700}
