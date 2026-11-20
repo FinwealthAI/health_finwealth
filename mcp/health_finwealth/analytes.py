@@ -43,6 +43,9 @@ TG = {"mmol/l": 1, "mg/dl": 0.01129}
 URIC = {"umol/l": 1, "mg/dl": 59.48}
 CREA = {"umol/l": 1, "mg/dl": 88.4}
 ENZ = {"u/l": 1, "ui/l": 1, "iu/l": 1}
+# tải lượng HBV: phiếu cũ ghi copies/mL. Đổi GẦN ĐÚNG theo 5,82 copies = 1 IU (Roche COBAS TaqMan — hệ số tuỳ máy)
+HBV_COPIES_PER_IU = 5.82
+VIRAL_HBV = {"iu/ml": 1, "ui/ml": 1, "copies/ml": 1 / HBV_COPIES_PER_IU, "cp/ml": 1 / HBV_COPIES_PER_IU}
 
 
 def A(id, name, codes=(), aliases=(), specimen="blood", factors=None, plausible=None):
@@ -125,7 +128,8 @@ ANALYTES: list[Analyte] = [
     A("hbeag", "HBeAg", (), ("hbeag", "hep b e ag", "hbeag mien dich tu dong")),
     A("hcv-ab", "Anti-HCV", {"16128-1"}, ("anti-hcv", "anti hcv", "hcv ab", "hcv antibody", "hep c ab", "hcv ab mien dich tu dong")),
     A("hbv-dna", "HBV DNA (tải lượng virus viêm gan B)", (),
-      ("hbv dna", "hbv-dna", "hbv dna quant", "tai luong virus viem gan b", "hbv do tai luong")),
+      ("hbv dna", "hbv-dna", "hbv dna quant", "tai luong virus viem gan b", "hbv do tai luong"),
+      factors=VIRAL_HBV),
     # ---- nước tiểu (que thử)
     A("u-sg", "Tỷ trọng nước tiểu", (), ("s.g", "sg", "ty trong", "sp grav", "specific gravity", "ty trong nuoc tieu"), "urine"),
     A("u-ph", "pH nước tiểu", (), ("ph", "ph nuoc tieu"), "urine"),
@@ -314,6 +318,17 @@ def series_unit(observations: list[dict]) -> str | None:
         if u:
             return u
     return None
+
+
+# chỉ số trải nhiều bậc độ lớn (tải lượng virus: hàng triệu → không phát hiện) → biểu đồ trục log
+LOG_SCALE = {"hbv-dna"}
+UNDETECTED = re.compile(r"(duoi nguong|khong phat hien|undetect|not detected|target not|^am tinh|^negative|^neg\b)")
+
+
+def undetected(o: dict) -> bool:
+    """Kết quả định tính "dưới ngưỡng phát hiện / không phát hiện" của chỉ số định lượng (tải lượng virus)."""
+    v = o.get("value")
+    return isinstance(v, str) and bool(UNDETECTED.search(fold(v)))
 
 
 def unit_label(o: dict) -> str | None:

@@ -261,7 +261,7 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
             item["data"] = charts.bar_list([(TYPE_LABEL.get(t, t), n) for t, n in v["counts"].items()])
         elif kind == "chart":
             g = _chart_choice(labs.get(m["id"], []), w.get("test"))
-            item["data"] = {"g": g, "c": chart(g["points"], g["ref"], w=560, h=200) if g else None,
+            item["data"] = {"g": g, "c": chart(g["points"], g["ref"], w=560, h=200, log=g.get("log", False)) if g else None,
                             "options": [{"key": x["key"], "name": x["name"]} for x in labs.get(m["id"], [])]}
             if g:
                 item["title"] = g["name"]

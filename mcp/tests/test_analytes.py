@@ -108,3 +108,21 @@ def test_hbv_dna_found_by_any_name():
     for q in ("HBV DNA", "hbv-dna", "tải lượng virus"):
         t = asyncio.run(FakeRecords(rows).lab_trend("m1", q))
         assert len(t["series"]) == 1 and t["series"][0]["count"] == 2, q
+
+
+def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
+    from health_finwealth.web.health_view import chart, lab_history, value_text
+    rows = [row("HBV DNA (tải lượng virus viêm gan B, Real-time PCR)", "Dưới ngưỡng phát hiện", date="2026-08-08"),
+            row("HBV DNA (Quant)", 4722430, "IU/ml", "2025-07-14"),
+            row("HBV - DNA (định lượng Taqman)", 133110, "copies/mL", "2021-12-24")]
+    m = {"id": "m1", "name": "Bà A", "source_ids": ["s"]}
+    g = next(x for x in asyncio.run(lab_history(FakeRecords(rows), m)) if x["key"] == "hbv-dna")
+    old, mid, new = g["points"]                                            # cũ → mới
+    assert old["num"] == pytest.approx(133110 / 5.82, rel=1e-3) and old["converted"] and old["value"] == "133.110 copies/mL"
+    assert mid["value"] == "4.722.430 IU/ml"                               # không còn "4,72243e+06"
+    assert new["num"] is None and new["below"]
+    c = chart(g["points"], g["ref"], log=g["log"])
+    assert c and c["log"] and len(c["points"]) == 3 and c["band"] is None
+    assert c["points"][-1]["y"] == c["bottom"]                             # dưới ngưỡng → đáy trục
+    assert [t["label"] for t in c["yticks"]][:2] == ["1K", "10K"] and c["yticks"][-1]["label"] == "10 Tr"
+    assert value_text({"value": 1.02, "unit": None}) == "1,02" and value_text({"value": 250.0, "unit": "G/L"}) == "250 G/L"

@@ -53,18 +53,41 @@ def _short_date(d: str) -> str:
     return f"{dd}/{m}/{y[2:]}"
 
 
-def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int = 640, h: int = 230) -> dict | None:
-    """Biểu đồ đường + vùng một chỉ số theo thời gian. points: [{date, num, value, flag}] cũ → mới."""
-    pts = [p for p in points if p.get("num") is not None and p.get("date")]
-    if len(pts) < 2:
+def log_label(v: float) -> str:
+    if v >= 1e6:
+        return f"{v / 1e6:g} Tr"
+    if v >= 1e3:
+        return f"{v / 1e3:g}K"
+    return f"{v:g}".replace(".", ",")
+
+
+def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int = 640, h: int = 230,
+          log: bool = False) -> dict | None:
+    """Biểu đồ đường + vùng một chỉ số theo thời gian. points: [{date, num, value, flag, below}] cũ → mới.
+    log=True: trục log10 theo bậc (10, 100, 1K…); điểm `below` (dưới ngưỡng phát hiện) đặt ở đáy trục."""
+    if log:
+        pts = [p for p in points if p.get("date") and ((p.get("num") or 0) > 0 or p.get("below"))]
+    else:
+        pts = [p for p in points if p.get("num") is not None and p.get("date")]
+    if len(pts) < 2 or (log and not any((p.get("num") or 0) > 0 for p in pts)):
         return None
     # chừa bên phải đủ cho nhãn điểm cuối (vd "113/74 mmHg" ~ 7px/ký tự ở cỡ 12px)
-    left, right, top, bottom = 44, min(120, 16 + 7 * len(str(pts[-1].get("value") or ""))), 14, 28
-    vals = [p["num"] for p in pts] + [x for x in (lo_ref, hi_ref) if x is not None]
-    lo, hi = min(vals), max(vals)
-    pad = (hi - lo) * 0.1 or abs(hi) * 0.1 or 1
-    ticks = nice_ticks(lo - pad, hi + pad, 4)
-    y0, y1 = ticks[0], ticks[-1]
+    left, right, top, bottom = 44, min(150 if log else 120, 16 + 7 * len(str(pts[-1].get("value") or ""))), 14, 28
+    if log:
+        logs = [math.log10(p["num"]) for p in pts if (p.get("num") or 0) > 0]
+        y0 = math.floor(min(logs)) - (1 if any(p.get("below") for p in pts) else 0)
+        y1 = max(math.ceil(max(logs)), y0 + 1)
+        step = max(1, math.ceil((y1 - y0) / 6))
+        ticks = list(range(y0, y1 + 1, step))
+        y1 = ticks[-1]
+        tv = [y0 if p.get("below") else math.log10(p["num"]) for p in pts]
+    else:
+        vals = [p["num"] for p in pts] + [x for x in (lo_ref, hi_ref) if x is not None]
+        lo, hi = min(vals), max(vals)
+        pad = (hi - lo) * 0.1 or abs(hi) * 0.1 or 1
+        ticks = nice_ticks(lo - pad, hi + pad, 4)
+        y0, y1 = ticks[0], ticks[-1]
+        tv = [p["num"] for p in pts]
     days = [_ord(p["date"]) for p in pts]
     d0, d1 = min(days), max(days)
     span_d = (d1 - d0) or 1
@@ -76,13 +99,13 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
     def y(v: float) -> float:
         return top + (y1 - v) / ((y1 - y0) or 1) * ph
 
-    coords = [{"x": round(x(days[i]), 1), "y": round(y(p["num"]), 1), "label": p["value"], "date": p["date"],
-               "flag": bool(p.get("flag"))} for i, p in enumerate(pts)]
+    coords = [{"x": round(x(days[i]), 1), "y": round(y(tv[i]), 1), "label": p["value"], "date": p["date"],
+               "flag": bool(p.get("flag")), "below": bool(p.get("below"))} for i, p in enumerate(pts)]
     line = " ".join(f"{c['x']},{c['y']}" for c in coords)
     base = top + ph
     area = f"M{coords[0]['x']},{base} L" + " L".join(f"{c['x']},{c['y']}" for c in coords) + f" L{coords[-1]['x']},{base} Z"
     band = None
-    if lo_ref is not None or hi_ref is not None:
+    if not log and (lo_ref is not None or hi_ref is not None):
         yt = y(min(hi_ref, y1)) if hi_ref is not None else top
         yb = y(max(lo_ref, y0)) if lo_ref is not None else base
         band = {"y": round(yt, 1), "h": round(max(yb - yt, 0), 1)}
@@ -103,7 +126,8 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
                    "anchor": "start" if k == 0 else ("end" if k == n_x - 1 else "middle")})
     last = coords[-1]
     return {"w": w, "h": h, "left": left, "right": left + pw, "top": top, "bottom": base,
-            "band": band, "yticks": [{"y": round(y(t), 1), "label": num_label(t)} for t in ticks],
+            "band": band, "log": log,
+            "yticks": [{"y": round(y(t), 1), "label": log_label(10 ** t) if log else num_label(t)} for t in ticks],
             "xticks": xt, "points": coords, "polyline": line, "area": area, "hits": hits,
             "end": {"x": last["x"] + 8, "y": last["y"] + 4, "label": last["label"]},
             # giữ khoá cũ cho template/test trước đây

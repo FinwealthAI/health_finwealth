@@ -484,7 +484,7 @@ def build(settings: Settings):
             g = next((x for x in labs if x["code"] == key or (a and x["key"] == a.id)), None)
         if g is None:
             raise ValueError("Không tìm thấy xét nghiệm này.")
-        return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270))
+        return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270, log=g.get("log", False)))
 
     async def member_documents(request: Request, ctx: Ctx) -> Response:
         m = resolve_member(await ctx.records.members(), request.path_params["mid"])

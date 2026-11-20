@@ -48,7 +48,10 @@ def is_systolic(name: str | None) -> bool:
 def value_text(v) -> str:
     if isinstance(v, dict):
         num = v.get("value")
-        txt = f"{num:g}".replace(".", ",") if isinstance(num, (int, float)) else str(num)
+        if isinstance(num, (int, float)) and abs(num) >= 10000 and float(num).is_integer():
+            txt = f"{int(num):,}".replace(",", ".")          # 4722430 → 4.722.430 (không phải 4,72243e+06)
+        else:
+            txt = f"{num:g}".replace(".", ",") if isinstance(num, (int, float)) else str(num)
         return f"{txt} {v.get('unit') or ''}".strip()
     if isinstance(v, list):  # huyết áp: LUÔN tâm thu/tâm trương, số nguyên
         comps = [c for c in v if isinstance(c.get("value"), dict) and isinstance(c["value"].get("value"), (int, float))]
@@ -249,10 +252,13 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
         g = groups[key] = {"key": key, "name": analytes.display_name(first), "code": next((o["code"] for o in obs if o.get("code")), None),
                            "points": [], "ref": next((o["reference_range"] for o in obs if o.get("reference_range")), None),
                            "vital": first.get("category") == "vital-signs", "about": analyte_about.about(first),
+                           "log": key in analytes.LOG_SCALE,
                            "names_on_reports": names if names != [analytes.display_name(first)] else []}
         for o, x in zip(obs, nums):
             g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")), "num": x, "flag": is_flagged(o),
-                                "name": o.get("name")})
+                                "name": o.get("name"),
+                                "below": x is None and key in analytes.LOG_SCALE and analytes.undetected(o),
+                                "converted": x is not None and analytes.unit_of(o) not in (None, analytes.series_unit(obs))})
     out = []
     for g in groups.values():
         g["points"].sort(key=lambda p: p["date"] or "")
@@ -350,7 +356,11 @@ def parse_ref(text: str | None) -> tuple[float | None, float | None]:
     return None, None
 
 
-def chart(points: list[dict], ref: str | None, w: int = 640, h: int = 230) -> dict | None:
-    """Biểu đồ xu hướng một chỉ số (đường + vùng + dải tham chiếu + lớp hover). None nếu < 2 điểm số."""
+def chart(points: list[dict], ref: str | None, w: int = 640, h: int = 230, log: bool = False) -> dict | None:
+    """Biểu đồ xu hướng một chỉ số (đường + vùng + dải tham chiếu + lớp hover). None nếu < 2 điểm vẽ được.
+    log=True (tải lượng virus): trục log, kết quả "dưới ngưỡng phát hiện" nằm ở đáy trục, không vẽ dải tham chiếu
+    (ngưỡng trên phiếu mỗi nơi một đơn vị / kỹ thuật)."""
+    if log:
+        return charts.trend(points, None, None, w=w, h=h, log=True)
     lo_ref, hi_ref = parse_ref(ref)
     return charts.trend(points, lo_ref, hi_ref, w=w, h=h)

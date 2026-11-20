@@ -12,8 +12,13 @@
 
 {% if c %}
 <div class="card">{{ ch.trend(c, g.name, ('Tham chiếu ' ~ g.ref) if g.ref else '', 860) }}</div>
+{% if g.points|selectattr('converted')|list %}<p class="small muted">Lần đo ghi đơn vị khác đã được quy đổi để vẽ chung
+  {%- if g.key == 'hbv-dna' %} (copies/mL → IU/mL theo 5,82 copies = 1 IU, hệ số của máy Roche TaqMan — chỉ gần đúng, mỗi máy một hệ số){% endif %}.
+  Bảng dưới giữ nguyên giá trị ghi trên phiếu.</p>{% endif %}
 {% elif g.points|length < 2 %}
 <div class="card empty">Mới có một lần đo — cần ít nhất hai lần để vẽ xu hướng.</div>
+{% else %}
+<div class="card empty">Chưa vẽ được biểu đồ: cần ít nhất hai lần đo có kết quả dạng số, cùng đơn vị (hoặc đổi được về cùng đơn vị).</div>
 {% endif %}
 
 <h2>Các lần đo</h2>
