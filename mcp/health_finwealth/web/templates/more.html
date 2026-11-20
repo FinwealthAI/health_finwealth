@@ -16,7 +16,10 @@
   <div class="card">
     <div class="card-h"><span class="chip-ic">{{ icon('user') }}</span><h3>Tài khoản</h3></div>
     <p class="small">{{ me.full_name or me.username }} · @{{ me.username }} · {{ 'Quản trị' if me.role == 'admin' else 'Thành viên' }}</p>
-    <form method="post" action="/dang-xuat"><button class="btn ghost">{{ icon('logout') }} Đăng xuất</button></form>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn ghost" href="/doi-mat-khau">Đổi mật khẩu</a>
+      <form method="post" action="/dang-xuat"><button class="btn ghost">{{ icon('logout') }} Đăng xuất</button></form>
+    </div>
   </div>
 </div>
 {% endblock %}

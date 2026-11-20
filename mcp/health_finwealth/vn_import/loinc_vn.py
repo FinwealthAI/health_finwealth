@@ -56,7 +56,9 @@ BLOOD: list[tuple[tuple[str, str | None], str, list[str]]] = [
     (("787-2", None), "MCV", ["mcv", "the tich trung binh hong cau"]),
     (("785-6", None), "MCH", ["mch", "luong hst trung binh hong cau"]),
     (("786-4", None), "MCHC", ["mchc", "nong do hst trung binh hong cau"]),
-    (("788-0", None), "RDW", ["rdw", "rdw-cv", "rdw cv"]),
+    # RDW-CV (%) và RDW-SD (fL) là hai chỉ số khác nhau, không được gộp chung một mã
+    (("788-0", None), "RDW-CV", ["rdw", "rdw-cv", "rdw cv"]),
+    (("21000-5", None), "RDW-SD", ["rdw-sd", "rdw sd"]),
     (("777-3", None), "Tiểu cầu (PLT)", ["plt", "tieu cau", "so luong tieu cau", "platelet"]),
     (("32623-1", None), "MPV", ["mpv", "the tich trung binh tieu cau"]),
     (("770-8", None), "Bạch cầu trung tính %", ["neu%", "neut%", "%neu", "neu %", "trung tinh %", "bach cau trung tinh %"]),
@@ -89,7 +91,8 @@ LOINC_PATTERN = re.compile(r"^\d{1,7}-\d$")
 def _key(name: str) -> str:
     k = fold(name)
     k = re.sub(r"\s*\((?:mau|huyet thanh|huyet tuong|serum|plasma)\)\s*", " ", k)
-    return re.sub(r"\s+", " ", k).strip(" :.")
+    k = re.sub(r"\s*-\s*", "-", k)  # "RDW - SD" → "rdw-sd", để khớp alias trước khi cắt tên ở dấu gạch
+    return re.sub(r"\s+", " ", k).strip(" :.-")  # "- WBC" trên phiếu (dòng con) → "wbc"
 
 
 _ALIAS_INDEX: dict[str, tuple[tuple[str, str | None], str]] = {}

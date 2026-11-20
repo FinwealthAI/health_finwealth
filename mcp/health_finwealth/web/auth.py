@@ -65,6 +65,26 @@ def session(sid: str | None) -> dict | None:
     return dict(row) if row else None
 
 
+def _change(username: str, current: str, new: str) -> None:
+    from ..store import users
+    with ledger.connect() as conn:
+        if not users.authenticate(conn, username, current):
+            raise LoginError("Mật khẩu hiện tại không đúng.")
+        users.set_password(conn, username, new)   # kiểm độ dài + huỷ MỌI phiên của tài khoản
+
+
+async def change_password(username: str, current: str, new: str, confirm: str) -> str:
+    """Người dùng tự đổi mật khẩu. → id phiên MỚI cho trình duyệt đang dùng (các thiết bị khác bị đăng xuất).
+    Sai mật khẩu hiện tại → LoginError; mật khẩu mới không hợp lệ → ValueError."""
+    if new != confirm:
+        raise ValueError("Hai lần nhập mật khẩu mới không khớp.")
+    if new == current:
+        raise ValueError("Mật khẩu mới phải khác mật khẩu hiện tại.")
+    await asyncio.to_thread(_change, username, current, new)   # scrypt chậm — đừng chặn vòng sự kiện
+    sid, _ = _new_session(username)
+    return sid
+
+
 async def logout(settings, sid: str | None) -> None:
     if sid:
         with ledger.connect() as conn:

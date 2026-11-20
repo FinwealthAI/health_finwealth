@@ -23,6 +23,25 @@ def test_loinc_depends_on_unit_and_skips_urine():
     assert loinc_vn.lookup("Xét nghiệm lạ", "U/L") is None
 
 
+def test_rdw_sd_and_cv_get_distinct_codes():
+    # "RDW - SD" từng bị cắt ở dấu gạch thành "rdw" và nhận nhầm mã 788-0 của RDW-CV
+    for name in ("RDW - SD", "RDW-SD", "rdw sd", "- RDW - SD"):
+        assert loinc_vn.lookup(name, "fL")[0] == "21000-5", name
+    for name in ("RDW - CV", "RDW-CV", "RDW"):
+        assert loinc_vn.lookup(name, "%")[0] == "788-0", name
+    assert loinc_vn.lookup("HbA1c - máu toàn phần", "%")[0] == "4548-4"
+
+
+def test_rdw_sd_and_cv_not_reported_as_duplicates():
+    doc = _doc(lab_results=[
+        {"name": "RDW - SD", "value": "40.2", "unit": "fL", "reference_range": "35. - 45"},
+        {"name": "RDW - CV", "value": "13.1", "unit": "%", "reference_range": "11.7 - 14.4"},
+    ])
+    n = normalize(doc, MEMBER, today=date(2026, 11, 17))
+    assert [lab.loinc for lab in n.labs] == ["21000-5", "788-0"]
+    assert not any("hai lần" in w.message for w in n.warnings)
+
+
 def test_vietnamese_decimal_comma_and_ranges():
     assert to_number("8,4") == 8.4
     assert to_number("1.234,5") is None          # mơ hồ → để người soát

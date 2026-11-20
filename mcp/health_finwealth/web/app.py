@@ -640,6 +640,19 @@ def build(settings: Settings):
         users = await ctx.client.list_users() if is_admin else [me]
         return render(request, "users.html", ctx, users=users, me=me, is_admin=is_admin, error=error)
 
+    async def password_page(request: Request, ctx: Ctx) -> Response:
+        if request.method == "POST":
+            f = await request.form()
+            try:
+                sid = await auth.change_password(ctx.user, str(f.get("current") or ""), str(f.get("password") or ""),
+                                                 str(f.get("password2") or ""))
+            except (auth.LoginError, ValueError) as exc:
+                return render(request, "password.html", ctx, status=400, error=str(exc))
+            resp = RedirectResponse("/doi-mat-khau?xong=1", status_code=303)
+            resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="strict")
+            return resp
+        return render(request, "password.html", ctx, done=request.query_params.get("xong") == "1")
+
     async def more_page(request: Request, ctx: Ctx) -> Response:
         me = await ctx.client.me()
         return render(request, "more.html", ctx, me=me,
@@ -848,6 +861,7 @@ def build(settings: Settings):
         ("/nguon/{sid}", source_detail, ("GET",)),
         ("/nguon/{sid}/xoa", source_delete, ("POST",)),
         ("/nguoi-dung", users_page, ("GET", "POST")),
+        ("/doi-mat-khau", password_page, ("GET", "POST")),
         ("/khac", more_page, ("GET",)),
     ]:
         _, wrapped, meth = page(handler, methods)

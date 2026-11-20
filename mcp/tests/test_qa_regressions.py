@@ -208,3 +208,42 @@ def test_web_security_fixes_end_to_end(db):
         conn.execute("DELETE FROM app_user WHERE username='nha_a'")
     assert c.get("/", follow_redirects=False).status_code == 303                         # tài khoản bị xoá → hết phiên
     assert auth.COOKIE
+
+
+def test_user_changes_own_password(db):
+    """Tự đổi mật khẩu: phải đúng mật khẩu cũ; đổi xong thiết bị khác bị đăng xuất, trình duyệt này vẫn đăng nhập."""
+    from starlette.testclient import TestClient
+
+    from health_finwealth.config import Settings
+    from health_finwealth.web import app as appmod
+    with ledger.connect() as conn:
+        users.create(conn, "nha_b", "matkhau-cu1")
+    settings = Settings(http_host="testserver", http_port=80,
+                        mcp_auth_token="t", allowed_hosts=["testserver"], mcp_owner="nha_b")
+    app = appmod.build(settings)
+    me, other = TestClient(app, base_url="http://testserver"), TestClient(app, base_url="http://testserver")
+    for c in (me, other):
+        c.post("/dang-nhap", data={"username": "nha_b", "password": "matkhau-cu1"})
+    assert "Đổi mật khẩu" in me.get("/khac").text and me.get("/doi-mat-khau").status_code == 200
+
+    def change(cur, new, new2=None):
+        return me.post("/doi-mat-khau", data={"current": cur, "password": new, "password2": new2 or new},
+                       follow_redirects=False)
+
+    r = change("sai-mat-khau", "matkhau-moi2")
+    assert r.status_code == 400 and "hiện tại không đúng" in r.text
+    assert "không khớp" in change("matkhau-cu1", "matkhau-moi2", "matkhau-moi3").text
+    assert "ít nhất 8" in change("matkhau-cu1", "ngan").text
+    assert "phải khác" in change("matkhau-cu1", "matkhau-cu1").text
+    with ledger.connect() as conn:                       # thử sai không đổi gì
+        assert users.authenticate(conn, "nha_b", "matkhau-cu1")
+
+    r = change("matkhau-cu1", "matkhau-moi2")
+    assert r.status_code == 303 and r.headers["location"] == "/doi-mat-khau?xong=1"
+    assert "Đã đổi mật khẩu" in me.get("/doi-mat-khau?xong=1").text      # trình duyệt này còn phiên mới
+    assert other.get("/khac", follow_redirects=False).status_code == 303  # thiết bị khác bị đăng xuất
+    with ledger.connect() as conn:
+        assert users.authenticate(conn, "nha_b", "matkhau-moi2") and not users.authenticate(conn, "nha_b", "matkhau-cu1")
+    # POST từ trang khác bị chặn
+    assert me.post("/doi-mat-khau", data={"current": "matkhau-moi2", "password": "x" * 9, "password2": "x" * 9},
+                   headers={"origin": "http://evil.com"}).status_code == 403
