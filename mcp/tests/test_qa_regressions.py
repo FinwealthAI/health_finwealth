@@ -288,3 +288,28 @@ def test_mcp_prepare_import_accepts_uploaded_files(db):
     with ledger.connect() as conn:
         raw = [json.loads(r["raw"]) for r in conn.execute("SELECT raw FROM fhir_resource WHERE resource_type='DocumentReference'")]
     assert any(c["attachment"].get("data") == base64.b64encode(PNG).decode() for d in raw for c in d.get("content", []))
+
+
+def test_mcp_http_accepts_request_larger_than_4mib(db):
+    """Vài trang siêu âm gửi kèm dạng base64 dễ vượt 4 MiB (mặc định của thư viện MCP) — server phải nhận."""
+    import base64
+
+    from starlette.testclient import TestClient
+
+    from health_finwealth.config import Settings
+    from health_finwealth.web import app as appmod
+    with ledger.connect() as conn:
+        users.create(conn, "nha_d", "matkhau-d1")
+    settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="t", allowed_hosts=["testserver"], mcp_owner="nha_d")
+    big = PNG + b"\0" * (5 * 1024 * 1024)          # ~5 MB → ~6.7 MB base64
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "prepare_import", "arguments": {
+        "document": {"document_kind": "chan_doan_hinh_anh", "document_date": "2026-11-12",
+                     "patient": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+                     "imaging_or_procedures": [{"name": "Siêu âm", "conclusion": "Bình thường"}]},
+        "new_member": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+        "upload_files": [{"name": "sa.png", "content_base64": base64.b64encode(big).decode()}]}}}
+    with TestClient(appmod.build(settings), base_url="http://testserver") as c:   # 'with' chạy lifespan của MCP
+        r = c.post("/mcp", json=body, headers={"Authorization": "Bearer t", "Accept": "application/json, text/event-stream"})
+    assert r.status_code == 200, r.status_code
+    out = json.loads(r.json()["result"]["content"][0]["text"])
+    assert out.get("draft_id") and len(importer.load_draft(out["draft_id"], "nha_d")["files"]) == 1

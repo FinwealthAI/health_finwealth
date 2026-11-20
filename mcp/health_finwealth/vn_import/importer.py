@@ -119,6 +119,8 @@ def check_files(paths: list[str] | None) -> list[Path]:
 
 
 MAX_UPLOAD_FILES = 12
+# Giới hạn một request MCP (mặc định của thư viện là 4 MiB — không đủ cho vài trang siêu âm gửi kèm dạng base64).
+MCP_MAX_REQUEST_BYTES = 64 * 1024 * 1024
 
 
 def save_uploads(items: list[tuple[str, bytes]]) -> list[Path]:

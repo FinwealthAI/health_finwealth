@@ -872,7 +872,8 @@ def build(settings: Settings):
     hosts = settings.allowed_hosts or [f"{settings.http_host}:{settings.http_port}"]
     app = mcp.streamable_http_app(
         stateless_http=True, json_response=True, host=settings.http_host,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts))
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts),
+        max_request_body_size=importer.MCP_MAX_REQUEST_BYTES)
     app.router.routes.extend(routes)
 
     token = settings.mcp_auth_token

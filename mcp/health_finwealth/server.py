@@ -375,6 +375,7 @@ def main(argv: list[str] | None = None) -> None:
         json_response=True,
         host=settings.http_host,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts),
+        max_request_body_size=importer.MCP_MAX_REQUEST_BYTES,
     )
     logger.info("[health_finwealth] HTTP tại http://%s:%d/mcp (host cho phép: %s)", settings.http_host, settings.http_port, hosts)
     uvicorn.run(BearerAuth(app, settings.mcp_auth_token), host=settings.http_host, port=settings.http_port, log_level="info")
