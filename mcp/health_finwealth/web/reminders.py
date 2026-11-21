@@ -243,8 +243,13 @@ def delete(conn: sqlite3.Connection, rid: int, owner: str) -> None:
     conn.execute("DELETE FROM med_reminder WHERE id=? AND owner=?", (rid, owner))
 
 
-def set_taken(conn: sqlite3.Connection, rid: int, owner: str, day: str, slot: str, taken: bool) -> None:
+def set_taken(conn: sqlite3.Connection, rid: int, owner: str, day: str, slot: str, taken: bool,
+              member_ids: set[str] | None = None) -> None:
+    """Đánh dấu / bỏ đánh dấu một liều. member_ids (tài khoản chỉ xem): chỉ lịch của người được xem — lịch khác báo
+    "không tìm thấy" như lịch không tồn tại."""
     r = get(conn, rid, owner)  # chặn đánh dấu lịch của tài khoản khác
+    if member_ids is not None and not (r["member_id"] and r["member_id"] in member_ids):
+        raise ValueError("Không tìm thấy lịch nhắc này.")
     if not is_day(day) or slot not in r["times"]:
         raise ValueError("Liều không hợp lệ.")
     if day > today_iso() or day < r["start_date"] or (r["end_date"] and day > r["end_date"]):

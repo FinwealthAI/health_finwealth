@@ -143,8 +143,7 @@ def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
         assert noi.get(url).status_code == 403, url
     for url, data in [(f"/thanh-vien/{mine['id']}/bao-hiem", {"kind": "bhyt", "insurer": "BHYT"}),
                       (f"/nguon/{mine['sid']}/xoa", {}), ("/bang-dieu-khien", {"action": "reset"}),
-                      ("/nhac-thuoc/uong", {"rid": "1", "day": "2026-11-21", "slot": "08:00", "on": "1"}),
-                      ("/nhac-thuoc/1", {"action": "delete"}),
+                      ("/nhac-thuoc/1", {"action": "delete"}), ("/nhac-thuoc/tao", {"member": "x", "n": "0"}),
                       ("/nguoi-dung", {"action": "create", "kind": "admin", "username": "chiem", "password": "12345678",
                                        "password2": "12345678"})]:
         assert noi.post(url, data=data).status_code == 403, url
@@ -315,7 +314,7 @@ def crawl_viewer(viewer: TestClient, start: list[str], limit: int = 500) -> tupl
             if 'method="post"' in tag:
                 action = re.search(r'action="([^"]*)"', tag)
                 target = html.unescape(action.group(1)) if action else url.split("?")[0]
-                if target not in ("/dang-xuat", "/doi-mat-khau"):
+                if target not in ("/dang-xuat", "/doi-mat-khau", "/nhac-thuoc/uong"):   # đánh dấu đã uống: ghi duy nhất
                     bad_forms.append((url, target))
         queue += [html.unescape(h) for h in re.findall(r'href="(/[^"#]*)"', r.text)
                   if not h.startswith(("/static/", "//"))]
@@ -323,8 +322,8 @@ def crawl_viewer(viewer: TestClient, start: list[str], limit: int = 500) -> tupl
 
 
 def test_viewer_never_sees_a_menu_link_or_button_for_what_they_cannot_do(family):
-    """Không có quyền nhập / sửa thì không hiện mục đó luôn (Nhập hồ sơ, Bồi thường, Bác sĩ, Nhắc thuốc, nút sửa…): mọi
-    liên kết trên mọi trang của tài khoản chỉ xem đều mở được; form duy nhất là Đăng xuất và Đổi mật khẩu."""
+    """Không có quyền nhập / sửa thì không hiện mục đó luôn (Nhập hồ sơ, Bồi thường, Bác sĩ, sửa lịch thuốc…): mọi
+    liên kết trên mọi trang của tài khoản chỉ xem đều mở được; form chỉ có Đăng xuất, Đổi mật khẩu, Đánh dấu đã uống."""
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
     make_viewer(admin, "ong_ba", family["ong_noi"], family["ba_noi"])
@@ -368,16 +367,15 @@ def test_failed_create_keeps_what_admin_typed_except_passwords(family):
 
 
 def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_customised(family):
-    """Tổng quan của tài khoản chỉ xem: Chỉ số chính của từng người được xem + các ô cả nhà dựng từ hồ sơ của họ; ô
-    "Uống thuốc hôm nay" chỉ đếm liều của người được xem (không tên thuốc, không "quá giờ"); không có ô bồi thường,
-    không có chế độ tuỳ chỉnh."""
+    """Tổng quan của tài khoản chỉ xem: uống thuốc hôm nay + Chỉ số chính của từng người được xem + các ô cả nhà dựng
+    từ hồ sơ của họ. Lịch thuốc là của chủ kho nhưng chỉ của người được xem; không có ô bồi thường, không tuỳ chỉnh."""
     from health_finwealth.web import dashboard, reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
     make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
     members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
     with ledger.connect() as conn:                                              # sổ của chủ kho, cho đúng người được xem
-        reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="ThuocBiMatCuaChuKho",
+        reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="ThuocCuaOngNoi",
                          times=["00:01"], start="2026-01-01", end=None)         # 00:01: luôn "quá giờ" nếu chưa đánh dấu
         reminders.create(conn, owner="nha", member=members[family["ong_ngoai"]["id"]], med_name="ThuocNguoiKhac",
                          times=["07:00", "12:00", "19:00"], start="2026-01-01", end=None)
@@ -387,24 +385,26 @@ def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_custo
         sections = re.findall(r'<section class="w [^"]*" id="w-([^"]+)"[^>]*aria-label="([^"]+)"', page)
         titles = [t for _, t in sections]
         assert titles.count("Chỉ số chính") == 2                               # mỗi người được xem một ô
-        assert re.search(r'Uống thuốc hôm nay</div>\s*<div class="val">1<span class="muted" style="font-size:16px"> liều', page)
-        assert "Bồi thường" not in page and "ThuocBiMatCuaChuKho" not in page and "ThuocNguoiKhac" not in page
-        assert "quá giờ chưa uống" not in page                                  # đánh dấu là việc của chủ kho
+        assert re.search(r'Uống thuốc hôm nay</div>\s*<div data-doses-mirror><div class="val"><span data-dose-taken>0</span>'
+                         r'<span class="muted" style="font-size:16px">/1</span>', page)
+        assert "ThuocCuaOngNoi" in page and "ThuocNguoiKhac" not in page and "Bồi thường" not in page
         assert "Tuỳ chỉnh bảng" not in page and "/bang-dieu-khien" not in page and "wtools" not in page
         for name in ("Trần Văn Nội", "Lê Thị Nội"):
             assert name in page
         for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
             assert other not in page
     assert {w["kind"] for w in dashboard.viewer_layout(list(members.values()))} <= dashboard.VIEWER_KINDS
-    assert not dashboard.VIEWER_KINDS & {"meds_today", "claims", "meds"}
+    assert "meds_today" in dashboard.VIEWER_KINDS and not dashboard.VIEWER_KINDS & {"claims", "meds"}
+    assert "1 liều thuốc hôm nay đã quá giờ chưa uống" in noi.get("/theo-doi").text   # họ tự đánh dấu → "quá giờ" có nghĩa
     tabs = re.search(r'<nav class="tabbar".*?</nav>', noi.get("/").text, re.S).group(0)
     assert re.findall(r'<a href="([^"]+)"', tabs) == ["/", "/theo-doi", "/nhac-thuoc", "/khac"]
     assert noi.post("/bang-dieu-khien", data={"action": "reset"}).status_code == 403
 
 
-def test_viewer_sees_medicines_of_granted_people_only_and_cannot_change_them(family):
+def test_viewer_ticks_doses_of_granted_people_only_and_cannot_edit_schedules(family):
     """Tab Uống thuốc của tài khoản chỉ xem: lịch nhắc + đơn thuốc của ĐÚNG người được xem (sổ của chủ kho), file lịch
-    .ics cũng vậy; không có nút đánh dấu / sửa / dừng / xoá / lập lịch nào."""
+    .ics cũng vậy. Thao tác ghi DUY NHẤT: đánh dấu "đã uống" cho người được xem (chủ kho thấy ngay); liều của người khác
+    hay lịch không gắn người → "không tìm thấy"; không sửa / dừng / xoá / lập lịch."""
     from datetime import date
     from health_finwealth.web import reminders
     asgi = app()
@@ -413,22 +413,36 @@ def test_viewer_sees_medicines_of_granted_people_only_and_cannot_change_them(fam
     members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
     today = date.today().isoformat()
     with ledger.connect() as conn:
-        for key, med in (("ong_noi", "ThuocCuaOngNoi"), ("ong_ngoai", "ThuocCuaOngNgoai")):
-            reminders.create(conn, owner="nha", member=members[family[key]["id"]], med_name=med, times=["08:00", "20:00"],
-                             start=today, end=None)
-        conn.execute("INSERT INTO med_reminder (owner, member_key, member_name, member_id, med_name, times, start_date, "
-                     "active, created_at) VALUES ('nha', 'k', 'Không rõ', NULL, 'ThuocKhongGanNguoi', '[\"09:00\"]', ?, 1, ?)",
-                     (today, today))
+        mine = reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="ThuocCuaOngNoi",
+                                times=["00:01", "20:00"], start=today, end=None)
+        other = reminders.create(conn, owner="nha", member=members[family["ong_ngoai"]["id"]], med_name="ThuocCuaOngNgoai",
+                                 times=["00:01"], start=today, end=None)
+        nobody = conn.execute("INSERT INTO med_reminder (owner, member_key, member_name, member_id, med_name, times, "
+                              "start_date, active, created_at) VALUES ('nha', 'k', 'Không rõ', NULL, 'ThuocKhongGanNguoi', "
+                              "'[\"00:01\"]', ?, 1, ?) RETURNING id", (today, today)).fetchone()[0]
     noi = login(asgi, "ongba_noi", "matkhau-xem1")
-    page = noi.get("/nhac-thuoc")
-    assert page.status_code == 200 and "ThuocCuaOngNoi" in page.text
-    assert "ThuocCuaOngNgoai" not in page.text and "ThuocKhongGanNguoi" not in page.text and "Ngoại" not in page.text
-    assert re.findall(r'<form[^>]*method="post"[^>]*>', page.text) == ['<form method="post" action="/dang-xuat">']
-    assert "Thêm thuốc" not in page.text and "Lập lịch nhắc" not in page.text and "check-btn" not in page.text
-    assert "Trễ" not in page.text and "liều đã uống" not in page.text           # không đánh dấu thay chủ kho
+    page = noi.get("/nhac-thuoc").text
+    assert "ThuocCuaOngNoi" in page and "check-btn" in page
+    assert "ThuocCuaOngNgoai" not in page and "ThuocKhongGanNguoi" not in page and "Ngoại" not in page
+    assert set(re.findall(r'<form[^>]*method="post"[^>]*action="([^"]+)"', page)) == {"/dang-xuat", "/nhac-thuoc/uong"}
+    assert "Thêm thuốc" not in page and "Lập lịch nhắc" not in page and "Sửa / dừng" not in page
+
+    tick = lambda rid: noi.post("/nhac-thuoc/uong", follow_redirects=False,  # noqa: E731
+                                data={"rid": str(rid), "day": today, "slot": "00:01", "on": "1", "back": "/nhac-thuoc"})
+    assert tick(mine).status_code == 303
+    with ledger.connect() as conn:                                              # chủ kho thấy ngay
+        assert reminders.doses_for_day(conn, "nha", today)["taken"] == 1
+    for rid in (other, nobody):
+        r = tick(rid)
+        assert r.status_code == 400 and "Không tìm thấy lịch nhắc này" in r.text and "Ngoại" not in r.text
+    with ledger.connect() as conn:
+        assert reminders.doses_for_day(conn, "nha", today)["taken"] == 1        # không ghi gì thêm
+    assert noi.post(f"/nhac-thuoc/{mine}", data={"action": "delete"}).status_code == 403
+    assert noi.post(f"/nhac-thuoc/{mine}", data={"action": "save", "times": "09:00"}).status_code == 403
+
     ics = noi.get("/nhac-thuoc/lich.ics").text
     assert "ThuocCuaOngNoi" in ics and "ThuocCuaOngNgoai" not in ics and "ThuocKhongGanNguoi" not in ics
-    assert "ThuocCuaOngNgoai" not in noi.get(f"/nhac-thuoc/lich.ics?member={family['ong_ngoai']['id']}").text
+    assert noi.get(f"/nhac-thuoc/lich.ics?member={family['ong_ngoai']['id']}").status_code == 404
     assert "ThuocCuaOngNgoai" in admin.get("/nhac-thuoc").text                  # quản trị viên vẫn thấy đủ
 
 

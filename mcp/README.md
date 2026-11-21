@@ -30,9 +30,11 @@ hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đ
 
 **Tài khoản chỉ xem** (cho ông bà, con cái…): quản trị viên tạo ở trang Người dùng, tick những người tài khoản đó được
 xem trong kho của mình. Tài khoản chỉ xem thấy đúng hồ sơ những người đó (tổng quan, xét nghiệm, dòng thời gian, tiền sử,
-tài liệu, bản ghi gốc, thẻ bảo hiểm), không nhập hay sửa được gì. Trang Tổng quan của họ là bảng cố định
-(`dashboard.viewer_layout`): Chỉ số chính của từng người được xem cùng các ô cả nhà dựng từ hồ sơ của họ; không có ô đọc sổ
-của chủ kho (lịch nhắc thuốc, bồi thường), không tuỳ chỉnh được; mọi trang khác bị chặn, kể cả trang thêm sau này
+tài liệu, bản ghi gốc, thẻ bảo hiểm, uống thuốc), không nhập hay sửa được gì. Trang Tổng quan của họ là bảng cố định
+(`dashboard.viewer_layout`): uống thuốc hôm nay, Chỉ số chính của từng người được xem cùng các ô cả nhà dựng từ hồ sơ của họ;
+không có ô bồi thường, không tuỳ chỉnh được. Lịch nhắc thuốc là của chủ kho nhưng họ chỉ thấy lịch của người được xem
+(`Ctx.meds_scope`), và **thao tác ghi duy nhất** của họ là đánh dấu "đã uống" cho những người đó (chủ kho thấy ngay);
+sửa / dừng / xoá / lập lịch vẫn bị chặn; mọi trang khác bị chặn, kể cả trang thêm sau này
 (`web/app.VIEWER_PAGES`). Quản trị viên đổi người được xem, đặt lại mật khẩu, khoá / mở khoá ngay trên trang đó; thay
 đổi có hiệu lực từ lần mở trang kế tiếp. Quyền gắn với người trong hồ sơ (tên + ngày sinh): phiếu mới ghi khác tên hoặc
 ngày sinh thành "người" khác, tài khoản chỉ xem không thấy cho tới khi được tick.

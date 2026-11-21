@@ -153,8 +153,8 @@ class Ctx:
 
     Tài khoản CHỈ XEM (`viewer`): mở kho của tài khoản `vault`, chỉ thấy các thành viên được cấp (records.visible_members),
     và page() chỉ cho vào các trang trong VIEWER_PAGES. Sổ bảo hiểm / nhắc thuốc / danh bạ vẫn tra theo `ctx.user` nên
-    tài khoản chỉ xem không có gì ở đó — trừ trang Uống thuốc: đọc lịch nhắc của chủ kho nhưng CHỈ của người được xem
-    (`meds_scope`), không sửa được gì."""
+    tài khoản chỉ xem không có gì ở đó — trừ Uống thuốc: đọc lịch nhắc của chủ kho nhưng CHỈ của người được xem
+    (`meds_scope`) và đánh dấu "đã uống" cho họ (thao tác ghi DUY NHẤT của tài khoản chỉ xem); không sửa lịch."""
 
     def __init__(self, account: dict):
         self.account = account
@@ -257,6 +257,7 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/khac": ("GET",),
     "/nhac-thuoc": ("GET",),                         # chỉ thuốc của người được xem (Ctx.meds_scope), không sửa được
     "/nhac-thuoc/lich.ics": ("GET",),
+    "/nhac-thuoc/uong": ("POST",),                   # đánh dấu "đã uống" — thao tác ghi duy nhất, chỉ liều của người được xem
     "/doi-mat-khau": ("GET", "POST"),
 }
 VIEWER_BLOCKED = "Tài khoản chỉ xem không mở được trang này — tài khoản chỉ dùng để xem hồ sơ được chia sẻ."
@@ -379,7 +380,7 @@ def build(settings: Settings):
         members = await ctx.members()
         if ctx.viewer:   # bảng cố định dựng từ hồ sơ người được xem; không tuỳ chỉnh, không đọc sổ của chủ kho
             widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(members), ctx.user, members,
-                                            meds=await ctx.meds_scope(), schedule_only=True)
+                                            meds=await ctx.meds_scope())
             return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=[], drafts=[],
                           edit=False)
         with ledger.connect() as conn:
@@ -395,7 +396,7 @@ def build(settings: Settings):
         members = await ctx.members()
         if ctx.viewer and len(members) == 1:
             return RedirectResponse(f"/thanh-vien/{members[0]['id']}", status_code=303)
-        widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members)
+        widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members, meds=await ctx.meds_scope())
         return render(request, "tracking.html", ctx, widgets=widgets, members=members)
 
     async def dashboard_post(request: Request, ctx: Ctx) -> Response:
@@ -423,15 +424,17 @@ def build(settings: Settings):
         view, hist = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10),
                                           history.medical_history(ctx.records, m))
         key = ctx.key(m)
+        owner, only = await ctx.meds_scope()   # lịch thuốc: tài khoản chỉ xem đọc của chủ kho, chỉ người được xem
         with ledger.connect() as conn:
             covs = ledger.coverages(conn, key)
             limits = {x["coverage_id"]: x for x in ledger.private_limit_left(conn, key)}
             claims = ledger.claims(conn, owner=ctx.user, key=key)
             money = ledger.money_summary(conn, key=key, owner=ctx.user)
-            meds_plan = [r for r in reminders.list_for(conn, ctx.user, member_id=m["id"]) if r["running"] or r["upcoming"]]
+            meds_plan = [r for r in reminders.list_for(conn, owner, member_id=m["id"], member_ids=only)
+                         if r["running"] or r["upcoming"]]
             # gợi ý "tạo lịch nhắc" là việc của người quản lý hồ sơ — tài khoản chỉ xem không lập lịch được
             sugg = [] if ctx.viewer else reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
-            doses = reminders.doses_for_day(conn, ctx.user)
+            doses = reminders.doses_for_day(conn, owner, member_ids=only)
         return render(request, "member.html", ctx, v=view, m=m, covs=covs, limits=limits, claims=claims, money=money,
                       meds_plan=meds_plan, sugg=sugg, problems=[p for p in hist["problems"] if p["active"]],
                       w=watch.member_status(view, doses))
@@ -971,9 +974,10 @@ def build(settings: Settings):
 
     async def meds_dose(request: Request, ctx: Ctx) -> Response:
         f = await request.form()
+        owner, only = await ctx.meds_scope()   # tài khoản chỉ xem: chỉ liều của người được xem
         with ledger.connect() as conn:
-            reminders.set_taken(conn, int(f.get("rid") or 0), ctx.user, str(f.get("day") or ""), str(f.get("slot") or ""),
-                                taken=f.get("on") == "1")
+            reminders.set_taken(conn, int(f.get("rid") or 0), owner, str(f.get("day") or ""), str(f.get("slot") or ""),
+                                taken=f.get("on") == "1", member_ids=only)
         if request.headers.get("x-requested-with") == "fetch":
             return Response(status_code=204)
         return redirect(f.get("back"), "/nhac-thuoc")

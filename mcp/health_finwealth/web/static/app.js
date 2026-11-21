@@ -246,17 +246,23 @@ if (dash) {
 }
 
 // ------------------------------------------------------------------ uống thuốc: đánh dấu không tải lại trang
-function refreshDoseCounters(box) {
-  if (!box) return;
-  const all = box.querySelectorAll(".dose").length;
-  const done = box.querySelectorAll(".dose.taken").length;
-  box.querySelectorAll("[data-dose-taken]").forEach((el) => { el.textContent = done; });
-  box.querySelectorAll(".meter").forEach((m) => {
+function paintDoseCount(el, done, all) {
+  el.querySelectorAll("[data-dose-taken]").forEach((n) => { n.textContent = done; });
+  el.querySelectorAll(".meter").forEach((m) => {
     const pct = all ? Math.round((done / all) * 100) : 0;
     m.querySelector("span").style.width = pct + "%";
     m.classList.toggle("done", all > 0 && done === all);
     m.setAttribute("aria-valuenow", String(pct));
   });
+}
+
+function refreshDoseCounters(box) {
+  if (!box) return;
+  const all = box.querySelectorAll(".dose").length;
+  const done = box.querySelectorAll(".dose.taken").length;
+  paintDoseCount(box, done, all);
+  // ô số liệu "Uống thuốc hôm nay" trên Tổng quan đếm đúng các liều này → cập nhật cùng lúc, không cần tải lại trang
+  document.querySelectorAll("[data-doses-mirror]").forEach((el) => paintDoseCount(el, done, all));
 }
 
 document.addEventListener("submit", (ev) => {

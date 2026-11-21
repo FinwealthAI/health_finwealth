@@ -45,7 +45,7 @@
 {% if running %}
 <div class="card">
   <div class="card-h"><span class="chip-ic">{{ icon('clock') }}</span>{% set is_today = doses.day == today() %}<h3>{{ 'Hôm nay' if is_today else 'Ngày' }} · {{ doses.day|dmy }}</h3></div>
-  {% if doses.total %}{{ doses_block(doses, '/nhac-thuoc', readonly) }}
+  {% if doses.total %}{{ doses_block(doses, '/nhac-thuoc') }}
   {% else %}<div class="empty">{{ icon('pill') }}Không có liều nào {{ 'hôm nay' if is_today else 'trong ngày này' }}.</div>{% endif %}
 </div>
 <h3 id="lich" class="sub-h">{{ icon('calendar') }} Lịch nhắc đang chạy ({{ running|length }})</h3>

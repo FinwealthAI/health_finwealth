@@ -584,4 +584,3 @@ nav.watch-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
 .backbtn .ic{width:20px;height:20px;stroke-width:2.3}
 .backbtn:active{filter:brightness(.95)}
 @media (max-width:1039px){.topbar.has-back .brand{display:none}}
-.dose.plain .chip-ic{width:30px;height:30px;border-radius:50%}

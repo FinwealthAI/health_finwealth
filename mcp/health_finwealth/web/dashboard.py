@@ -57,9 +57,10 @@ OWN_PAGE = {"members"}
 DEFAULT_LAYOUT = [("stats", "full"), ("meds_today", "1"), ("appointments", "1"), ("claims", "1"),
                   ("visits_chart", "2"), ("recent_visits", "1")]
 TRACKING_LAYOUT = [("members", "full")]
-# Tài khoản CHỈ XEM: bảng cố định (không tuỳ chỉnh — đó là thao tác sửa), chỉ các ô dựng từ hồ sơ của người được xem.
-# Không có "Uống thuốc hôm nay" / "Bồi thường": hai ô đó đọc sổ của chủ kho (lịch nhắc, bồi thường), không phải hồ sơ.
-VIEWER_LAYOUT = [("stats", "full"), ("abnormal", "1"), ("appointments", "1"), ("recent_visits", "1"),
+# Tài khoản CHỈ XEM: bảng cố định (không tuỳ chỉnh — đó là thao tác sửa), chỉ các ô dựng từ hồ sơ của người được xem,
+# cộng "Uống thuốc hôm nay" (lịch nhắc của chủ kho, CHỈ người được xem — build(meds=…), họ tự đánh dấu đã uống).
+# Không có "Bồi thường" (sổ của chủ kho).
+VIEWER_LAYOUT = [("stats", "full"), ("meds_today", "1"), ("abnormal", "1"), ("appointments", "1"), ("recent_visits", "1"),
                  ("allergies", "1"), ("visits_chart", "2")]
 VIEWER_KINDS = {k for k, _ in VIEWER_LAYOUT} | {"metrics"}
 VIEWER_METRICS_MAX = 6
@@ -84,10 +85,11 @@ def default_layout() -> list[dict]:
 
 
 def viewer_layout(members: list[dict]) -> list[dict]:
-    """Bảng của tài khoản chỉ xem: số liệu nhanh, rồi "Chỉ số chính" của TỪNG người được xem, rồi các ô cả nhà."""
+    """Bảng của tài khoản chỉ xem: số liệu nhanh, uống thuốc hôm nay, "Chỉ số chính" của TỪNG người được xem, rồi các ô
+    cả nhà."""
     family = [new_widget(k, w=w, wid=f"v{i + 1}") for i, (k, w) in enumerate(VIEWER_LAYOUT)]
     people = [new_widget("metrics", member=m["id"], wid=f"m{i + 1}") for i, m in enumerate(members[:VIEWER_METRICS_MAX])]
-    return family[:1] + people + family[1:]
+    return family[:2] + people + family[2:]
 
 
 def tracking_layout() -> list[dict]:
@@ -198,10 +200,8 @@ def visits_columns(members: list[dict], views: dict[str, dict], today: date | No
 
 
 async def build(records: HealthRecords, layout: list[dict], owner: str, members: list[dict],
-                today: date | None = None, meds: tuple[str, set[str] | None] | None = None,
-                schedule_only: bool = False) -> list[dict]:
-    """meds: (chủ sổ nhắc thuốc, giới hạn người) — tài khoản chỉ xem đọc lịch của chủ kho, chỉ người được xem.
-    schedule_only: chỉ dùng lịch (số liều, giờ tiếp theo), không xét "quá giờ chưa uống" — việc đánh dấu do chủ kho làm."""
+                today: date | None = None, meds: tuple[str, set[str] | None] | None = None) -> list[dict]:
+    """meds: (chủ sổ nhắc thuốc, giới hạn người) — tài khoản chỉ xem đọc lịch của chủ kho, chỉ người được xem."""
     today = today or date.today()
     by_id = {m["id"]: m for m in members}
     kinds = {w["kind"] for w in layout}
@@ -227,8 +227,7 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
     family = [views[m["id"]] for m in members if m["id"] in views]
     # trạng thái từng người; màu nhận diện theo THỨ TỰ thành viên (cố định theo người), không theo mức độ
     slots = {m["id"]: charts.SERIES[i] if i < len(charts.SERIES) else "other" for i, m in enumerate(members)}
-    watches = {v["member"]["id"]: watch.member_status(v, None if schedule_only else doses, today)
-               for v in family} if kinds & {"members", "stats"} else {}
+    watches = {v["member"]["id"]: watch.member_status(v, doses, today) for v in family} if kinds & {"members", "stats"} else {}
     out = []
     for w in layout:
         k = WIDGETS[w["kind"]]

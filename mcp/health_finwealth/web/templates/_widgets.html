@@ -21,13 +21,7 @@
 </fieldset>
 {% endmacro %}
 
-{% macro dose_row(x, day, back, plain=False) %}
-{% if plain %}{# tài khoản chỉ xem: chỉ lịch (giờ nào uống gì) — không đánh dấu, không "trễ" (việc đánh dấu do chủ kho làm) #}
-<div class="dose plain"><span class="chip-ic">{{ icon('pill') }}</span>
-  <div class="n"><b>{{ x.med_name }}</b>
-    <span class="small muted">{{ x.member_name|short_name }}{% if x.dosage %} · {{ x.dosage|truncate(60) }}{% endif %}{% if x.note %} · {{ x.note }}{% endif %}</span></div>
-</div>
-{% else %}
+{% macro dose_row(x, day, back) %}
 <div class="dose{{ ' taken' if x.taken }}{{ ' late' if x.late }}">
   <form method="post" action="/nhac-thuoc/uong" data-dose>
     <input type="hidden" name="rid" value="{{ x.id }}"><input type="hidden" name="day" value="{{ day }}">
@@ -40,22 +34,17 @@
     <span class="small muted">{{ x.member_name|short_name }}{% if x.dosage %} · {{ x.dosage|truncate(60) }}{% endif %}{% if x.note %} · {{ x.note }}{% endif %}</span></div>
   <span class="late-tag">{{ icon('clock') }}Trễ</span>
 </div>
-{% endif %}
 {% endmacro %}
 
-{% macro doses_block(d, back, plain=False) %}
+{% macro doses_block(d, back) %}
 <div data-doses>
-  {% if plain %}<div class="row small"><span>{{ d.total }} liều trong ngày</span>
-    {% if d.next %}<span class="muted">Tiếp theo: <b style="color:var(--ink)">{{ d.next.time }}</b></span>{% endif %}</div>
-  {% else %}
   <div class="row small"><span><b data-dose-taken>{{ d.taken }}</b>/{{ d.total }} liều đã uống</span>
     {% if d.next %}<span class="muted">Tiếp theo: <b style="color:var(--ink)">{{ d.next.time }}</b></span>{% endif %}</div>
   <div class="meter{{ ' done' if d.total and d.taken == d.total }}" role="progressbar" aria-label="Tiến độ uống thuốc hôm nay"
        aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ d.pct }}"><span style="width:{{ d.pct }}%"></span></div>
-  {% endif %}
   {% for s in d.slots %}
   <div class="dose-slot"><h4>{{ icon('clock') }}<b>{{ s.time }}</b>{{ s.period }}</h4>
-    {% for x in s['items'] %}{{ dose_row(x, d.day, back, plain) }}{% endfor %}</div>
+    {% for x in s['items'] %}{{ dose_row(x, d.day, back) }}{% endfor %}</div>
   {% endfor %}
 </div>
 {% endmacro %}
@@ -186,18 +175,12 @@
       {% if d.attention %}<div class="status bad">{{ icon('alert') }} Có chỉ số ngoài ngưỡng</div>
       {% elif d.watching %}<div class="status warn">{{ icon('activity') }} {{ d.watching }} người nên theo dõi</div>
       {% else %}<div class="status good">{{ icon('check') }} Không ai cần chú ý</div>{% endif %}</div></a>
-    {% if readonly %}{# tài khoản chỉ xem: số liều hôm nay của người được xem (lịch của chủ kho), không có ô bồi thường #}
     <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
       <div class="lbl">Uống thuốc hôm nay</div>
-      {% if d.doses and d.doses.total %}<div class="val">{{ d.doses.total }}<span class="muted" style="font-size:16px"> liều</span></div>
-      <div class="sub">{% if d.doses.next %}tiếp theo lúc {{ d.doses.next.time }}{% else %}xem lịch trong ngày{% endif %}</div>
+      {% if d.doses and d.doses.total %}<div data-doses-mirror><div class="val"><span data-dose-taken>{{ d.doses.taken }}</span><span class="muted" style="font-size:16px">/{{ d.doses.total }}</span></div>
+      <div class="meter{{ ' done' if d.doses.taken == d.doses.total }}"><span style="width:{{ d.doses.pct }}%"></span></div></div>
       {% else %}<div class="val">—</div><div class="sub">Chưa có lịch nhắc</div>{% endif %}</div></a>
-    {% else %}
-    <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
-      <div class="lbl">Uống thuốc hôm nay</div>
-      {% if d.doses and d.doses.total %}<div class="val">{{ d.doses.taken }}<span class="muted" style="font-size:16px">/{{ d.doses.total }}</span></div>
-      <div class="meter{{ ' done' if d.doses.taken == d.doses.total }}"><span style="width:{{ d.doses.pct }}%"></span></div>
-      {% else %}<div class="val">—</div><div class="sub">Chưa có lịch nhắc</div>{% endif %}</div></a>
+    {% if not readonly %}{# bồi thường là sổ của chủ kho — tài khoản chỉ xem không có #}
     <a class="kpi" href="/boi-thuong"><span class="chip-ic {{ 'amber' if d.open_claims }}">{{ icon('receipt') }}</span><div class="body">
       <div class="lbl">Bồi thường đang mở</div><div class="val">{{ d.open_claims }}</div>
       <div class="sub">{% if d.open_claims %}yêu cầu {{ d.claimed|vnd }}{% else %}không có hồ sơ chờ{% endif %}</div></div></a>
@@ -206,7 +189,7 @@
 
   {% elif k == 'meds_today' %}
   {% if d and d.total %}{{ doses_block(d, '/') }}
-  {% else %}<div class="empty">{{ icon('pill') }}Hôm nay không có liều nào. <a href="/nhac-thuoc">Lập lịch nhắc</a></div>{% endif %}
+  {% else %}<div class="empty">{{ icon('pill') }}Hôm nay không có liều nào.{% if not readonly %} <a href="/nhac-thuoc">Lập lịch nhắc</a>{% endif %}</div>{% endif %}
 
   {% elif k == 'appointments' %}
   {% if d %}<ul class="plain">{% for a in d %}<li class="row"><span><b class="num">{{ a.date|dmy }}</b> · {{ a.member.name|short_name }} — {{ a.what }}</span>

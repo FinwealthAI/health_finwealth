@@ -59,8 +59,8 @@
 
 <div class="grid" style="margin-top:14px">
   <div class="card">
-    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc{% if not readonly %} &amp; nhắc uống{% endif %}</h3>
-      {% if not readonly %}<a class="more" href="/nhac-thuoc">Lịch nhắc {{ icon('chevron') }}</a>{% endif %}</div>
+    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc &amp; nhắc uống</h3>
+      <a class="more" href="/nhac-thuoc?nguoi={{ m.id }}">Uống thuốc {{ icon('chevron') }}</a></div>
     {% if meds_plan %}
     <ul class="plain">{% for r in meds_plan %}<li class="row"><span><b>{{ r.med_name }}</b>
       <span class="small muted">· {{ r.times|join(', ') }}{% if r.note %} · {{ r.note }}{% endif %}</span></span>
