@@ -163,6 +163,8 @@ _PCT_OR_ABS = {"neutrophil": ("neut-pct", "neut-abs"), "neutrophils": ("neut-pct
                "baso": ("baso-pct", "baso-abs")}
 
 URINE_HINT = re.compile(r"(-ua\b|\bnieu\b|nuoc tieu|\burine\b|urinalysis)")
+# mẫu không phải máu/nước tiểu (soi tươi dịch âm đạo, Pap…): "Bạch cầu +++", "Hồng cầu -" ở đây KHÔNG phải WBC/RBC
+OTHER_SPECIMEN_HINT = re.compile(r"(soi tuoi|am dao|dich tiet|khi hu|huyet trang|vaginal|cervical|\bpap\b|co tu cung)")
 QUALITATIVE = re.compile(r"^(neg|negative|pos|positive|am tinh|duong tinh|norm|normal|trace|vet|\d\+|\+{1,4}|binh thuong)", re.I)
 PREFIX = re.compile(r"^(dinh luong|do hoat do|xet nghiem|xn|dinh tinh|test nhanh)\s+")
 BRACKETS = re.compile(r"\[[^\]]*\]|\((?:mau|huyet thanh|huyet tuong|serum|plasma|blood|mau toan phan)\)")
@@ -227,6 +229,9 @@ def identify(o: dict) -> Analyte | None:
     n = norm(o.get("name"))
     unit = norm_unit((o.get("value") or {}).get("unit") if isinstance(o.get("value"), dict) else None)
     code = o.get("code")
+    # trước cả mã: phiếu đã nhập trước đây có thể mang nhầm mã máu (vd "Bạch cầu" soi tươi → 6690-2)
+    if OTHER_SPECIMEN_HINT.search(fold(o.get("name"))) or OTHER_SPECIMEN_HINT.search(fold(o.get("note"))):
+        return None
     if code and code in _BY_CODE:
         a = _BY_CODE[code]
         # dữ liệu cũ: RDW-SD (fL) từng bị gán nhầm mã RDW-CV 788-0

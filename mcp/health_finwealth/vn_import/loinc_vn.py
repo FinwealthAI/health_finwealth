@@ -106,9 +106,13 @@ def is_mol_unit(unit: str | None) -> bool:
     return "mol" in u
 
 
+# soi tươi dịch âm đạo / Pap: "Bạch cầu +++", "Hồng cầu -" không phải WBC/RBC máu → không gán mã máu
+OTHER_SPECIMEN_HINTS = ("soi tuoi", "am dao", "dich tiet", "khi hu", "huyet trang", "vaginal", "cervical", "pap smear")
+
+
 def lookup(name: str, unit: str | None = None, group: str | None = None) -> tuple[str, str] | None:
     """(mã LOINC, tên chuẩn) nếu tên khớp bảng; None nếu không chắc (kể cả xét nghiệm nước tiểu)."""
-    if any(h in fold(f"{group or ''} {name}") for h in URINE_HINTS):
+    if any(h in fold(f"{group or ''} {name}") for h in URINE_HINTS + OTHER_SPECIMEN_HINTS):
         return None
     hit = _ALIAS_INDEX.get(_key(name))
     if not hit:

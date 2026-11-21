@@ -137,3 +137,13 @@ def test_prefix_percent_and_hash_names_join_their_series():
     from health_finwealth import analyte_about as B
     assert "sinh thiết" in B.about(ob("H. pylori (CLO test)", "Negative"))      # không nhầm với kháng thể máu
     assert "Kháng thể" in B.about(ob("H.PYLORI IgG", "Âm tính"))
+
+
+def test_vaginal_smear_cells_are_not_blood_or_urine_counts():
+    smear = ob("Bạch cầu (soi tươi)", "+++", note="Nhóm: Soi tươi dịch âm đạo")
+    assert A.identify(smear) is None
+    assert A.identify(ob("Bạch cầu", "+++", note="Nhóm: Sản phụ khoa - Soi tươi")) is None
+    assert A.key(ob("WBC", 6.21, "K/µL")) == "wbc"
+    assert A.key(ob("Leukocytes", "75 Leu/µl", note="Nhóm: Nước tiểu")) == "u-leu"
+    # bản ghi cũ đã mang nhầm mã WBC
+    assert A.identify(ob("Bạch cầu (soi tươi)", "+++", code="6690-2", note="Nhóm: Soi tươi dịch âm đạo")) is None

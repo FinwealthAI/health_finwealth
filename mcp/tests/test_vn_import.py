@@ -184,3 +184,10 @@ def test_scientific_notation_viral_load_is_a_number():
     doc = _doc(lab_results=[{"name": "HBV tải lượng real-time PCR", "value": "9.2E+5", "unit": "IU/mL"}])
     norm = normalize(doc, MEMBER, today=date(2026, 11, 21))
     assert norm.labs[0].number == 920000 and not any("không đọc được thành số" in w.text for w in norm.warnings)
+
+
+def test_vaginal_smear_cells_get_no_blood_loinc():
+    from health_finwealth.vn_import import loinc_vn
+    assert loinc_vn.lookup("Bạch cầu (soi tươi)", None, "Soi tươi dịch âm đạo") is None
+    assert loinc_vn.lookup("Hồng cầu", None, "Sản phụ khoa - Soi tươi") is None
+    assert loinc_vn.lookup("WBC", "K/µL", "Huyết học") is not None
