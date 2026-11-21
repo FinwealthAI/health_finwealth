@@ -34,7 +34,7 @@ from ..vn_import import extract_ai, importer
 from ..vn_import.fhir import KIND_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from . import auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
-from .health_view import TYPE_LABEL, chart, is_flagged, lab_history, member_view, qual_strip, timeline
+from .health_view import TYPE_LABEL, chart, find_panel, is_flagged, lab_history, lab_sections, member_view, qual_strip, timeline
 from .health_view import value_text as health_value
 from .icons import icon
 
@@ -276,7 +276,17 @@ def build(settings: Settings):
 
     async def member_labs(request: Request, ctx: Ctx) -> Response:
         m = resolve_member(await ctx.records.members(), request.path_params["mid"])
-        return render(request, "labs.html", ctx, m=m, labs=await lab_history(ctx.records, m))
+        labs = await lab_history(ctx.records, m)
+        return render(request, "labs.html", ctx, m=m, labs=labs, sections=lab_sections(labs))
+
+    async def member_lab_panel(request: Request, ctx: Ctx) -> Response:
+        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        p = find_panel(await lab_history(ctx.records, m), request.path_params["pkey"])
+        if p is None:
+            raise ValueError("Không tìm thấy nhóm xét nghiệm này.")
+        cards = [{"g": g, "c": chart(g["points"], g["ref"], w=440, h=190, log=g.get("log", False)),
+                  "qs": qual_strip(g["points"])} for g in p["items"]]
+        return render(request, "lab_panel.html", ctx, m=m, p=p, cards=cards)
 
     async def member_insurance(request: Request, ctx: Ctx) -> Response:
         m = resolve_member(await ctx.records.members(), request.path_params["mid"])
@@ -866,6 +876,7 @@ def build(settings: Settings):
         ("/boi-thuong/{cid:int}", claim_update, ("POST",)),
         ("/boi-thuong/{cid:int}/tep/{idx:int}", claim_file, ("GET",)),
         ("/thanh-vien/{mid}/dong-thoi-gian", member_timeline, ("GET",)),
+        ("/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}", member_lab_panel, ("GET",)),
         ("/thanh-vien/{mid}/xet-nghiem/{key:path}", member_lab_detail, ("GET",)),
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
         ("/ban-ghi/{sid}/{rid}", record_page, ("GET",)),

@@ -406,3 +406,26 @@ def test_qualitative_series_get_a_timeline_strip():
     assert [i["level"] for i in qs["items"]] == ["ok", "abn", "trace", "ok"]
     assert qs["n_ok"] == 2 and qs["last_abn"] == "2023-09-08" and not qs["all_ok"]
     assert hv.qual_strip([{"date": "x", "value": "5,1", "num": 5.1, "flag": False}] * 3) is None
+
+
+def test_related_tests_collapse_into_panels():
+    from health_finwealth.web import health_view as hv
+
+    def g(key, name, last_date, flag=False, order=0, note_group=None, vital=False):
+        x = {"key": key, "name": name, "vital": vital, "order": order, "report_group": note_group,
+             "last": {"date": last_date, "flag": flag, "value": "1"}}
+        x["panel"] = hv.panel_of(x)
+        return x
+    labs = [g("tinh dich do – mat do", "Tinh dịch đồ – Mật độ tinh trùng", "2023-01-16", True, 2),
+            g("ldl", "LDL-Cholesterol", "2026-06-13", True), g("hdl", "HDL-Cholesterol", "2026-06-13"),
+            g("tinh dich do – the tich", "Tinh dịch đồ – Thể tích", "2023-01-16", False, 1),
+            g("pt", "PT", "2026-06-13", note_group="Đông máu", order=5),
+            g("crp", "CRP", "2026-03-27"), g("w", "Cân nặng", "2026-06-30", vital=True)]
+    secs = hv.lab_sections(labs)
+    kinds = [(s["type"], s.get("name") or s["g"]["name"]) for s in secs]
+    assert kinds == [("panel", "Tinh dịch đồ"), ("panel", "Mỡ máu"), ("single", "PT"), ("single", "CRP"), ("single", "Cân nặng")]
+    semen = secs[0]
+    assert [x["panel"]["short"] for x in semen["items"]] == ["Thể tích", "Mật độ tinh trùng"]
+    assert [x["key"] for x in semen["flagged"]] == ["tinh dich do – mat do"]
+    assert [x["key"] for x in secs[1]["items"]] == ["ldl", "hdl"]
+    assert hv.find_panel(labs, "mo-mau")["name"] == "Mỡ máu"

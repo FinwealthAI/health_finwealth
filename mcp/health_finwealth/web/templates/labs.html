@@ -9,8 +9,24 @@
 {% if labs %}<p class="small muted" style="margin-top:-6px">{{ labs|length }} loại · {% if nflag %}<span style="color:var(--warn)">{{ icon('alert') }} {{ nflag }} chỉ số lần đo gần nhất ngoài ngưỡng</span>{% else %}{{ icon('check') }} lần đo gần nhất đều trong ngưỡng{% endif %}</p>{% endif %}
 {% if not labs %}<div class="card empty">{{ icon('flask') }}Chưa có kết quả xét nghiệm nào.</div>{% endif %}
 <div class="grid">
-{% for g in labs %}
-  {% if loop.first or g.vital != loop.previtem.vital %}<h2 style="grid-column:1/-1;margin:6px 0 0;display:flex;align-items:center;gap:8px">{{ icon('activity' if g.vital else 'flask') }} {{ 'Chỉ số sinh tồn' if g.vital else 'Xét nghiệm' }}</h2>{% endif %}
+{% for sec in sections %}
+  {% if loop.first or sec.vital != loop.previtem.vital %}<h2 style="grid-column:1/-1;margin:6px 0 0;display:flex;align-items:center;gap:8px">{{ icon('activity' if sec.vital else 'flask') }} {{ 'Chỉ số sinh tồn' if sec.vital else 'Xét nghiệm' }}</h2>{% endif %}
+  {% if sec.type == 'panel' %}
+  <div class="card panel-card">
+    <div class="row"><h3><a href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ sec.key }}">{{ icon('layers') }} {{ sec.name }}</a></h3>
+      <span class="badge">{{ sec['items']|length }} chỉ số</span></div>
+    <div class="small muted" style="margin-top:2px">Gần nhất {{ sec.last_date|dmy }}</div>
+    {% if sec.flagged %}
+    <ul class="panel-flags">{% for g in sec.flagged[:6] %}
+      <li><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.panel.short }}</a>
+        <b class="num">{{ icon('alert') }} {{ g.last.value }}</b><span class="small muted">{{ g.last.date|dmy }}</span></li>{% endfor %}
+      {% if sec.flagged|length > 6 %}<li class="small muted">… và {{ sec.flagged|length - 6 }} chỉ số khác ngoài ngưỡng</li>{% endif %}
+    </ul>
+    {% else %}<div class="small" style="margin-top:8px;color:var(--ok)">{{ icon('check') }} Lần đo gần nhất của các chỉ số đều trong ngưỡng</div>{% endif %}
+    <div class="small muted panel-names">{{ sec['items']|map(attribute='panel.short')|join(' · ') }}</div>
+    <a class="btn ghost sm" style="margin-top:10px" href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ sec.key }}">{{ icon('chart') }} Xem biểu đồ {{ sec['items']|length }} chỉ số</a>
+  </div>
+  {% else %}{% set g = sec.g %}
   <div class="card">
     <div class="row"><h3><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.name }}</a>{{ wd.about_icon(g.name, g.about) }}</h3>{% if g.code %}<span class="small muted">LOINC {{ g.code }}</span>{% endif %}</div>
     <div class="row" style="margin-top:6px">
@@ -24,6 +40,7 @@
       <div class="lab-points">{% for p in g.points|reverse %}<div><span class="{{ 'flag' if p.flag }}">{{ p.value }}</span> · {{ p.date|dmy }}</div>{% endfor %}</div>
     </details>{% endif %}
   </div>
+  {% endif %}
 {% endfor %}
 </div>
 {% endblock %}

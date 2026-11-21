@@ -61,7 +61,8 @@ def test_web_shows_info_button_detail_paragraph_and_tile_title():
     labs = asyncio.run(lab_history(rec, m))
     g = next(x for x in labs if x["key"] == "hbsab")
     assert g["about"] == B.ABOUT["hbsab"]
-    html = templates.get_template("labs.html").render(m=m, labs=labs, user="u", path="/")
+    from health_finwealth.web.health_view import lab_sections
+    html = templates.get_template("labs.html").render(m=m, labs=labs, sections=lab_sections(labs), user="u", path="/")
     assert html.count('class="about-i"') == 2 and 'data-l="Kháng thể chống virus viêm gan B' in html
     detail = templates.get_template("lab_detail.html").render(m=m, g=g, c=None, user="u", path="/")
     assert "là gì?" in detail and "10 mIU/mL" in detail and "HEP B S AB" in detail   # tên trên các phiếu
@@ -69,3 +70,20 @@ def test_web_shows_info_button_detail_paragraph_and_tile_title():
         {"label": "HbA1c", "value": "6,1 %", "key": "hba1c", "date": "2026-01-01", "count": 1, "level": None,
          "about": B.ABOUT["hba1c"]}, m)
     assert "&#10;Đường huyết trung bình 2–3 tháng" in str(tile)
+
+
+def test_lab_panel_page_and_card_render():
+    from health_finwealth.web.app import templates
+    from health_finwealth.web.health_view import chart, find_panel, lab_history, lab_sections, qual_strip
+    m = {"id": "m1", "name": "Bà A", "source_ids": ["s"]}
+    rec = FakeRecords([row("HBsAb (Kháng thể VGSV B)", 4.35, "mIU/mL", "2026-08-08"),
+                       row("HEP B S AB", 2.1, "mIU/mL", "2021-11-27"),
+                       row("HBsAg", "Positive 8972", date="2021-11-27"),
+                       row("HBsAg", "Pos 8297", date="2023-07-18")])
+    labs = asyncio.run(lab_history(rec, m))
+    html = templates.get_template("labs.html").render(m=m, labs=labs, sections=lab_sections(labs), user="u", path="/")
+    assert "/nhom-xet-nghiem/viem-gan" in html and "Xem biểu đồ 2 chỉ số" in html
+    p = find_panel(labs, "viem-gan")
+    cards = [{"g": g, "c": chart(g["points"], g["ref"], w=440, h=190), "qs": qual_strip(g["points"])} for g in p["items"]]
+    page = templates.get_template("lab_panel.html").render(m=m, p=p, cards=cards, user="u", path="/")
+    assert page.count("<svg viewBox") == 2   # cả HBsAg (chữ kèm chỉ số) lẫn Anti-HBs đều có biểu đồ

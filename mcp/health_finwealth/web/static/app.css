@@ -477,3 +477,11 @@ svg.sparkb{display:block;margin:3px 0 2px;overflow:visible}
 .qs.abn .qs-dot,.qs-key.abn{background:var(--warn)}
 .qs.abn b{color:var(--warn)}
 .qs-key{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 3px 0 8px;vertical-align:middle;background:var(--muted)}
+.panel-card h3 a{display:inline-flex;align-items:center;gap:6px}
+.panel-flags{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.panel-flags li{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font-size:14px}
+.panel-flags li b{color:var(--warn)}
+.panel-names{margin-top:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.panel-grid{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.panel-grid .card.flagged{border-color:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn)}
+.panel-grid .viz{margin-top:4px}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import re
 from datetime import date
 
@@ -383,6 +384,81 @@ def _unique(names) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------ nhóm xét nghiệm (bảng)
+# chỉ số chuẩn → nhóm cố định (thứ tự trong nhóm = thứ tự liệt kê); chỉ số lạ → tiền tố tên ("Tinh dịch đồ – Thể tích")
+# hoặc "Nhóm: …" ghi trên phiếu. Nhóm chỉ hiện thành một thẻ khi có từ 2 chỉ số.
+PANELS = [
+    ("cong-thuc-mau", "Công thức máu", ["wbc", "neut-pct", "neut-abs", "lymph-pct", "lymph-abs", "mono-pct", "mono-abs",
+                                         "eos-pct", "eos-abs", "baso-pct", "baso-abs", "ig-pct", "ig-abs", "rbc", "hgb", "hct",
+                                         "mcv", "mch", "mchc", "rdw-cv", "rdw-sd", "nrbc-pct", "nrbc-abs", "plt", "mpv", "pdw",
+                                         "pct-plt", "p-lcr"]),
+    ("duong-huyet", "Đường huyết", ["glucose", "hba1c"]),
+    ("mo-mau", "Mỡ máu", ["chol", "ldl", "hdl", "non-hdl", "tg"]),
+    ("chuc-nang-than", "Chức năng thận", ["creat", "egfr", "urea", "uric"]),
+    ("chuc-nang-gan", "Chức năng gan", ["ast", "alt", "ggt"]),
+    ("dien-giai", "Điện giải", ["na", "k", "cl", "ca"]),
+    ("tuyen-giap", "Tuyến giáp", ["tsh", "ft4", "ft3"]),
+    ("viem-gan", "Viêm gan virus", ["hbsag", "hbsab", "hbeag", "hbv-dna", "hcv-ab"]),
+    ("nuoc-tieu", "Tổng phân tích nước tiểu", ["u-sg", "u-ph", "u-pro", "u-glu", "u-ket", "u-bil", "u-blood", "u-nit",
+                                                "u-leu", "u-ubg", "u-asc"]),
+]
+PANEL_OF = {aid: (k, name, i) for k, name, ids in PANELS for i, aid in enumerate(ids)}
+NAME_PREFIX = re.compile(r"^(.{3,60}?)\s+[–—-]\s+(.+)$")
+GROUP_NOTE = re.compile(r"Nhóm:\s*([^;]+)")
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", compact.fold(text)).strip("-")[:60] or "nhom"
+
+
+def _report_group(obs: list[dict]) -> str | None:
+    """'Nhóm: …' hay gặp nhất trên các phiếu của chỉ số này (bỏ chú thích trong ngoặc)."""
+    seen = [re.sub(r"\s*\(.*$", "", m.group(1)).strip() for o in obs if (m := GROUP_NOTE.search(o.get("note") or ""))]
+    return Counter(seen).most_common(1)[0][0] if seen else None
+
+
+def panel_of(g: dict) -> dict | None:
+    if g.get("vital"):
+        return None
+    if g["key"] in PANEL_OF:
+        k, name, i = PANEL_OF[g["key"]]
+        return {"key": k, "name": name, "order": i, "short": g["name"]}
+    m = NAME_PREFIX.match(g["name"] or "")
+    if m:
+        return {"key": slug(m.group(1)), "name": m.group(1).strip(), "order": 1000 + g["order"], "short": m.group(2).strip()}
+    if g.get("report_group"):
+        return {"key": slug(g["report_group"]), "name": g["report_group"], "order": 1000 + g["order"], "short": g["name"]}
+    return None
+
+
+def lab_sections(labs: list[dict]) -> list[dict]:
+    """Danh sách thẻ cho trang xét nghiệm: nhóm (≥ 2 chỉ số cùng nhóm) gộp thành một thẻ, còn lại để riêng.
+    Giữ thứ tự của lab_history (lần đo gần nhất trước; xét nghiệm trước sinh tồn)."""
+    panels: dict[str, list[dict]] = {}
+    for g in labs:
+        if g.get("panel"):
+            panels.setdefault(g["panel"]["key"], []).append(g)
+    out, done = [], set()
+    for g in labs:
+        p = g.get("panel")
+        if p and len(panels[p["key"]]) >= 2:
+            if p["key"] in done:
+                continue
+            done.add(p["key"])
+            items = sorted(panels[p["key"]], key=lambda x: x["panel"]["order"])
+            last = max((x["last"]["date"] or "") for x in items)
+            out.append({"type": "panel", "key": p["key"], "name": p["name"], "items": items, "last_date": last,
+                        "vital": False, "flagged": [x for x in items if x["last"]["flag"]],
+                        "n_recent": sum(1 for x in items if (x["last"]["date"] or "") == last)})
+        else:
+            out.append({"type": "single", "g": g, "vital": g.get("vital")})
+    return out
+
+
+def find_panel(labs: list[dict], key: str) -> dict | None:
+    return next((s for s in lab_sections(labs) if s["type"] == "panel" and s["key"] == key), None)
+
+
 async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
     """Mọi xét nghiệm của một người, gom theo loại, kèm chuỗi theo thời gian (cũ → mới)."""
     by_key: dict[str, list[dict]] = {}
@@ -390,7 +466,7 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
         o = compact.observation(r)
         by_key.setdefault(analytes.key(o), []).append(o)
     groups: dict[str, dict] = {}
-    for key, obs in by_key.items():
+    for order, (key, obs) in enumerate(by_key.items()):
         first = obs[0]
         nums = series_numbers(obs) if first.get("category") != "vital-signs" else [number(o.get("value")) for o in obs]
         names = list(dict.fromkeys(o.get("name") for o in obs if o.get("name")))
@@ -398,7 +474,9 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
                            "points": [], "ref": next((o["reference_range"] for o in obs if o.get("reference_range")), None),
                            "vital": first.get("category") == "vital-signs", "about": analyte_about.about(first),
                            "log": key in analytes.LOG_SCALE,
-                           "names_on_reports": names if names != [analytes.display_name(first)] else []}
+                           "names_on_reports": names if names != [analytes.display_name(first)] else [],
+                           "order": order, "report_group": _report_group(obs)}
+        g["panel"] = panel_of(g)
         for o, x in zip(obs, nums):
             g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")), "num": x, "flag": is_flagged(o),
                                 "name": o.get("name"),

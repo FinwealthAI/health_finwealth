@@ -27,6 +27,7 @@ ICONS: dict[str, str] = {
     "flask": '<path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3M7.2 15h9.6"/>',
     "clock": _C.format(12, 12, 9) + '<path d="M12 7v5l3 2"/>',
     "history": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+    "layers": '<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>',
     "chart": '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
     "bars": '<path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-9"/>',
     "clipboard": '<path d="M9 4h6v3H9z"/><path d="M9 5.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5a2 2 0 0 0-2-2h-2M9 12h6M9 16h4"/>',
