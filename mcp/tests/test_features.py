@@ -352,3 +352,30 @@ def test_trend_chart_has_hover_columns_and_area():
     assert abs(sum(hh["w"] for hh in c["hits"]) - (c["right"] - c["left"])) < 0.5   # phủ kín chiều ngang
     assert c["area"].startswith("M") and c["end"]["label"] == "7,6 %"
     assert [t["label"] for t in c["yticks"]] == ["2", "4", "6", "8"]   # mốc tròn phủ cả dải tham chiếu
+
+
+def test_qualitative_results_with_index_are_charted_and_flagged():
+    from health_finwealth.web import health_view as hv
+    assert hv.number("POSITIVE (S/CO=7657)") == 7657
+    assert hv.number("Pos 8297") == 8297
+    assert hv.number("NEG: 0.469") == 0.469
+    assert hv.number("0.544 Âm tính") == 0.544
+    assert hv.number("5-10") is None and hv.number("2+") is None and hv.number("Positive") is None
+    hbsag = {"name": "HBsAg", "value": "Positive 8972", "reference_range": "NEGATIVE: <1.0"}
+    assert hv.is_flagged(hbsag)
+    assert not hv.is_flagged({"name": "Anti HBs", "value": "Positive", "reference_range": "Negative: <10 mU/mL"})
+
+
+def test_member_header_basics():
+    from health_finwealth.web import health_view as hv
+    obs = [  # mới → cũ
+        {"name": "Cân nặng", "code": "29463-7", "category": "vital-signs", "value": {"value": 68.0, "unit": "kg"}, "date": "2026-06-30"},
+        {"name": "Chiều cao", "code": "8302-2", "category": "vital-signs", "value": {"value": 171.2, "unit": "cm"}, "date": "2026-06-30"},
+        {"name": "Nhóm máu RhD (Gelcard)", "value": "Dương tính", "date": "2021-12-31"},
+        {"name": "Nhóm máu hệ ABO (Gelcard)", "value": "B", "date": "2021-12-31"},
+    ]
+    b = {x["label"]: x for x in hv.basics(obs, 34)}
+    assert b["Chiều cao"]["value"] == "171,2 cm" and b["Cân nặng"]["value"] == "68 kg"
+    assert b["BMI"]["value"] == "23,2" and "note" in b["BMI"]
+    assert b["Nhóm máu"]["value"] == "B Rh+"
+    assert "BMI" not in {x["label"] for x in hv.basics(obs, 1)}   # trẻ em: không tự tính BMI người lớn

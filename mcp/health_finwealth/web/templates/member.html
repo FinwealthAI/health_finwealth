@@ -8,7 +8,10 @@
   <span class="avatar lg">{{ (m.name|short_name)[:1] }}</span>
   <div style="flex:1;min-width:200px"><h1 style="margin:0">{{ m.name }}</h1>
     <span class="muted">{{ GENDER.get(m.gender, '') }}{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}
-      {% if m.birth_date %} · sinh {{ m.birth_date|dmy }}{% endif %}</span></div>
+      {% if m.birth_date %} · sinh {{ m.birth_date|dmy }}{% endif %}</span>
+    {% if v.basics %}<div class="basics">{% for b in v.basics %}
+      <span class="basic" title="{{ b.label }} — {{ b.note ~ ', ' if b.note }}ghi ngày {{ b.date|dmy if b.date else '?' }}"><span class="small muted">{{ b.label }}</span><b>{{ b.value }}</b>{% if b.date %}<span class="small muted">{{ b.date|dmy }}</span>{% endif %}</span>{% endfor %}
+    </div>{% endif %}</div>
 </div>
 <div class="actions" style="margin-top:0">
   <a class="btn" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>

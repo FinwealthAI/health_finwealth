@@ -35,6 +35,10 @@ def is_flagged(o: dict) -> bool:
     (dữ liệu từ cổng bệnh viện / Synthea thường chỉ có khoảng tham chiếu). Dùng chung cho mọi trang."""
     if o.get("interpretation"):
         return o["interpretation"] in FLAGGED
+    # "Positive" không đánh giá: bất thường khi phiếu coi âm tính là bình thường (HBsAg, HCV…), trừ kháng thể bảo vệ
+    if (isinstance(o.get("value"), str) and POSITIVE_TEXT.search(compact.fold(o["value"]))
+            and analytes.key(o) not in ("hbsab",) and re.search(r"neg|am tinh", compact.fold(o.get("reference_range")))):
+        return True
     n = number(o.get("value"))
     lo, hi = parse_ref(o.get("reference_range"))
     return n is not None and ((hi is not None and n > hi) or (lo is not None and n < lo))
@@ -61,9 +65,26 @@ def value_text(v) -> str:
     return "" if v is None else str(v)
 
 
+# kết quả định tính kèm chỉ số: "POSITIVE (S/CO=7657)", "Pos 8297", "NEG: 0.469", "0.544 Âm tính"
+QUAL_WORD = re.compile(r"\b(pos|positive|neg|negative|duong tinh|am tinh|reactive|non-reactive)\b")
+POSITIVE_TEXT = re.compile(r"^\s*(pos|positive|duong tinh|reactive)\b")
+NUM_IN_TEXT = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def qual_number(text: str) -> float | None:
+    """Số trong kết quả định tính có kèm chỉ số (đúng MỘT số và có chữ dương/âm tính). '5-10', '2+' → None."""
+    f = compact.fold(text)
+    if not QUAL_WORD.search(f):
+        return None
+    nums = NUM_IN_TEXT.findall(f)
+    return float(nums[0].replace(",", ".")) if len(nums) == 1 else None
+
+
 def number(v) -> float | None:
     if isinstance(v, dict) and isinstance(v.get("value"), (int, float)):
         return float(v["value"])
+    if isinstance(v, str):
+        return qual_number(v)
     if isinstance(v, list):
         for c in v:
             if is_systolic(c.get("name")) and isinstance(c.get("value"), dict):
@@ -149,6 +170,58 @@ def immunization_list(rows: list[dict]) -> list[dict]:
     return sorted(out.values(), key=lambda g: g["last"] or "", reverse=True)
 
 
+def _latest(observations: list[dict], code: str, words: tuple) -> dict | None:
+    """Bản ghi mới nhất (danh sách mới → cũ) có giá trị số, theo mã LOINC hoặc tên."""
+    for o in observations:
+        n = compact.fold(o.get("name"))
+        if (o.get("code") == code or n in words) and number(o.get("value")) is not None:
+            return o
+    return None
+
+
+def _blood_type(observations: list[dict]) -> dict | None:
+    abo = rh = None
+    for o in observations:  # mới → cũ: lần định nhóm gần nhất thắng
+        n, v = compact.fold(o.get("name")), o.get("value")
+        if not isinstance(v, str) or "nhom mau" not in n and "abo" not in n and "blood group" not in n and "rh" not in n:
+            continue
+        fv = compact.fold(v).strip()
+        if "rh" in n and rh is None:
+            rh = "+" if re.match(r"(duong|pos|\+)", fv) else ("−" if re.match(r"(am|neg|-)", fv) else None)
+        elif "rh" not in n and abo is None and re.fullmatch(r"(a|b|ab|o)", fv):
+            abo, date_abo = v.strip().upper(), o.get("date")
+    if not abo:
+        return None
+    return {"label": "Nhóm máu", "value": abo + (f" Rh{rh}" if rh else ""), "date": date_abo}
+
+
+def basics(observations: list[dict], age: int | None) -> list[dict]:
+    """Chỉ số nền cho đầu trang người: chiều cao, cân nặng, BMI, nhóm máu, huyết áp — lần ghi mới nhất, kèm ngày."""
+    out = []
+    h = _latest(observations, "8302-2", ("chieu cao", "body height"))
+    w = _latest(observations, "29463-7", ("can nang", "body weight"))
+    if h:
+        out.append({"label": "Chiều cao", "value": value_text(h["value"]), "date": h.get("date")})
+    if w:
+        out.append({"label": "Cân nặng", "value": value_text(w["value"]), "date": w.get("date")})
+    bmi = _latest(observations, "39156-5", ("bmi", "body mass index"))
+    if bmi and (not w or (bmi.get("date") or "") >= (w.get("date") or "")):
+        out.append({"label": "BMI", "value": f"{number(bmi['value']):.1f}".replace(".", ","), "date": bmi.get("date")})
+    elif w and h and (age is None or age >= 18):
+        hm = number(h["value"]) / (100 if (h["value"].get("unit") or "cm").lower() == "cm" else 1)
+        kg = number(w["value"]) / (1000 if (w["value"].get("unit") or "kg").lower() == "g" else 1)
+        if hm > 0.5:
+            out.append({"label": "BMI", "value": f"{kg / hm / hm:.1f}".replace(".", ","), "date": w.get("date"),
+                        "note": "tính từ cân nặng và chiều cao gần nhất"})
+    bt = _blood_type(observations)
+    if bt:
+        out.append(bt)
+    bp = next((o for o in observations if o.get("code") in ("85354-9", "55284-4") or "huyet ap" in compact.fold(o.get("name"))), None)
+    if bp and bp.get("value") is not None:
+        out.append({"label": "Huyết áp", "value": value_text(bp["value"]), "date": bp.get("date")})
+    return out
+
+
 async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6) -> dict:
     obs_rows, med_rows, enc_rows, cond_rows, appt_rows, alg_rows, imm_rows = await asyncio.gather(
         records._rows(m, "Observation"), records._rows(m, "MedicationRequest"), records._rows(m, "Encounter"),
@@ -217,7 +290,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             v["reason"] = x["reason"]
     encounters = list(visits.values())
     allergies = allergy_list(alg_rows)
-    return {"member": m, "metrics": metrics, "meds": meds[:10],
+    return {"member": m, "metrics": metrics, "basics": basics(observations, m.get("age")), "meds": meds[:10],
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
                                                      if c.get("clinical_status") == "active" and c.get("name"))],
             "appointments": appts[:5], "encounters": encounters,
