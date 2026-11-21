@@ -203,6 +203,8 @@ PATTERNS: list[tuple[str, str]] = [
                  "quả dương tính cần xét nghiệm khẳng định."),
     (r"syphilis|giang mai|\btpha\b|\brpr\b|\bvdrl\b", "Sàng lọc giang mai — bệnh lây qua đường tình dục và từ mẹ sang "
                                                        "con. Dương tính cần làm thêm xét nghiệm khẳng định."),
+    (r"clo ?test|urease", "Test urease nhanh (CLO test) trên mẫu sinh thiết dạ dày lấy khi nội soi — tìm vi khuẩn H. pylori "
+                          "(gây viêm loét dạ dày). Âm tính là không phát hiện H. pylori trong mẫu."),
     (r"pylori", "Kháng thể với vi khuẩn H. pylori (gây viêm loét dạ dày). Dương tính cho biết đã từng hoặc đang "
                 "nhiễm, chưa phân biệt được — thường cần test hơi thở hoặc nội soi để xác định."),
     (r"rubella.*igm", "Kháng thể IgM chống virus rubella (sởi Đức) — dấu hiệu nhiễm gần đây. Âm tính là không có nhiễm "

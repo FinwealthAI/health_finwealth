@@ -126,3 +126,13 @@ def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
     assert c["points"][-1]["y"] == c["bottom"]                             # dưới ngưỡng → đáy trục
     assert [t["label"] for t in c["yticks"]][:2] == ["1K", "10K"] and c["yticks"][-1]["label"] == "10 Tr"
     assert value_text({"value": 1.02, "unit": None}) == "1,02" and value_text({"value": 250.0, "unit": "G/L"}) == "250 G/L"
+
+
+def test_prefix_percent_and_hash_names_join_their_series():
+    # BV Truyền máu Huyết học 31/12/2021 ghi "%NEUT", "#LYMPH" — cùng chuỗi với "NEU%", "LYMPH#" ở nơi khác
+    assert A.key(ob("%NEUT", 53.3, "%")) == A.key(ob("NEU %", 28.5, "%")) == "neut-pct"
+    assert A.key(ob("#LYMPH", 2.07, "K/uL")) == A.key(ob("LYMPH#", 1.75, "k/uL")) == "lymph-abs"
+    assert A.key(ob("#NRBC", 0.0, "K/µL")) == "nrbc-abs" and A.key(ob("%IG", 0.3, "%")) == "ig-pct"
+    from health_finwealth import analyte_about as B
+    assert "sinh thiết" in B.about(ob("H. pylori (CLO test)", "Negative"))      # không nhầm với kháng thể máu
+    assert "Kháng thể" in B.about(ob("H.PYLORI IgG", "Âm tính"))

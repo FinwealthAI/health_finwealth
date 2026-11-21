@@ -181,6 +181,8 @@ def norm(name: str | None) -> str:
     n = re.sub(r"\s*-\s*", "-", n)
     n = re.sub(r"\s*/\s*", "/", n)
     n = re.sub(r"\s*\(\s*", " (", n).replace(" )", ")")
+    n = re.sub(r"^([%#])\s*([a-z]+)$", r"\2\1", n)          # "%NEUT" / "#LYMPH" (BV Truyền máu Huyết học) → neut% / lymph#
+    n = re.sub(r"^([a-z]+)\s+([%#])$", r"\1\2", n)          # "NEU %" → neu%
     n = re.sub(r"\s*\([^)]*$", "", n)                       # ngoặc mở bị cắt dòng: "ggt (gama" → ggt
     return re.sub(r"\s+", " ", n).strip(" :.*")
 
