@@ -15,6 +15,18 @@
 {% if g.points|selectattr('converted')|list %}<p class="small muted">Lần đo ghi đơn vị khác đã được quy đổi để vẽ chung
   {%- if g.key == 'hbv-dna' %} (copies/mL → IU/mL theo 5,82 copies = 1 IU, hệ số của máy Roche TaqMan — chỉ gần đúng, mỗi máy một hệ số){% endif %}.
   Bảng dưới giữ nguyên giá trị ghi trên phiếu.</p>{% endif %}
+{% elif qs %}
+<div class="card">
+  <div class="qs-sum">{% if qs.all_ok %}<span class="badge ok">{{ icon('check') }} {{ qs.n }}/{{ qs.n }} lần bình thường</span>
+    {% else %}<span class="badge{{ ' amber' if qs.last_abn else '' }}">{{ qs.n_ok }}/{{ qs.n }} lần bình thường</span>
+    {% if qs.last_abn %}<span class="small muted">· bất thường gần nhất {{ qs.last_abn|dmy }}</span>{% endif %}{% endif %}
+    {% if g.ref %}<span class="small muted">· tham chiếu {{ g.ref }}</span>{% endif %}</div>
+  <ol class="qs-strip" aria-label="Kết quả theo thời gian, cũ đến mới">{% for it in qs['items'] %}
+    <li class="qs {{ it.level }}" title="{{ it.date|dmy }}: {{ it.value }}"><span class="qs-dot"></span><b>{{ it.value }}</b><span class="small muted">{{ it.date|dmy }}</span></li>{% endfor %}
+  </ol>
+  <div class="small muted" style="margin-top:6px">Kết quả định tính (âm/dương tính) — hiện dạng mốc thời gian thay cho biểu đồ.
+    <span class="qs-key ok"></span>bình thường <span class="qs-key trace"></span>vết <span class="qs-key abn"></span>bất thường</div>
+</div>
 {% elif g.points|length < 2 %}
 <div class="card empty">Mới có một lần đo — cần ít nhất hai lần để vẽ xu hướng.</div>
 {% else %}

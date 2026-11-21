@@ -34,7 +34,7 @@ from ..vn_import import extract_ai, importer
 from ..vn_import.fhir import KIND_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from . import auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
-from .health_view import TYPE_LABEL, chart, is_flagged, lab_history, member_view, timeline
+from .health_view import TYPE_LABEL, chart, is_flagged, lab_history, member_view, qual_strip, timeline
 from .health_view import value_text as health_value
 from .icons import icon
 
@@ -490,7 +490,8 @@ def build(settings: Settings):
             g = next((x for x in labs if x["code"] == key or (a and x["key"] == a.id)), None)
         if g is None:
             raise ValueError("Không tìm thấy xét nghiệm này.")
-        return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270, log=g.get("log", False)))
+        return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270, log=g.get("log", False)),
+                      qs=qual_strip(g["points"]))
 
     async def member_documents(request: Request, ctx: Ctx) -> Response:
         m = resolve_member(await ctx.records.members(), request.path_params["mid"])

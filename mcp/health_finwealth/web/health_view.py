@@ -501,6 +501,35 @@ def parse_ref(text: str | None) -> tuple[float | None, float | None]:
     return None, None
 
 
+NORMAL_TEXT = re.compile(r"^(neg|negative|am tinh|khong|norm|normal|binh thuong|non-reactive|khong phat hien|trong|vang)\b")
+TRACE_TEXT = re.compile(r"^(trace|vet)\b")
+
+
+def qual_strip(points: list[dict]) -> dict | None:
+    """Kết quả định tính (Negative / Trace / 1+ / Positive…) không vẽ được đường xu hướng → dải mốc theo thời gian,
+    tô màu theo bình thường / vết / bất thường, kèm tóm tắt. None nếu chuỗi chủ yếu là số."""
+    texts = [p for p in points if p.get("num") is None and p.get("value")]
+    if len(texts) < max(1, len(points) // 2):
+        return None
+    items, n_norm, last_abn = [], 0, None
+    for p in points:  # cũ → mới
+        f = compact.fold(str(p.get("value"))).strip()
+        if p.get("flag"):
+            level = "abn"
+        elif NORMAL_TEXT.match(f):
+            level = "ok"
+        elif TRACE_TEXT.match(f):
+            level = "trace"
+        else:
+            level = "other"
+        n_norm += level == "ok"
+        if level in ("abn", "trace"):
+            last_abn = p.get("date")
+        items.append({"date": p.get("date"), "value": p.get("value"), "level": level})
+    return {"items": items, "n": len(items), "n_ok": n_norm, "last_abn": last_abn,
+            "all_ok": n_norm == len(items)}
+
+
 def chart(points: list[dict], ref: str | None, w: int = 640, h: int = 230, log: bool = False) -> dict | None:
     """Biểu đồ xu hướng một chỉ số (đường + vùng + dải tham chiếu + lớp hover). None nếu < 2 điểm vẽ được.
     log=True (tải lượng virus): trục log, kết quả "dưới ngưỡng phát hiện" nằm ở đáy trục, không vẽ dải tham chiếu

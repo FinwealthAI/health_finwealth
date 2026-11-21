@@ -394,3 +394,15 @@ def test_practitioners_grouped_by_hospital():
                           g("C", "BV Hùng Vương", "2022-11-26"), g("D", "Bệnh viện Nhi Đồng 1", "2026-11-07")])
     assert [s["name"] for s in secs] == ["Bệnh viện Nhi Đồng 1", "Bệnh viện Hùng Vương", "Chưa rõ nơi làm việc"]
     assert [x["name"] for x in secs[1]["items"]] == ["A", "C"]
+
+
+def test_qualitative_series_get_a_timeline_strip():
+    from health_finwealth.web import health_view as hv
+    pts = [{"date": "2016-12-10", "value": "Negative", "num": None, "flag": False},
+           {"date": "2020-07-30", "value": "25 Leu/µl", "num": None, "flag": True},
+           {"date": "2023-09-08", "value": "Trace", "num": None, "flag": False},
+           {"date": "2026-09-10", "value": "NEGATIVE", "num": None, "flag": False}]
+    qs = hv.qual_strip(pts)
+    assert [i["level"] for i in qs["items"]] == ["ok", "abn", "trace", "ok"]
+    assert qs["n_ok"] == 2 and qs["last_abn"] == "2023-09-08" and not qs["all_ok"]
+    assert hv.qual_strip([{"date": "x", "value": "5,1", "num": 5.1, "flag": False}] * 3) is None
