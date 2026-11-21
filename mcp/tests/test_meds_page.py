@@ -178,7 +178,7 @@ def test_viewer_cards_never_link_to_admin_pages_and_single_person_goes_straight_
     viewer = TestClient(asgi, base_url="http://testserver")
     viewer.post("/dang-nhap", data={"username": "ongba", "password": "matkhau-xem1", "remember": "1"})
     bo = cards_of(viewer.get("/theo-doi").text)["Trần Văn Bố"]
-    assert "Đơn thuốc gần nhất" in bo and "/nhac-thuoc" not in bo               # đơn thuốc → dòng thời gian, không vào sổ nhắc
+    assert "Đơn thuốc gần nhất" in bo and f'href="/nhac-thuoc?nguoi={ids["Trần Văn Bố"]}"' in bo   # tab Uống thuốc (chỉ xem)
     one = TestClient(asgi, base_url="http://testserver")
     one.post("/dang-nhap", data={"username": "con", "password": "matkhau-xem1", "remember": "1"})
     r = one.get("/theo-doi", follow_redirects=False)                            # chỉ một người: bỏ bước danh sách

@@ -35,9 +35,11 @@
 ] if not readonly else [
   ('/', 'dashboard', 'Tổng quan', on_home),
   ('/theo-doi', 'users', 'Hồ sơ', on_track or path.startswith('/ban-ghi')),
+  ('/nhac-thuoc', 'pill', 'Uống thuốc', path.startswith('/nhac-thuoc')),
   ('/khac', 'menu', 'Khác', on_more or path.startswith('/doi-mat-khau')),
 ] %}
-<header class="topbar">
+<header class="topbar{{ ' has-back' if back }}">
+  {% if back %}<a class="backbtn" href="{{ back }}" data-back>{{ icon('back') }}<span>Quay lại</span></a>{% endif %}
   <a class="brand" href="/"><span class="logo">{{ icon('heart') }}</span><span class="brand-t">Health <b>Finwealth</b></span></a>
   <nav class="topnav" aria-label="Chính">
     {% for href, ic, label, on in nav %}<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}

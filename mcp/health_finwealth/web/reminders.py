@@ -196,11 +196,15 @@ def _row(r: sqlite3.Row, today: str) -> dict:
     return d
 
 
-def list_for(conn: sqlite3.Connection, owner: str, member_id: str | None = None, today: str | None = None) -> list[dict]:
+def list_for(conn: sqlite3.Connection, owner: str, member_id: str | None = None, today: str | None = None,
+             member_ids: set[str] | None = None) -> list[dict]:
+    """Lịch nhắc của tài khoản `owner`. member_ids (tài khoản CHỈ XEM): chỉ lịch của đúng những người được xem — lịch
+    không gắn người (member_id trống) cũng bị loại."""
     today = today or today_iso()
     q = "SELECT * FROM med_reminder WHERE owner=?" + (" AND member_id=?" if member_id else "") + \
         " ORDER BY active DESC, COALESCE(end_date, '9999') DESC, member_name, med_name"
-    return [_row(r, today) for r in conn.execute(q, (owner, member_id) if member_id else (owner,))]
+    rows = [_row(r, today) for r in conn.execute(q, (owner, member_id) if member_id else (owner,))]
+    return rows if member_ids is None else [r for r in rows if r["member_id"] and r["member_id"] in member_ids]
 
 
 def get(conn: sqlite3.Connection, rid: int, owner: str) -> dict:
@@ -252,7 +256,7 @@ def set_taken(conn: sqlite3.Connection, rid: int, owner: str, day: str, slot: st
 
 
 def doses_for_day(conn: sqlite3.Connection, owner: str, day: str | None = None, now_hhmm: str | None = None,
-                  today: str | None = None) -> dict:
+                  today: str | None = None, member_ids: set[str] | None = None) -> dict:
     """Các liều của một ngày, gom theo giờ: {slots:[{time, period, items:[…]}], total, taken, late, next, pct}.
     'Trễ' / 'tiếp theo' so với giờ hiện tại chỉ khi xem HÔM NAY; ngày đã qua: liều chưa uống đều trễ, không còn liều
     tiếp theo; ngày tới: chưa liều nào trễ, liều tiếp theo là liều đầu tiên chưa uống."""
@@ -264,7 +268,7 @@ def doses_for_day(conn: sqlite3.Connection, owner: str, day: str | None = None, 
         now_hhmm = "00:00"
     else:
         now_hhmm = now_hhmm or datetime.now().strftime("%H:%M")
-    rows = [r for r in list_for(conn, owner, today=day) if r["running"]]
+    rows = [r for r in list_for(conn, owner, today=day, member_ids=member_ids) if r["running"]]
     taken = {(r["reminder_id"], r["slot"]) for r in conn.execute(
         "SELECT reminder_id, slot FROM med_dose WHERE day=? AND reminder_id IN (SELECT id FROM med_reminder WHERE owner=?)",
         (day, owner))}

@@ -139,11 +139,12 @@ def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
     assert noi.get(f"/ban-ghi/{other['sid']}/ong_ngoai-o").status_code == 404
     assert noi.get(f"/ban-ghi/{other['sid']}/ong_ngoai-d/tep/0").status_code == 404
 
-    for url in ("/nhap-phieu", "/boi-thuong", "/bac-si", "/nhac-thuoc", "/nhac-thuoc/lich.ics", "/nguoi-dung",
-                f"/nguon/{mine['sid']}"):
+    for url in ("/nhap-phieu", "/boi-thuong", "/bac-si", "/nhac-thuoc/tao", "/nguoi-dung", f"/nguon/{mine['sid']}"):
         assert noi.get(url).status_code == 403, url
     for url, data in [(f"/thanh-vien/{mine['id']}/bao-hiem", {"kind": "bhyt", "insurer": "BHYT"}),
                       (f"/nguon/{mine['sid']}/xoa", {}), ("/bang-dieu-khien", {"action": "reset"}),
+                      ("/nhac-thuoc/uong", {"rid": "1", "day": "2026-11-21", "slot": "08:00", "on": "1"}),
+                      ("/nhac-thuoc/1", {"action": "delete"}),
                       ("/nguoi-dung", {"action": "create", "kind": "admin", "username": "chiem", "password": "12345678",
                                        "password2": "12345678"})]:
         assert noi.post(url, data=data).status_code == 403, url
@@ -172,7 +173,7 @@ def test_every_page_outside_viewer_pages_is_blocked(family):
                 continue
             assert con.request(method, url, follow_redirects=False).status_code == 403, (method, r.path)
             checked += 1
-    assert checked >= 25
+    assert checked >= 22   # đủ trang để chắc vòng lặp có chạy (mở thêm trang cho người chỉ xem thì số này giảm)
 
 
 # ------------------------------------------------------------------ quản trị viên quản lý tài khoản
@@ -392,5 +393,61 @@ def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_custo
     assert {w["kind"] for w in dashboard.viewer_layout(list(members.values()))} <= dashboard.VIEWER_KINDS
     assert not dashboard.VIEWER_KINDS & {"meds_today", "claims", "meds"}
     tabs = re.search(r'<nav class="tabbar".*?</nav>', noi.get("/").text, re.S).group(0)
-    assert re.findall(r'<a href="([^"]+)"', tabs) == ["/", "/theo-doi", "/khac"]
+    assert re.findall(r'<a href="([^"]+)"', tabs) == ["/", "/theo-doi", "/nhac-thuoc", "/khac"]
     assert noi.post("/bang-dieu-khien", data={"action": "reset"}).status_code == 403
+
+
+def test_viewer_sees_medicines_of_granted_people_only_and_cannot_change_them(family):
+    """Tab Uống thuốc của tài khoản chỉ xem: lịch nhắc + đơn thuốc của ĐÚNG người được xem (sổ của chủ kho), file lịch
+    .ics cũng vậy; không có nút đánh dấu / sửa / dừng / xoá / lập lịch nào."""
+    from datetime import date
+    from health_finwealth.web import reminders
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
+    members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
+    today = date.today().isoformat()
+    with ledger.connect() as conn:
+        for key, med in (("ong_noi", "ThuocCuaOngNoi"), ("ong_ngoai", "ThuocCuaOngNgoai")):
+            reminders.create(conn, owner="nha", member=members[family[key]["id"]], med_name=med, times=["08:00", "20:00"],
+                             start=today, end=None)
+        conn.execute("INSERT INTO med_reminder (owner, member_key, member_name, member_id, med_name, times, start_date, "
+                     "active, created_at) VALUES ('nha', 'k', 'Không rõ', NULL, 'ThuocKhongGanNguoi', '[\"09:00\"]', ?, 1, ?)",
+                     (today, today))
+    noi = login(asgi, "ongba_noi", "matkhau-xem1")
+    page = noi.get("/nhac-thuoc")
+    assert page.status_code == 200 and "ThuocCuaOngNoi" in page.text
+    assert "ThuocCuaOngNgoai" not in page.text and "ThuocKhongGanNguoi" not in page.text and "Ngoại" not in page.text
+    assert re.findall(r'<form[^>]*method="post"[^>]*>', page.text) == ['<form method="post" action="/dang-xuat">']
+    assert "Thêm thuốc" not in page.text and "Lập lịch nhắc" not in page.text and "check-btn" not in page.text
+    assert "Trễ" not in page.text and "liều đã uống" not in page.text           # không đánh dấu thay chủ kho
+    ics = noi.get("/nhac-thuoc/lich.ics").text
+    assert "ThuocCuaOngNoi" in ics and "ThuocCuaOngNgoai" not in ics and "ThuocKhongGanNguoi" not in ics
+    assert "ThuocCuaOngNgoai" not in noi.get(f"/nhac-thuoc/lich.ics?member={family['ong_ngoai']['id']}").text
+    assert "ThuocCuaOngNgoai" in admin.get("/nhac-thuoc").text                  # quản trị viên vẫn thấy đủ
+
+
+def test_every_sub_page_has_a_clear_back_button(family):
+    """Trên app cài màn hình chính không có nút Back của trình duyệt: trang con nào cũng có nút "Quay lại" trên thanh
+    trên cùng (về trang vừa xem, mở thẳng link thì về trang cha); 4 tab chính thì không."""
+    from health_finwealth.web.app import back_of
+    mid = family["ong_noi"]["id"]
+    assert back_of(f"/thanh-vien/{mid}") == "/theo-doi"
+    assert back_of(f"/thanh-vien/{mid}/xet-nghiem/14749-6") == f"/thanh-vien/{mid}/xet-nghiem"
+    assert back_of(f"/thanh-vien/{mid}/nhom-xet-nghiem/mo-mau") == f"/thanh-vien/{mid}/xet-nghiem"
+    assert back_of(f"/thanh-vien/{mid}/tien-su") == f"/thanh-vien/{mid}"
+    assert back_of("/ban-ghi/s/r", {"id": mid}) == f"/thanh-vien/{mid}" and back_of("/ban-ghi/s/r") == "/theo-doi"
+    assert back_of("/nguon/abc") == "/nhap-phieu" and back_of("/nhac-thuoc/tao") == "/nhac-thuoc"
+    assert back_of("/boi-thuong") == back_of("/doi-mat-khau") == "/khac"
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    backbtn = re.compile(r'<a class="backbtn" href="([^"]+)" data-back>')
+    for url in ("/", "/theo-doi", "/nhac-thuoc", "/khac"):
+        assert not backbtn.search(admin.get(url).text), url
+    for url, parent in ((f"/thanh-vien/{mid}", "/theo-doi"), (f"/thanh-vien/{mid}/xet-nghiem", f"/thanh-vien/{mid}"),
+                        (f"/ban-ghi/{family['ong_noi']['sid']}/ong_noi-o", f"/thanh-vien/{mid}"),
+                        ("/nguoi-dung", "/khac"), ("/boi-thuong", "/khac"), ("/nhap-phieu", "/khac")):
+        assert backbtn.search(admin.get(url).text).group(1) == parent, url
+    make_viewer(admin, "con", family["be"])                                     # xem đúng một người: hồ sơ người đó là
+    con = login(asgi, "con", "matkhau-xem1")                                    # trang chính → quay lại Tổng quan
+    assert backbtn.search(con.get(f"/thanh-vien/{family['be']['id']}").text).group(1) == "/"

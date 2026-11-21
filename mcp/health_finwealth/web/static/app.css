@@ -577,3 +577,11 @@ nav.watch-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
 .watch-go small{font-size:11.5px;font-weight:400;color:var(--muted)}
 .watch-go a:hover{border-color:var(--brand)}
 @media (max-width:620px){a.watch-h{flex-wrap:nowrap}a.watch-h .status-pill{flex:none}}
+
+/* Nút "Quay lại" trên thanh trên cùng (luôn dính đầu màn hình) — trang con nào cũng có; điện thoại: thay chỗ logo */
+.backbtn{display:inline-flex;align-items:center;gap:2px;min-height:36px;padding:5px 14px 5px 7px;border-radius:99px;
+  background:var(--brand-soft);color:var(--brand);font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap}
+.backbtn .ic{width:20px;height:20px;stroke-width:2.3}
+.backbtn:active{filter:brightness(.95)}
+@media (max-width:1039px){.topbar.has-back .brand{display:none}}
+.dose.plain .chip-ic{width:30px;height:30px;border-radius:50%}

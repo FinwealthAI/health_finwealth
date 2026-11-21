@@ -153,7 +153,8 @@ class Ctx:
 
     Tài khoản CHỈ XEM (`viewer`): mở kho của tài khoản `vault`, chỉ thấy các thành viên được cấp (records.visible_members),
     và page() chỉ cho vào các trang trong VIEWER_PAGES. Sổ bảo hiểm / nhắc thuốc / danh bạ vẫn tra theo `ctx.user` nên
-    tài khoản chỉ xem không có gì ở đó."""
+    tài khoản chỉ xem không có gì ở đó — trừ trang Uống thuốc: đọc lịch nhắc của chủ kho nhưng CHỈ của người được xem
+    (`meds_scope`), không sửa được gì."""
 
     def __init__(self, account: dict):
         self.account = account
@@ -168,6 +169,12 @@ class Ctx:
             members = await self.records.members()
             self._members = visible_members(members, self.account["member_ids"]) if self.viewer else members
         return self._members
+
+    async def meds_scope(self) -> tuple[str, set[str] | None]:
+        """(chủ sổ nhắc thuốc, giới hạn người). Tài khoản chỉ xem: sổ của chủ kho, chỉ người được xem."""
+        if self.viewer:
+            return self.account["vault"], {m["id"] for m in await self.members()}
+        return self.user, None
 
     async def sources(self) -> set[str]:
         """Các lần nhập mở được: của mọi thành viên tài khoản này thấy."""
@@ -184,8 +191,37 @@ class Ctx:
         await self.client.aclose()
 
 
+TOP_PAGES = {"/", "/theo-doi", "/nhac-thuoc", "/khac"}   # 4 tab chính: không có nút quay lại
+
+
+def back_of(path: str, member: dict | None = None) -> str | None:
+    """Trang cha cho nút "Quay lại" khi KHÔNG có trang trước trong app (mở thẳng link; app.js ưu tiên về đúng trang vừa
+    xem). None = tab chính. member: người của bản ghi (trang /ban-ghi)."""
+    if path in TOP_PAGES or path == "/dang-nhap":
+        return None
+    parts = path.strip("/").split("/")
+    if parts[0] == "thanh-vien" and len(parts) >= 2:
+        if len(parts) == 2:
+            return "/theo-doi"
+        if parts[2] in ("xet-nghiem", "nhom-xet-nghiem") and len(parts) > 3:
+            return f"/thanh-vien/{parts[1]}/xet-nghiem"
+        return f"/thanh-vien/{parts[1]}"
+    if parts[0] == "ban-ghi":
+        return f"/thanh-vien/{member['id']}" if member and member.get("id") else "/theo-doi"
+    if parts[0] == "nguon":
+        return "/nhap-phieu"
+    if parts[0] in ("nhap-phieu", "bac-si", "nhac-thuoc") and len(parts) > 1:
+        return "/" + parts[0]
+    return "/khac"   # /nhap-phieu, /boi-thuong, /bac-si, /nguoi-dung, /doi-mat-khau: trên điện thoại nằm trong Khác
+
+
 def render(request: Request, name: str, ctx: Ctx | None = None, status: int = 200, **kw) -> Response:
     kw.setdefault("user", ctx.user if ctx else None)
+    if kw["user"]:
+        back = back_of(request.url.path, kw.get("member"))
+        if back == "/theo-doi" and ctx and ctx.viewer and ctx._members is not None and len(ctx._members) == 1:
+            back = "/"   # xem đúng một người: trang người đó là "trang chính", Hồ sơ chuyển thẳng về đây
+        kw.setdefault("back", back)
     kw.setdefault("readonly", bool(ctx and ctx.viewer))   # template ẩn nút nhập / sửa / xoá với tài khoản chỉ xem
     kw.setdefault("path", request.url.path)
     resp = templates.TemplateResponse(request, name, kw, status_code=status)
@@ -219,6 +255,8 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/ban-ghi/{sid}/{rid}": ("GET",),
     "/ban-ghi/{sid}/{rid}/tep/{idx:int}": ("GET",),
     "/khac": ("GET",),
+    "/nhac-thuoc": ("GET",),                         # chỉ thuốc của người được xem (Ctx.meds_scope), không sửa được
+    "/nhac-thuoc/lich.ics": ("GET",),
     "/doi-mat-khau": ("GET", "POST"),
 }
 VIEWER_BLOCKED = "Tài khoản chỉ xem không mở được trang này — tài khoản chỉ dùng để xem hồ sơ được chia sẻ."
@@ -863,10 +901,11 @@ def build(settings: Settings):
         hists = await asyncio.gather(*[history.medical_history(ctx.records, m) for m in members])
         day = request.query_params.get("ngay") or ""
         day = day if is_day(day) else today_iso()
+        owner, only = await ctx.meds_scope()
         with ledger.connect() as conn:
-            doses = reminders.doses_for_day(conn, ctx.user, day)
-            rows = reminders.list_for(conn, ctx.user)
-            covered = reminders.covered_refs(conn, ctx.user)
+            doses = reminders.doses_for_day(conn, owner, day, member_ids=only)
+            rows = reminders.list_for(conn, owner, member_ids=only)
+            covered = reminders.covered_refs(conn, owner)
         # Đơn thuốc theo lần khám, mỗi lần một thẻ. Đơn CÒN TRONG ĐỢT mà chưa đặt nhắc hết → lên đầu (mục Đang uống).
         color = {m["id"]: charts.SERIES[i] if i < len(charts.SERIES) else "other" for i, m in enumerate(members)}
         cards = sorted(({**c, "member": m, "color": color[m["id"]]} for m, h in zip(members, hists)
@@ -953,8 +992,9 @@ def build(settings: Settings):
 
     async def meds_ics(request: Request, ctx: Ctx) -> Response:
         mid = request.query_params.get("member")
+        owner, only = await ctx.meds_scope()
         with ledger.connect() as conn:
-            rows = reminders.list_for(conn, ctx.user, member_id=mid or None)
+            rows = reminders.list_for(conn, owner, member_id=mid or None, member_ids=only)
         name = f"nhac-uong-thuoc-{mid}.ics" if mid else "nhac-uong-thuoc.ics"
         return Response(reminders.ics(rows), media_type="text/calendar; charset=utf-8",
                         headers={"Content-Disposition": content_disposition("attachment", name), "Cache-Control": "no-store"})

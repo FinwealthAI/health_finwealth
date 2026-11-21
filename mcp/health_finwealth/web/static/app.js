@@ -14,7 +14,20 @@ document.querySelectorAll(".pw-eye").forEach((eye) => { eye.hidden = false; });
 // Bấm con mắt không lấy mất con trỏ khỏi ô (điện thoại: bàn phím không bị đóng)
 document.addEventListener("mousedown", (ev) => { if (ev.target.closest(".pw-eye")) ev.preventDefault(); });
 
+// Nút "Quay lại": đến từ một trang trong app → về đúng trang đó (như nút Back); mở thẳng link → theo href (trang cha)
+function cameFromApp() {
+  try {
+    const r = new URL(document.referrer);
+    return r.origin === location.origin && r.href !== location.href && !r.pathname.startsWith("/dang-nhap") && history.length > 1;
+  } catch (e) { return false; }
+}
+
 document.addEventListener("click", (ev) => {
+  const back = ev.target.closest("[data-back]");
+  if (back) {
+    if (cameFromApp()) { ev.preventDefault(); history.back(); }
+    return;
+  }
   const eye = ev.target.closest(".pw-eye");
   if (eye) {
     revealPassword(eye, eye.getAttribute("aria-pressed") !== "true");
