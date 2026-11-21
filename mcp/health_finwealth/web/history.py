@@ -15,6 +15,7 @@ from .. import compact
 from ..records import HealthRecords
 from . import fhir_view
 from .health_view import is_flagged, value_text
+from .panels import obs_panel, panel_groups
 
 ACTIVE = {"active", "recurrence", "relapse"}
 HISTORY_TYPES = ["Condition", "Encounter", "MedicationRequest", "Procedure", "Observation", "DiagnosticReport",
@@ -113,7 +114,10 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
         o = compact.observation(r)
         visits[vk]["labs"] += 1
         if is_flagged(o):
-            visits[vk]["abnormal"].append({**link(r, o.get("name") or "Chỉ số"), "value": value_text(o.get("value"))})
+            visits[vk]["abnormal"].append({**link(r, o.get("name") or "Chỉ số"), "value": value_text(o.get("value")),
+                                           "panel": obs_panel(o)})
+    for v in visits.values():
+        v["abnormal_groups"] = panel_groups(v["abnormal"])
 
     problems: dict[str, dict] = {}
     for r in rows.get("Condition", []):  # mới → cũ

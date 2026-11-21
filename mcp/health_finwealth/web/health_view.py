@@ -9,6 +9,7 @@ from datetime import date
 from .. import analyte_about, analytes, compact
 from ..records import HealthRecords
 from . import charts, fhir_view, watch
+from .panels import PANELS, PANEL_OF, _report_group, group_tiles, obs_panel, panel_of, panel_groups, slug  # noqa: F401
 
 # chỉ số chính → chỉ số chuẩn (analytes) tương ứng: khớp cả bản ghi khác tên / khác đơn vị
 METRIC_ANALYTE = {"Đường huyết": "glucose", "HbA1c": "hba1c", "LDL-C": "ldl", "Cholesterol": "chol",
@@ -250,6 +251,9 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
         age = watch.days_since(last.get("date"), today_d)
         level = watch.LEVEL.get(a["status"]) if a["status"] else None
         metrics.append({"label": label, "key": analytes.key(last), "about": analyte_about.about(last), "kind": "key",
+                        "panel": None if last.get("category") == "vital-signs" else panel_of(
+                            {"key": analytes.key(last), "name": analytes.display_name(last), "order": 0, "vital": False,
+                             "report_group": _report_group(series)}),
                         "value": value_text(last.get("value")), "date": last.get("date"),
                         "ref": last.get("reference_range"), "trend": trend,
                         "flag": level == "out",
@@ -354,6 +358,8 @@ def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date) -
         unit = (last.get("value") or {}).get("unit") or "" if isinstance(last.get("value"), dict) else ""
         age = watch.days_since(last.get("date"), today_d)
         out.append({"label": _short(analytes.display_name(last)), "key": key, "kind": "lab",
+                    "panel": panel_of({"key": key, "name": analytes.display_name(last), "order": 0, "vital": False,
+                                       "report_group": _report_group(series)}),
                     "about": analyte_about.about(last), "value": value_text(last.get("value")), "date": last.get("date"),
                     "ref": last.get("reference_range"), "flag": True, "count": len(series),
                     "status": status, "status_label": status_label, "level": "out",
@@ -384,53 +390,6 @@ def _unique(names) -> list[str]:
     return out
 
 
-# ------------------------------------------------------------------ nhóm xét nghiệm (bảng)
-# chỉ số chuẩn → nhóm cố định (thứ tự trong nhóm = thứ tự liệt kê); chỉ số lạ → tiền tố tên ("Tinh dịch đồ – Thể tích")
-# hoặc "Nhóm: …" ghi trên phiếu. Nhóm chỉ hiện thành một thẻ khi có từ 2 chỉ số.
-PANELS = [
-    ("cong-thuc-mau", "Công thức máu", ["wbc", "neut-pct", "neut-abs", "lymph-pct", "lymph-abs", "mono-pct", "mono-abs",
-                                         "eos-pct", "eos-abs", "baso-pct", "baso-abs", "ig-pct", "ig-abs", "rbc", "hgb", "hct",
-                                         "mcv", "mch", "mchc", "rdw-cv", "rdw-sd", "nrbc-pct", "nrbc-abs", "plt", "mpv", "pdw",
-                                         "pct-plt", "p-lcr"]),
-    ("duong-huyet", "Đường huyết", ["glucose", "hba1c"]),
-    ("mo-mau", "Mỡ máu", ["chol", "ldl", "hdl", "non-hdl", "tg"]),
-    ("chuc-nang-than", "Chức năng thận", ["creat", "egfr", "urea", "uric"]),
-    ("chuc-nang-gan", "Chức năng gan", ["ast", "alt", "ggt"]),
-    ("dien-giai", "Điện giải", ["na", "k", "cl", "ca"]),
-    ("tuyen-giap", "Tuyến giáp", ["tsh", "ft4", "ft3"]),
-    ("viem-gan", "Viêm gan virus", ["hbsag", "hbsab", "hbeag", "hbv-dna", "hcv-ab"]),
-    ("nuoc-tieu", "Tổng phân tích nước tiểu", ["u-sg", "u-ph", "u-pro", "u-glu", "u-ket", "u-bil", "u-blood", "u-nit",
-                                                "u-leu", "u-ubg", "u-asc"]),
-]
-PANEL_OF = {aid: (k, name, i) for k, name, ids in PANELS for i, aid in enumerate(ids)}
-NAME_PREFIX = re.compile(r"^(.{3,60}?)\s+[–—-]\s+(.+)$")
-GROUP_NOTE = re.compile(r"Nhóm:\s*([^;]+)")
-
-
-def slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", compact.fold(text)).strip("-")[:60] or "nhom"
-
-
-def _report_group(obs: list[dict]) -> str | None:
-    """'Nhóm: …' hay gặp nhất trên các phiếu của chỉ số này (bỏ chú thích trong ngoặc)."""
-    seen = [re.sub(r"\s*\(.*$", "", m.group(1)).strip() for o in obs if (m := GROUP_NOTE.search(o.get("note") or ""))]
-    return Counter(seen).most_common(1)[0][0] if seen else None
-
-
-def panel_of(g: dict) -> dict | None:
-    if g.get("vital"):
-        return None
-    if g["key"] in PANEL_OF:
-        k, name, i = PANEL_OF[g["key"]]
-        return {"key": k, "name": name, "order": i, "short": g["name"]}
-    m = NAME_PREFIX.match(g["name"] or "")
-    if m:
-        return {"key": slug(m.group(1)), "name": m.group(1).strip(), "order": 1000 + g["order"], "short": m.group(2).strip()}
-    if g.get("report_group"):
-        return {"key": slug(g["report_group"]), "name": g["report_group"], "order": 1000 + g["order"], "short": g["name"]}
-    return None
-
-
 def lab_sections(labs: list[dict]) -> list[dict]:
     """Danh sách thẻ cho trang xét nghiệm: nhóm (≥ 2 chỉ số cùng nhóm) gộp thành một thẻ, còn lại để riêng.
     Giữ thứ tự của lab_history (lần đo gần nhất trước; xét nghiệm trước sinh tồn)."""
@@ -456,7 +415,13 @@ def lab_sections(labs: list[dict]) -> list[dict]:
 
 
 def find_panel(labs: list[dict], key: str) -> dict | None:
-    return next((s for s in lab_sections(labs) if s["type"] == "panel" and s["key"] == key), None)
+    """Trang nhóm: mọi chỉ số thuộc nhóm `key` (kể cả khi nhóm chỉ có một chỉ số — liên kết từ dòng thời gian)."""
+    items = sorted((g for g in labs if (g.get("panel") or {}).get("key") == key), key=lambda x: x["panel"]["order"])
+    if not items:
+        return None
+    last = max((x["last"]["date"] or "") for x in items)
+    return {"type": "panel", "key": key, "name": items[0]["panel"]["name"], "items": items, "last_date": last,
+            "vital": False, "flagged": [x for x in items if x["last"]["flag"]]}
 
 
 async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
@@ -537,7 +502,7 @@ async def timeline(records: HealthRecords, m: dict) -> list[dict]:
             if rtype == "Observation":
                 o = compact.observation(r)
                 entry = {**ref, "name": o.get("name"), "value": value_text(o.get("value")),
-                         "flag": is_flagged(o)}
+                         "flag": is_flagged(o), "panel": obs_panel(o)}
                 (d["vitals"] if o.get("category") == "vital-signs" else d["labs"]).append(entry)
                 if entry["flag"]:
                     d["abnormal"].append(entry)
@@ -556,6 +521,7 @@ async def timeline(records: HealthRecords, m: dict) -> list[dict]:
         d = days[day]
         d["groups"] = [{"label": TYPE_LABEL.get(t, t), "type": t, "items": d["groups"][t]}
                        for t in TIMELINE_TYPES if t in d["groups"]]
+        d["lab_groups"], d["abnormal_groups"] = panel_groups(d["labs"]), panel_groups(d["abnormal"])
         out.append(d)
     return out
 

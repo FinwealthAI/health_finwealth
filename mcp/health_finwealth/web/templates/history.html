@@ -15,7 +15,9 @@
   {% if v.labs or v.reports %}<div class="vrow">{{ icon('flask') }}<span class="pill-list">
     {% for x in v.reports %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}
     {% if v.labs %}<span class="small muted">{{ v.labs }} chỉ số{% if v.abnormal %}, <span style="color:var(--warn)">{{ v.abnormal|length }} ngoài ngưỡng</span>{% endif %}</span>{% endif %}
-    {% for x in v.abnormal %}<a class="flag" href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}: {{ x.value }}</a>{% endfor %}</span></div>{% endif %}
+    {% for grp in v.abnormal_groups or [] %}{% if grp.panel %}<span class="panel-chip"><a class="flag" href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ grp.panel.key }}">{{ icon('layers') }} {{ grp.panel.name }}</a>
+      {%- for x in grp['items'] %}<a class="flag" href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.panel.short }}: {{ x.value }}</a>{% endfor %}</span>
+    {%- else %}{% set x = grp['items'][0] %}<a class="flag" href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}: {{ x.value }}</a>{% endif %}{% endfor %}</span></div>{% endif %}
   {% if v.immunizations %}<div class="vrow">{{ icon('syringe') }}<span class="small">{{ v.immunizations|join(' · ') }}</span></div>{% endif %}
   {% if v.documents %}<div class="vrow">{{ icon('clip') }}<span class="pill-list">{% for x in v.documents %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}
 </div>

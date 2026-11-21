@@ -58,7 +58,16 @@
   style="display:inline-grid;place-items:center;vertical-align:middle;margin-left:4px;padding:2px;border:0;background:none;color:var(--muted);cursor:help;font:inherit">{{ icon('info') }}</button>{% endif %}{% endmacro %}
 
 {# Một ô chỉ số (stat tile): nhãn · trạng thái (icon + chữ) · giá trị · xu hướng có dải ngưỡng · thay đổi so với lần trước · ngày đo #}
-{% macro metric_tile(x, m) %}
+{% macro metric_tile(x, m) %}{% if x.kind == 'panel' %}
+<a class="mtile mtile-panel lv-{{ x.level or 'none' }}" href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ x.key }}"
+   title="{{ x.label }}: {{ x['items']|map(attribute='label')|join(', ') }} · đo gần nhất {{ x.date|dmy }}">
+  <div class="mt-top"><span class="mt-lbl">{{ icon('layers') }} {{ x.label }}</span>
+    {% if x.status_label %}<span class="mt-st">{{ icon({'out': 'alert', 'borderline': 'activity', 'ok': 'check'}.get(x.level, 'info')) }}{{ x.status_label }}</span>{% endif %}</div>
+  <ul class="mt-rows">{% for t in x['items'][:4] %}<li class="lv-{{ t.level or 'none' }}"><span>{{ t.panel.short if t.kind == 'lab' else t.label }}</span><b class="num">{{ t.value }}</b></li>{% endfor %}</ul>
+  <div class="mt-meta">{% if x['items']|length > 4 %}<span>+{{ x['items']|length - 4 }} chỉ số</span>{% endif %}
+    <span class="mt-date{{ ' stale' if x.stale }}">{% if x.stale %}{{ icon('clock') }}{% endif %}đo {{ x.date|dmy }}</span></div>
+</a>
+{% else %}
 <a class="mtile lv-{{ x.level or 'none' }}" href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ x.key|urlq }}"
    title="{{ x.label }} {{ x.value }}{% if x.basis_text %} — {{ x.basis_text }}{% endif %} · đo {{ x.date|dmy }}{% if x.count > 1 %} · {{ x.count }} lần đo{% endif %}{% if x.about %}&#10;{{ x.about }}{% endif %}">
   <div class="mt-top"><span class="mt-lbl">{{ x.label }}</span>
@@ -70,7 +79,7 @@
     <span class="mt-date{{ ' stale' if x.stale }}">{% if x.stale %}{{ icon('clock') }}{% endif %}đo {{ x.date|dmy }}</span>
   </div>
 </a>
-{% endmacro %}
+{% endif %}{% endmacro %}
 
 {% macro reasons_list(w, m, limit=4) %}
 {% if w.reasons %}<ul class="reasons">{% for r in w.reasons[:limit] %}<li class="sev-{{ r.sev }}">{{ icon(r.icon) }}
@@ -171,9 +180,13 @@
   {% else %}<div class="empty">{{ icon('calendar') }}Không có lịch hẹn.</div>{% endif %}
 
   {% elif k == 'abnormal' %}
-  {% if d %}<ul class="plain">{% for x in d %}<li class="row"><span><a href="/thanh-vien/{{ x.member.id }}/xet-nghiem/{{ x.key|urlq }}"{% if x.about %} title="{{ x.about }}"{% endif %}>{{ x.label }}</a>
+  {% if d %}<ul class="plain">{% for x in d %}{% if x.kind == 'panel' %}<li class="row"><span><a href="/thanh-vien/{{ x.member.id }}/nhom-xet-nghiem/{{ x.key }}">{{ icon('layers') }} {{ x.label }}</a>
+    <span class="small muted">· {{ x.member.name|short_name }} · {{ x.date|dmy }}</span>
+    <div class="small muted">{{ x['items']|map(attribute='panel.short')|join(' · ') }}</div></span>
+    <b class="num" style="color:var(--warn);white-space:nowrap">{{ icon('alert') }} {{ x.n_out }} chỉ số</b></li>
+  {% else %}<li class="row"><span><a href="/thanh-vien/{{ x.member.id }}/xet-nghiem/{{ x.key|urlq }}"{% if x.about %} title="{{ x.about }}"{% endif %}>{{ x.label }}</a>
     <span class="small muted">· {{ x.member.name|short_name }} · {{ x.date|dmy }}</span></span>
-    <b class="num" style="color:var(--warn);white-space:nowrap">{{ icon('alert') }} {{ x.value }}</b></li>{% endfor %}</ul>
+    <b class="num" style="color:var(--warn);white-space:nowrap">{{ icon('alert') }} {{ x.value }}</b></li>{% endif %}{% endfor %}</ul>
   {% else %}<div class="empty">{{ icon('check') }}Không có chỉ số nào ngoài ngưỡng.</div>{% endif %}
 
   {% elif k == 'visits_chart' %}
@@ -205,9 +218,12 @@
   </div>
 
   {% elif k == 'metrics' %}
-  {% if d %}<table class="metrics">{% for x in d %}<tr class="{{ 'flag' if x.flag }}">
+  {% if d %}<table class="metrics">{% for x in d %}{% if x.kind == 'panel' %}<tr class="{{ 'flag' if x.flag }}">
+    <td><a href="/thanh-vien/{{ it.member.id }}/nhom-xet-nghiem/{{ x.key }}">{{ icon('layers') }} {{ x.label }}</a><div class="small muted">{{ x.date|dmy }}</div></td>
+    <td colspan="2" class="v">{% for t in x['items'] %}<div class="num" style="{{ 'color:var(--warn)' if t.flag }}"><span class="small muted">{{ t.label }}</span> {% if t.flag %}{{ icon('alert') }} {% endif %}{{ t.value }} {{ t.trend }}</div>{% endfor %}</td></tr>
+  {% else %}<tr class="{{ 'flag' if x.flag }}">
     <td><a href="/thanh-vien/{{ it.member.id }}/xet-nghiem/{{ x.key|urlq }}"{% if x.about %} title="{{ x.about }}"{% endif %}>{{ x.label }}</a><div class="small muted">{{ x.date|dmy }}</div></td>
-    <td>{{ ch.spark(x.spark, 'warn' if x.flag) }}</td><td class="v num">{% if x.flag %}{{ icon('alert') }} {% endif %}{{ x.value }} {{ x.trend }}</td></tr>{% endfor %}</table>
+    <td>{{ ch.spark(x.spark, 'warn' if x.flag) }}</td><td class="v num">{% if x.flag %}{{ icon('alert') }} {% endif %}{{ x.value }} {{ x.trend }}</td></tr>{% endif %}{% endfor %}</table>
   {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số.</div>{% endif %}
 
   {% elif k == 'chart' %}

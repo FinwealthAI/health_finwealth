@@ -485,3 +485,12 @@ svg.sparkb{display:block;margin:3px 0 2px;overflow:visible}
 .panel-grid{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
 .panel-grid .card.flagged{border-color:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn)}
 .panel-grid .viz{margin-top:4px}
+.mtile-panel .mt-lbl{display:inline-flex;align-items:center;gap:5px}
+.mt-rows{list-style:none;margin:6px 0 4px;padding:0;display:flex;flex-direction:column;gap:2px}
+.mt-rows li{display:flex;justify-content:space-between;gap:8px;font-size:13px;line-height:1.35}
+.mt-rows li span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mt-rows li b{white-space:nowrap;font-weight:600}
+.mt-rows li.lv-out b{color:var(--warn)}
+.mt-rows li.lv-borderline b{color:var(--amber)}
+.panel-chip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;padding:2px 4px;border:1px dashed var(--line);border-radius:10px}
+.panel-chip > a:first-child{font-weight:600;display:inline-flex;align-items:center;gap:4px}

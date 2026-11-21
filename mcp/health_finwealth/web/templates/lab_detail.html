@@ -4,6 +4,7 @@
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('back') }} Xét nghiệm &amp; chỉ số của {{ m.name }}</a>
 <h1>{{ g.name }}</h1>
+{% if g.panel %}<p class="small" style="margin-top:-8px"><a href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ g.panel.key }}">{{ icon('layers') }} Thuộc nhóm {{ g.panel.name }} — xem biểu đồ cả nhóm</a></p>{% endif %}
 <p class="muted small">{% if g.code %}LOINC {{ g.code }} · {% endif %}{{ g.points|length }} lần đo{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</p>
 {% if g.about %}<div class="card about" style="display:flex;gap:10px;align-items:flex-start;max-width:72ch">{{ icon('info') }}
   <div><b>{{ g.name }} là gì?</b> {{ g.about }}

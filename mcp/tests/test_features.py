@@ -441,3 +441,19 @@ def test_related_tests_collapse_into_panels():
     assert [x["key"] for x in semen["flagged"]] == ["tinh dich do – mat do"]
     assert [x["key"] for x in secs[1]["items"]] == ["ldl", "hdl"]
     assert hv.find_panel(labs, "mo-mau")["name"] == "Mỡ máu"
+
+
+def test_timeline_groups_same_panel_lab_chips():
+    from health_finwealth.web.app import templates
+    from health_finwealth.web.panels import obs_panel, panel_groups
+    obs = [{"name": "Tinh dịch đồ – Mật độ tinh trùng", "value": "11", "flag": True, "sid": "s", "rid": "1"},
+           {"name": "Tinh dịch đồ – Tổng số tinh trùng", "value": "33", "flag": True, "sid": "s", "rid": "2"},
+           {"name": "CRP", "value": "0,36", "flag": False, "sid": "s", "rid": "3"}]
+    for o in obs:
+        o["panel"] = obs_panel({"name": o["name"], "category": "laboratory"})
+    d = {"date": "2023-01-16", "facilities": [], "groups": [], "labs": obs, "vitals": [], "abnormal": obs[:2],
+         "lab_groups": panel_groups(obs), "abnormal_groups": panel_groups(obs[:2])}
+    html = templates.get_template("timeline.html").render(m={"id": "m1", "name": "A"}, days=[d], years=[], year=None,
+                                                          total=1, user="u", path="/")
+    assert html.count("/nhom-xet-nghiem/tinh-dich-do") == 2          # nhóm ngoài ngưỡng + nhóm trong danh sách đầy đủ
+    assert "Mật độ tinh trùng: 11" in html and "CRP: 0,36" in html

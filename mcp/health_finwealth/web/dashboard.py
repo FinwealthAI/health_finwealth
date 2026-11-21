@@ -16,6 +16,7 @@ from .. import ledger
 from ..records import HealthRecords
 from . import charts, reminders, watch
 from .health_view import TYPE_LABEL, chart, lab_history, member_view, sparkline_points
+from .panels import group_tiles
 
 
 @dataclass(frozen=True)
@@ -239,7 +240,7 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
             item["data"] = sorted(({"member": v["member"], **a} for v in family for a in v["appointments"]
                                    if a["date"] <= soon), key=lambda a: a["date"])
         elif kind == "abnormal":
-            item["data"] = [{"member": v["member"], **x} for v in family for x in v["abnormal"]]
+            item["data"] = [{"member": v["member"], **x} for v in family for x in group_tiles(v["abnormal"])]
         elif kind == "visits_chart":
             item["data"] = visits_columns(members, views, today)
         elif kind == "claims":
@@ -258,7 +259,7 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
             item["data"] = {"cards": cards, "counts": [{"level": lv, "label": lab, "icon": ic, "n": counts[lv]}
                                                        for lv, (lab, ic, _) in watch.STATUS.items() if counts.get(lv)]}
         elif kind == "metrics":
-            item["data"] = v["metrics"]
+            item["data"] = group_tiles(v["metrics"])
         elif kind == "meds":
             item["data"] = v["meds"]
         elif kind == "problems":

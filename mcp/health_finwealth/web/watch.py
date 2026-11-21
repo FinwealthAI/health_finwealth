@@ -13,6 +13,7 @@ from datetime import date
 from urllib.parse import quote
 
 from .. import compact
+from .panels import group_tiles, panel_groups
 
 STALE_DAYS = 365
 SOON_DAYS = 30
@@ -163,15 +164,27 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     out_old = [x for x in metrics if x.get("level") == "out" and x.get("stale")]
     border = [x for x in metrics if x.get("level") == "borderline" and not x.get("stale")]
     # Một dòng cho mỗi NHÓM (số liệu cụ thể đã nằm trong ô chỉ số bên dưới — không lặp lại)
+    def one(x: dict) -> str:
+        return (f"{x['label']} ({x['status_label'].lower()}"
+                + (", đang xấu đi" if (x.get("delta") or {}).get("dir") == "worse" else "") + ")")
+
+    def parts(xs: list[dict]) -> list[str]:
+        """Chỉ số cùng nhóm (tinh dịch đồ, công thức máu…) nêu một lần: 'Tinh dịch đồ (3 chỉ số)'."""
+        return [one(g["items"][0]) if g["panel"] is None else f"{g['panel']['name']} ({len(g['items'])} chỉ số)"
+                for g in panel_groups(xs)]
+
     def names(xs: list[dict]) -> str:
-        return " · ".join(f"{x['label']} ({x['status_label'].lower()}"
-                          + (", đang xấu đi" if (x.get("delta") or {}).get("dir") == "worse" else "") + ")" for x in xs)
+        return " · ".join(parts(xs))
 
     def href(xs: list[dict]) -> str:
+        groups = panel_groups(xs)
+        if len(groups) == 1 and groups[0]["panel"] is not None:
+            return f"/thanh-vien/{m['id']}/nhom-xet-nghiem/{groups[0]['panel']['key']}"
         return lab + quote(xs[0]["key"], safe="") if len(xs) == 1 else lab.rstrip("/")
 
     def names_n(xs: list[dict], n: int = 4) -> str:
-        return names(xs[:n]) + (f" và {len(xs) - n} chỉ số khác" if len(xs) > n else "")
+        ps = parts(xs)
+        return " · ".join(ps[:n]) + (f" và {len(ps) - n} mục khác" if len(ps) > n else "")
     # xét nghiệm ngoài nhóm chỉ số chính mà phiếu đánh dấu ngoài ngưỡng (tiểu cầu, men gan, M2BPGi…)
     notable = view.get("notable") or []
     lab_recent = [x for x in notable if not x.get("stale")]
@@ -223,7 +236,7 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     # ô chỉ số — điều đáng chú ý LÊN ĐẦU: chỉ số chính ngoài ngưỡng (mới), xét nghiệm khác ngoài ngưỡng trên phiếu (mới,
     # quan trọng trước), giáp ngưỡng, ngoài ngưỡng ở lần đo cũ, rồi phần còn lại (giữ thứ tự KEY_METRICS trong cùng mức)
     rest = [x for x in metrics if x not in out_recent + border + out_old]
-    tiles = out_recent + lab_recent + border + out_old + lab_old + rest
+    tiles = group_tiles(out_recent + lab_recent + border + out_old + lab_old + rest)
     return {"level": level, "label": label, "icon": icon, "rank": rank, "reasons": reasons, "tiles": tiles,
             "last": last, "late_doses": len(late), "doses_today": len(mine),
             "taken_today": sum(1 for i in mine if i.get("taken"))}

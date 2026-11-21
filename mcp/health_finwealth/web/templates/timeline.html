@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Dòng thời gian · {{ m.name }}{% endblock %}
 {% block main %}
+{% macro lab_group(grp, only_flag) %}{% if grp.panel %}<span class="panel-chip"><a class="tl-item{{ ' flag' if only_flag }}" href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ grp.panel.key }}">{{ icon('layers') }} {{ grp.panel.name }}</a>
+  {%- for o in grp['items'] %}<a class="tl-item {{ 'flag' if o.flag }}" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.panel.short }}: {{ o.value }}</a>{% endfor %}</span>
+{%- else %}{% set o = grp['items'][0] %}<a class="tl-item {{ 'flag' if o.flag }}" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endif %}{% endmacro %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
 <div class="page-h"><h1>Dòng thời gian của {{ m.name }}</h1></div>
 {% if years|length > 1 %}
@@ -27,9 +30,9 @@
       {% if d.labs %}
       <div class="tl-group"><span class="badge">{{ icon('flask') }} Xét nghiệm</span>
         <span class="small">{{ d.labs|length }} chỉ số{% if d.abnormal %} · <span style="color:var(--warn)">{{ d.abnormal|length }} ngoài ngưỡng</span>{% endif %}</span>
-        {% for o in d.labs if o.flag %}<a class="tl-item flag" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endfor %}
+        {% for grp in d.abnormal_groups %}{{ lab_group(grp, True) }}{% endfor %}
         <details><summary>Xem cả {{ d.labs|length }} chỉ số</summary>
-          {% for o in d.labs %}<a class="tl-item {{ 'flag' if o.flag }}" href="/ban-ghi/{{ o.sid }}/{{ o.rid }}">{{ o.name }}: {{ o.value }}</a>{% endfor %}
+          {% for grp in d.lab_groups %}{{ lab_group(grp, False) }}{% endfor %}
         </details>
       </div>{% endif %}
     </div>

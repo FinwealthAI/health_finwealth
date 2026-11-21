@@ -179,3 +179,30 @@ def test_flagged_labs_outside_key_metrics_go_first_and_change_status():
     assert w["level"] == "warning" and [x["label"] for x in w["tiles"][:2]] == ["Tiểu cầu (PLT)", "M2BPGi"]
     assert any(r["text"].startswith("Xét nghiệm ngoài ngưỡng trên phiếu: Tiểu cầu (PLT) (thấp)") for r in w["reasons"])
     assert not any("đều trong ngưỡng" in r["text"] for r in w["reasons"])
+
+
+def test_same_panel_tests_are_grouped_everywhere_on_member_status():
+    from health_finwealth.web import watch
+    from health_finwealth.web.app import templates
+    from health_finwealth.web.panels import panel_of
+
+    def tile(key, label, level, kind="key", name=None, date="2026-06-13"):
+        return {"key": key, "label": label, "level": level, "kind": kind, "value": "1", "date": date, "stale": False,
+                "status_label": {"out": "Cao", "ok": "Bình thường"}.get(level, ""), "count": 1, "flag": level == "out",
+                "panel": panel_of({"key": key, "name": name or label, "order": 0, "report_group": None})}
+    metrics = [tile("ldl", "LDL-C", "out"), tile("chol", "Cholesterol", "out"), tile("tg", "Triglycerid", "ok")]
+    notable = [tile("a", "Mật độ", "out", "lab", "Tinh dịch đồ – Mật độ tinh trùng", "2026-01-16"),
+               tile("b", "Tổng số", "out", "lab", "Tinh dịch đồ – Tổng số tinh trùng", "2026-01-16"),
+               tile("plt", "Tiểu cầu", "out", "lab", "Tiểu cầu (PLT)", "2026-01-16")]
+    m = {"id": "m1", "name": "A"}
+    w = watch.member_status({"member": m, "metrics": metrics, "notable": notable})
+    kinds = [(t.get("kind"), t["label"]) for t in w["tiles"]]
+    assert ("panel", "Mỡ máu") in kinds and ("panel", "Tinh dịch đồ") in kinds and ("lab", "Tiểu cầu") in kinds
+    assert len(w["tiles"]) == 3
+    lipid = next(t for t in w["tiles"] if t["label"] == "Mỡ máu")
+    assert lipid["n_out"] == 2 and lipid["level"] == "out" and lipid["status_label"] == "2 ngoài ngưỡng"
+    texts = " | ".join(r["text"] for r in w["reasons"])
+    assert "Mỡ máu (2 chỉ số)" in texts and "Tinh dịch đồ (2 chỉ số)" in texts and "Tiểu cầu (cao)" in texts
+    assert any(r.get("href") == "/thanh-vien/m1/nhom-xet-nghiem/mo-mau" for r in w["reasons"])
+    tile_html = str(templates.get_template("_widgets.html").module.metric_tile(lipid, m))
+    assert "/nhom-xet-nghiem/mo-mau" in tile_html and "LDL-C" in tile_html and "2 ngoài ngưỡng" in tile_html
