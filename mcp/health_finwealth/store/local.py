@@ -7,11 +7,11 @@ import logging
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .. import ledger
+from ..dates import now_iso
 from ..errors import StoreError
 from . import users
 from .fhir_index import parse_bundle
@@ -20,10 +20,6 @@ logger = logging.getLogger(__name__)
 
 DATE_VALUE_RE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 DATE_OPS = {"ge": ">=", "le": "<=", "gt": ">", "lt": "<", "eq": "=", "ne": "!="}
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _row(r: sqlite3.Row) -> dict:
@@ -121,7 +117,7 @@ class LocalStore:
             items = parse_bundle(payload)
         except ValueError as exc:
             raise StoreError(f"Không đọc được {filename}: {exc}") from exc
-        sid, now = str(uuid.uuid4()), _now()
+        sid, now = str(uuid.uuid4()), now_iso()
         conn = self.conn
         try:
             conn.execute("INSERT INTO fhir_source (id, owner, platform_type, label, created_at) VALUES (?,?,?,?,?)",

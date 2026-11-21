@@ -1,4 +1,4 @@
-"""Cấu hình lấy từ biến môi trường (hoặc file .env cạnh thư mục mcp/)."""
+"""Cấu hình lấy từ biến môi trường (hoặc file .env cạnh thư mục mcp/). Mọi module đọc cờ bật/tắt qua `env_flag`."""
 from __future__ import annotations
 
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
-def _load_env_file(path: Path = ENV_FILE) -> None:
+def load_env(path: Path = ENV_FILE) -> None:
     """Nạp KEY=VALUE từ .env, không ghi đè biến đã có trong môi trường."""
     if not path.is_file():
         return
@@ -20,7 +20,11 @@ def _load_env_file(path: Path = ENV_FILE) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def _flag(name: str, default: bool = False) -> bool:
+def env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def env_flag(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name)
     if raw is None:
         return default
@@ -36,14 +40,19 @@ class Settings:
     # tài khoản mà MCP (Claude/Cursor) đọc/ghi
     mcp_owner: str = ""
 
+    @property
+    def mcp_hosts(self) -> list[str]:
+        """Host được phép gọi MCP (chống DNS rebinding): MCP_ALLOWED_HOSTS, mặc định đúng địa chỉ đang nghe."""
+        return self.allowed_hosts or [f"{self.http_host}:{self.http_port}"]
+
     @classmethod
     def from_env(cls) -> "Settings":
-        _load_env_file()
-        hosts = [h.strip() for h in os.environ.get("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        load_env()
+        hosts = [h.strip() for h in env("MCP_ALLOWED_HOSTS").split(",") if h.strip()]
         return cls(
-            http_host=os.environ.get("MCP_HOST", "127.0.0.1"),
-            http_port=int(os.environ.get("MCP_PORT", "8765")),
-            mcp_auth_token=os.environ.get("MCP_AUTH_TOKEN", "").strip(),
+            http_host=env("MCP_HOST", "127.0.0.1"),
+            http_port=int(env("MCP_PORT", "8765")),
+            mcp_auth_token=env("MCP_AUTH_TOKEN"),
             allowed_hosts=hosts,
-            mcp_owner=os.environ.get("MCP_OWNER", "").strip(),
+            mcp_owner=env("MCP_OWNER"),
         )

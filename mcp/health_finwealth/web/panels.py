@@ -20,7 +20,8 @@ PANELS = [
     ("duong-huyet", "Đường huyết", ["glucose", "hba1c"]),
     ("mo-mau", "Mỡ máu", ["chol", "ldl", "hdl", "non-hdl", "tg"]),
     ("chuc-nang-than", "Chức năng thận", ["creat", "egfr", "urea", "uric"]),
-    ("chuc-nang-gan", "Chức năng gan", ["ast", "alt", "ggt"]),
+    ("chuc-nang-gan", "Chức năng gan", ["ast", "alt", "ggt", "bili-t", "bili-d", "albumin", "protein-t"]),
+    ("sat", "Sắt và ferritin", ["iron", "ferritin"]),
     ("dien-giai", "Điện giải", ["na", "k", "cl", "ca", "ca-ion"]),
     ("dong-mau", "Đông máu", ["pt", "pt-ctrl", "pt-pct", "pt-ratio", "inr", "aptt", "aptt-ctrl", "aptt-ratio", "fibrinogen"]),
     ("nhom-mau", "Nhóm máu", ["abo", "rhd"]),
@@ -41,7 +42,7 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", compact.fold(text)).strip("-")[:60] or "nhom"
 
 
-def _report_group(obs: list[dict]) -> str | None:
+def report_group(obs: list[dict]) -> str | None:
     """'Nhóm: …' hay gặp nhất trên các phiếu của chỉ số này (bỏ chú thích trong ngoặc)."""
     seen = [re.sub(r"\s*\(.*$", "", m.group(1)).strip() for o in obs if (m := GROUP_NOTE.search(o.get("note") or ""))]
     return Counter(seen).most_common(1)[0][0] if seen else None
@@ -61,12 +62,18 @@ def panel_of(g: dict) -> dict | None:
     return None
 
 
-def obs_panel(o: dict) -> dict | None:
-    """Nhóm của MỘT bản ghi đã rút gọn (compact.observation)."""
-    if o.get("category") == "vital-signs":
+def series_panel(series: list[dict]) -> dict | None:
+    """Nhóm của MỘT chỉ số (các bản ghi cùng khoá analytes.key, mới → cũ) — dùng cho ô chỉ số, trang xét nghiệm."""
+    last = series[0]
+    if last.get("category") == "vital-signs":
         return None
-    return panel_of({"key": analytes.key(o), "name": analytes.display_name(o) or o.get("name"), "order": 0,
-                     "report_group": _report_group([o]), "vital": False})
+    return panel_of({"key": analytes.key(last), "name": analytes.display_name(last) or last.get("name"), "order": 0,
+                     "report_group": report_group(series), "vital": False})
+
+
+def obs_panel(o: dict) -> dict | None:
+    """Nhóm của MỘT bản ghi đã rút gọn (compact.observation) — dòng thời gian, tiền sử."""
+    return series_panel([o])
 
 
 def panel_groups(entries: list[dict]) -> list[dict]:

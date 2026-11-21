@@ -7,7 +7,8 @@ import pytest
 
 from health_finwealth import ledger
 from health_finwealth.web import dashboard, watch
-from health_finwealth.web.health_view import member_view, parse_ref
+from health_finwealth.labvalues import number
+from health_finwealth.web.health_view import member_view
 
 TODAY = date(2026, 11, 18)
 
@@ -40,8 +41,7 @@ def q(v, unit):
     ("Cân nặng", {"value": q(80, "kg")}, None, None, ""),                            # không có ngưỡng chung
 ])
 def test_assess_prefers_document_then_generic_thresholds(label, obs, ref, status, text):
-    from health_finwealth.web.health_view import number
-    a = watch.assess(label, obs, number(obs["value"]), ref, parse_ref)
+    a = watch.assess(label, obs, number(obs["value"]), ref)
     assert a["status"] == status and watch.label_for(label, a["status"]) == text
     if status:
         assert a["basis_text"]                                                       # luôn nói ngưỡng lấy từ đâu
@@ -60,10 +60,10 @@ def test_delta_direction_depends_on_range_not_on_up_or_down():
 
 class FakeRecords:
     def __init__(self, rows):
-        self.rows = rows
+        self.data = rows
 
-    async def _rows(self, m, resource_type, where=None):
-        return [r for r in self.rows.get(resource_type, []) if r["source_id"] in m["source_ids"]]
+    async def rows(self, m, resource_type, where=None):
+        return [r for r in self.data.get(resource_type, []) if r["source_id"] in m["source_ids"]]
 
 
 def obs_row(sid, rid, day, name, code, value, ref=None):

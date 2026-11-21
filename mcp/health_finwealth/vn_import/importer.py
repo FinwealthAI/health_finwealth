@@ -8,26 +8,45 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .. import ledger
+from .. import labvalues, ledger
 from ..compact import fold
+from ..config import env
+from ..dates import now_iso
+from ..errors import ImportFailed
+from ..fmt import vnd
 from ..records import HealthRecords, resolve_member
 from . import validate
 from .fhir import KIND_LABEL, build_bundle
 from .schema import ExtractedDocument
 from .tidy import tidy
-from .validate import normalize
+from .validate import BLOCKING, CHECK, DUPLICATE_FILE, LEVELS, is_blocking, is_duplicate_file, normalize
 
-DRAFT_DIR = Path(os.environ.get("IMPORT_DRAFT_DIR") or Path(__file__).resolve().parents[2] / "drafts")
+DRAFT_DIR = Path(env("IMPORT_DRAFT_DIR") or Path(__file__).resolve().parents[2] / "drafts")
 MAX_FILE_BYTES = 15 * 1024 * 1024
+MAX_UPLOAD_FILES = 12
+# Giới hạn một request MCP (mặc định của thư viện là 4 MiB — không đủ cho vài trang siêu âm gửi kèm dạng base64).
+MCP_MAX_REQUEST_BYTES = 64 * 1024 * 1024
+GENDERS = ("male", "female", "other")
+
+__all__ = ["BlockedByWarnings", "ImportFailed", "MAX_FILE_BYTES", "MAX_UPLOAD_FILES", "check_files", "commit", "create_draft", "discard_draft",
+           "guess_member", "list_drafts", "load_draft", "preview", "resolve_target_member", "save_uploads",
+           "sniff_kind", "update_draft"]
 
 
-class ImportError_(ValueError):
-    pass
+class BlockedByWarnings(ImportFailed):
+    """Còn cảnh báo chặn (⛔) mà chưa force. Mỗi giao diện tự nói cách xác nhận (MCP: force=true; web: ô «vẫn ghi»)."""
+
+    def __init__(self, messages: list[str]):
+        self.messages = messages
+        super().__init__(self.explain("chắc chắn đúng thì commit với force=true."))
+
+    def explain(self, how_to_force: str) -> str:
+        return f"Bản nháp còn cảnh báo nghiêm trọng: {' | '.join(self.messages)} — kiểm tra lại; {how_to_force}"
 
 
 def _ensure_dir() -> Path:
@@ -37,9 +56,7 @@ def _ensure_dir() -> Path:
 
 
 def _write_private(path: Path, data: Any) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
+    ledger.write_private(path, json.dumps(data, ensure_ascii=False, indent=1).encode())
 
 
 def _sha256(paths: list[Path]) -> str:
@@ -54,29 +71,38 @@ def _imported_index() -> dict:
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
 
 
+def _existing(m: dict, **extra) -> dict:
+    """Người được ghi hồ sơ = một thành viên có sẵn (hình dạng `member` trong bản nháp)."""
+    return {"name": m["name"], "birth_date": m.get("birth_date"), "gender": m.get("gender"), "member_id": m["id"],
+            "existing": True, **extra}
+
+
+def _new(name: str, birth_date: str | None, gender: str | None, **extra) -> dict:
+    """Người được ghi hồ sơ = một người MỚI (chưa có hồ sơ)."""
+    return {"name": name, "birth_date": birth_date if birth_date and len(birth_date) in (4, 10) else None,
+            "gender": gender if gender in GENDERS else None, "member_id": None, "existing": False, **extra}
+
+
 async def resolve_target_member(records: HealthRecords, member: str | None, new_member: dict | None) -> dict:
-    """Thành viên có sẵn (theo id/tên) hoặc thành viên mới {name, birth_date, gender}."""
+    """Thành viên có sẵn (theo id/tên) hoặc thành viên mới {name, birth_date, gender} — trùng tên + năm sinh với người
+    có sẵn thì gộp vào người đó."""
     if new_member:
         name = (new_member.get("name") or "").strip()
         if not name:
-            raise ImportError_("new_member cần 'name'")
+            raise ImportFailed("new_member cần 'name'")
         bd = (new_member.get("birth_date") or "").strip() or None
         if bd and len(bd) not in (4, 10):
-            raise ImportError_("new_member.birth_date phải là YYYY-MM-DD hoặc YYYY")
-        existing = await records.members()
-        for m in existing:
+            raise ImportFailed("new_member.birth_date phải là YYYY-MM-DD hoặc YYYY")
+        for m in await records.members():
             if fold(m["name"]) == fold(name) and (m.get("birth_date") or "")[:4] == (bd or "")[:4]:
-                return {"name": m["name"], "birth_date": m.get("birth_date"), "gender": m.get("gender"),
-                        "member_id": m["id"], "existing": True}
+                return _existing(m)
         gender = new_member.get("gender")
-        if gender not in (None, "male", "female", "other"):
-            raise ImportError_("new_member.gender là male | female | other")
-        return {"name": name, "birth_date": bd, "gender": gender, "member_id": None, "existing": False}
+        if gender not in (None, *GENDERS):
+            raise ImportFailed("new_member.gender là male | female | other")
+        return _new(name, bd, gender)
     if not member:
-        raise ImportError_("Cần 'member' (thành viên có sẵn) hoặc 'new_member' (người mới).")
-    m = resolve_member(await records.members(), member)
-    return {"name": m["name"], "birth_date": m.get("birth_date"), "gender": m.get("gender"),
-            "member_id": m["id"], "existing": True}
+        raise ImportFailed("Cần 'member' (thành viên có sẵn) hoặc 'new_member' (người mới).")
+    return _existing(resolve_member(await records.members(), member))
 
 
 ALLOWED_SUFFIX = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".pdf"}
@@ -106,48 +132,39 @@ def check_files(paths: list[str] | None) -> list[Path]:
     for p in paths or []:
         f = Path(p).expanduser().resolve()
         if not f.is_file():
-            raise ImportError_(f"Không thấy file: {p}")
+            raise ImportFailed(f"Không thấy file: {p}")
         if f.suffix.lower() not in ALLOWED_SUFFIX:
-            raise ImportError_(f"Chỉ nhận ảnh hoặc PDF (JPG/PNG/WEBP/HEIC/PDF): {f.name}")
+            raise ImportFailed(f"Chỉ nhận ảnh hoặc PDF (JPG/PNG/WEBP/HEIC/PDF): {f.name}")
         if f.stat().st_size > MAX_FILE_BYTES:
-            raise ImportError_(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
+            raise ImportFailed(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
         with open(f, "rb") as fh:
             if not sniff_kind(fh.read(16)):
-                raise ImportError_(f"Nội dung {f.name} không phải ảnh hoặc PDF.")
+                raise ImportFailed(f"Nội dung {f.name} không phải ảnh hoặc PDF.")
         out.append(f)
     return out
 
 
-MAX_UPLOAD_FILES = 12
-# Giới hạn một request MCP (mặc định của thư viện là 4 MiB — không đủ cho vài trang siêu âm gửi kèm dạng base64).
-MCP_MAX_REQUEST_BYTES = 64 * 1024 * 1024
-
-
 def save_uploads(items: list[tuple[str, bytes]]) -> list[Path]:
-    """Lưu file gửi kèm (từ MCP ở máy khác) vào data/files/upload-<ngẫu nhiên>/, quyền 600 — như upload trên web.
+    """Lưu file tải lên (giao diện web) hoặc gửi kèm (MCP từ máy khác) vào data/files/upload-<ngẫu nhiên>/, quyền 600.
     Chỉ nhận ảnh / PDF thật (theo nội dung), tối đa MAX_UPLOAD_FILES file, mỗi file ≤ MAX_FILE_BYTES. Tên file chỉ giữ
     ký tự an toàn (không có đường dẫn) nên không ghi ra ngoài thư mục upload được. Kiểm hết rồi mới ghi."""
     if len(items) > MAX_UPLOAD_FILES:
-        raise ImportError_(f"Tối đa {MAX_UPLOAD_FILES} file mỗi phiếu.")
+        raise ImportFailed(f"Tối đa {MAX_UPLOAD_FILES} file mỗi phiếu.")
     for name, data in items:
         if not data:
-            raise ImportError_(f"File rỗng: {name}")
+            raise ImportFailed(f"File rỗng: {name}")
         if len(data) > MAX_FILE_BYTES:
-            raise ImportError_(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {name}")
+            raise ImportFailed(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {name}")
         if not sniff_kind(data[:16]):
-            raise ImportError_(f"Nội dung {name} không phải ảnh hoặc PDF — chỉ nhận JPG/PNG/WEBP/HEIC/PDF.")
+            raise ImportFailed(f"Nội dung {name} không phải ảnh hoặc PDF — chỉ nhận JPG/PNG/WEBP/HEIC/PDF.")
     if not items:
         return []
-    folder = ledger.DB_PATH.parent / "files" / f"upload-{secrets.token_hex(6)}"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(folder.parent, 0o700)
+    folder = ledger.files_dir(f"upload-{secrets.token_hex(6)}")
     saved = []
     for i, (name, data) in enumerate(items):
         clean = "".join(ch for ch in os.path.basename(name or "") if ch.isalnum() or ch in "._-")[-80:] or "tep"
         dst = folder / f"{i + 1:02d}-{clean}"
-        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
+        ledger.write_private(dst, data)
         saved.append(dst)
     return saved
 
@@ -178,7 +195,7 @@ def guess_member(members: list[dict], doc: ExtractedDocument) -> tuple[dict, lis
     p = doc.patient
     if not (p.name or "").strip():
         return dict(PENDING_MEMBER, auto=True), [], [
-            ("nghiem_trong", "AI không đọc được tên người bệnh trên phiếu — nhập người bệnh ở thẻ «Ghi vào hồ sơ của».")]
+            (BLOCKING, "AI không đọc được tên người bệnh trên phiếu — nhập người bệnh ở thẻ «Ghi vào hồ sơ của».")]
     year = (p.birth_date or "")[:4]
     cands = []
     for m in members:
@@ -196,19 +213,16 @@ def guess_member(members: list[dict], doc: ExtractedDocument) -> tuple[dict, lis
     if len(cands) == 1:
         m = cands[0]
         notes = [] if fold(m["name"]) == fold(p.name) else [
-            ("kiem_tra", f"Tự nhận là «{m['name']}» (tên trên phiếu «{p.name}» gần đúng) — kiểm tra đúng người.")]
-        return {"name": m["name"], "birth_date": m.get("birth_date"), "gender": m.get("gender"),
-                "member_id": m["id"], "existing": True, "auto": True}, [], notes
+            (CHECK, f"Tự nhận là «{m['name']}» (tên trên phiếu «{p.name}» gần đúng) — kiểm tra đúng người.")]
+        return _existing(m, auto=True), [], notes
     if cands:
         names = ", ".join(m["name"] + (f" ({m['birth_date'][:4]})" if m.get("birth_date") else "") for m in cands)
         return dict(PENDING_MEMBER, auto=True), cands, [
-            ("nghiem_trong", f"Tên trên phiếu «{p.name}» khớp nhiều thành viên: {names} — chọn đúng người ở thẻ «Ghi vào hồ sơ của».")]
+            (BLOCKING, f"Tên trên phiếu «{p.name}» khớp nhiều thành viên: {names} — chọn đúng người ở thẻ «Ghi vào hồ sơ của».")]
     name = " ".join(w.capitalize() for w in p.name.split())
-    new = {"name": name, "birth_date": p.birth_date if p.birth_date and len(p.birth_date) in (4, 10) else None,
-           "gender": p.gender if p.gender in ("male", "female", "other") else None,
-           "member_id": None, "existing": False, "auto": True}
-    return new, [], [("kiem_tra", f"Không khớp thành viên nào — sẽ tạo NGƯỜI MỚI «{name}». "
-                                  "Kiểm tra họ tên cho đúng dấu (AI hay sót dấu) trước khi ghi.")]
+    return _new(name, p.birth_date, p.gender, auto=True), [], [
+        (CHECK, f"Không khớp thành viên nào — sẽ tạo NGƯỜI MỚI «{name}». "
+                "Kiểm tra họ tên cho đúng dấu (AI hay sót dấu) trước khi ghi.")]
 
 
 def create_draft(doc: ExtractedDocument, member: dict, files: list[Path], mode: str, meta: dict | None = None, *,
@@ -224,11 +238,11 @@ def create_draft(doc: ExtractedDocument, member: dict, files: list[Path], mode: 
     sha = _sha256(files) if files else None
     dup = _imported_index().get(f"{owner}:{sha}") if sha else None   # theo TỪNG tài khoản: không lộ tên người nhà khác
     if dup:
-        norm.warn("nghiem_trong", f"File này ĐÃ được nhập ngày {dup['committed_at'][:10]} cho {dup['member']}.")
+        norm.warn(BLOCKING, f"File này ĐÃ được nhập ngày {dup['committed_at'][:10]} cho {dup['member']}.", DUPLICATE_FILE)
     draft = {
         "id": secrets.token_hex(4),
         "owner": owner,
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": now_iso(),
         "mode": mode,
         "member": member,
         "files": [str(f) for f in files],
@@ -245,16 +259,16 @@ def create_draft(doc: ExtractedDocument, member: dict, files: list[Path], mode: 
 def load_draft(draft_id: str, owner: str | None = None) -> dict:
     """owner=None chỉ dùng nội bộ (CLI cục bộ); web/MCP luôn truyền owner để không đọc được nháp của tài khoản khác."""
     if not draft_id.isalnum():
-        raise ImportError_("draft_id không hợp lệ")
+        raise ImportFailed("draft_id không hợp lệ")
     f = _ensure_dir() / f"{draft_id}.json"
     if not f.is_file():
         done = DRAFT_DIR / "committed" / f"{draft_id}.json"
         if done.is_file() and (owner is None or json.loads(done.read_text(encoding="utf-8")).get("owner") == owner):
-            raise ImportError_("Bản nháp này đã được ghi vào hồ sơ rồi.")
-        raise ImportError_(f"Không có bản nháp {draft_id}")
+            raise ImportFailed("Bản nháp này đã được ghi vào hồ sơ rồi.")
+        raise ImportFailed(f"Không có bản nháp {draft_id}")
     draft = json.loads(f.read_text(encoding="utf-8"))
     if owner is not None and draft.get("owner") != owner:
-        raise ImportError_(f"Không có bản nháp {draft_id}")
+        raise ImportFailed(f"Không có bản nháp {draft_id}")
     return draft
 
 
@@ -268,7 +282,7 @@ def list_drafts(owner: str | None = None) -> list[dict]:
             continue
         out.append({"id": d["id"], "created_at": d["created_at"], "member": d["member"]["name"],
                     "kind": KIND_LABEL.get(d["document"]["document_kind"]), "date": d["document"].get("document_date"),
-                    "blocking": sum(1 for w in d["warnings"] if w["level"] == "nghiem_trong")})
+                    "blocking": sum(1 for w in d["warnings"] if is_blocking(w))})
     return out
 
 
@@ -293,9 +307,9 @@ def update_draft(draft_id: str, doc: ExtractedDocument, owner: str | None = None
     for level, msg in notes or []:
         norm.warn(level, msg)
     warnings = [asdict(w) for w in norm.warnings]
-    dup = [w for w in draft["warnings"] if w["message"].startswith("File này ĐÃ được nhập")]
+    dup = [w for w in draft["warnings"] if is_duplicate_file(w)]
     draft["warnings"] = dup + warnings
-    draft["edited_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    draft["edited_at"] = now_iso()
     _write_private(DRAFT_DIR / f"{draft_id}.json", draft)
     return draft
 
@@ -324,8 +338,9 @@ def preview(draft: dict) -> str:
         lines += ["", "| Xét nghiệm | Kết quả | Đơn vị | Tham chiếu | Đánh giá | Mã |", "|---|---|---|---|---|---|"]
         for n in norm.labs:
             code = f"{n.loinc}{' (AI đoán)' if n.loinc_source == 'ai' else ''}" if n.loinc else "—"
-            lines.append(f"| {n.name} | {n.raw_value} | {n.unit or ''} | {n.ref_text or ''} | "
-                         f"{ {'H': '↑ cao', 'L': '↓ thấp', 'A': 'bất thường', 'N': ''}.get(n.interpretation or '', '')} | {code} |")
+            mark = {"H": "↑ ", "L": "↓ "}.get(n.interpretation or "", "")
+            interp = "" if n.interpretation in (None, "N") else mark + labvalues.CODE_LABEL[n.interpretation].lower()
+            lines.append(f"| {n.name} | {n.raw_value} | {n.unit or ''} | {n.ref_text or ''} | {interp} | {code} |")
     if doc.vital_signs:
         lines.append("- **Sinh tồn:** " + "; ".join(f"{v.kind} {v.value}{(' ' + v.unit) if v.unit else ''}" for v in doc.vital_signs))
     if doc.medications:
@@ -351,8 +366,7 @@ def preview(draft: dict) -> str:
     if draft["files"]:
         lines.append(f"- **Đính kèm:** {', '.join(Path(f).name for f in draft['files'])}")
     if norm.warnings:
-        icon = {"nghiem_trong": "⛔", "kiem_tra": "⚠️", "thong_tin": "ℹ️"}
-        lines += ["", "**Cần kiểm tra:**"] + [f"- {icon[w.level]} {w.message}" for w in norm.warnings]
+        lines += ["", "**Cần kiểm tra:**"] + [f"- {LEVELS[w.level][0]} {w.message}" for w in norm.warnings]
     lines += ["", "→ Đúng thì `commit` bản nháp này; sai thì sửa/đọc lại rồi tạo bản nháp mới."
               + (" Có cảnh báo ⛔: chỉ ghi khi đã kiểm tra và xác nhận (force)." if norm.blocking else "")]
     return "\n".join(lines)
@@ -363,18 +377,16 @@ async def commit(client, draft_id: str, force: bool = False, attach_files: bool 
     """Ghi vào kho CỦA TÀI KHOẢN của `client`; chỉ ghi nháp thuộc đúng tài khoản đó."""
     owner = owner or (await client.me()).get("username")
     if not owner:
-        raise ImportError_("Không xác định được tài khoản để ghi")
+        raise ImportFailed("Không xác định được tài khoản để ghi")
     draft = load_draft(draft_id, owner)
     if not (draft["member"].get("name") or "").strip():
-        raise ImportError_("Chưa rõ phiếu của ai — nhập họ tên người bệnh ở thẻ «Ghi vào hồ sơ của» rồi ghi lại.")
+        raise ImportFailed("Chưa rõ phiếu của ai — nhập họ tên người bệnh ở thẻ «Ghi vào hồ sơ của» rồi ghi lại.")
     draft["member"]["owner"] = owner
     doc = ExtractedDocument.model_validate(draft["document"])
     norm = normalize(doc, draft["member"])
-    blocking = [w.message for w in norm.blocking] + [w["message"] for w in draft["warnings"]
-                                                     if w["message"].startswith("File này ĐÃ được nhập")]
+    blocking = [w.message for w in norm.blocking] + [w["message"] for w in draft["warnings"] if is_duplicate_file(w)]
     if blocking and not force:
-        raise ImportError_("Bản nháp còn cảnh báo nghiêm trọng: " + " | ".join(blocking)
-                           + " — kiểm tra lại; chắc chắn đúng thì commit với force=true.")
+        raise BlockedByWarnings(blocking)
     files = [Path(f) for f in draft["files"] if Path(f).is_file()] if attach_files else []
     bundle = build_bundle(doc, norm, draft["member"], files)
     payload = json.dumps(bundle, ensure_ascii=False).encode()
@@ -389,7 +401,7 @@ async def commit(client, draft_id: str, force: bool = False, attach_files: bool 
             billing=doc.billing.model_dump() if doc.billing else None,
             has_meds=bool(doc.medications), has_labs=bool(doc.lab_results or doc.imaging_or_procedures))
         claim = ledger.get_claim(conn, booked["claim_id"]) if booked["claim_id"] else None
-    draft["committed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    draft["committed_at"] = now_iso()
     draft["store_result"] = {"resources": len(bundle["entry"]),
                               "updated": len((result or {}).get("UpdatedResources") or [])}
     _write_private(DRAFT_DIR / "committed" / f"{draft_id}.json", draft)
@@ -405,21 +417,18 @@ async def commit(client, draft_id: str, force: bool = False, attach_files: bool 
         out["invoice_id"] = booked["invoice_id"]
     if claim:
         out["claim"] = {"id": claim["id"], "insurer": claim["insurer"], "status": claim["status_label"],
-                        "amount_claimed": ledger.vnd(claim["amount_claimed"]), "deadline": claim["deadline"],
+                        "amount_claimed": vnd(claim["amount_claimed"]), "deadline": claim["deadline"],
                         "missing_documents": [c["label"] for c in claim["checklist"] if not c["have"]]}
     return out
 
 
 def keep_copies(draft_id: str, files: list[Path]) -> list[Path]:
     """Chép file gốc vào data/files/<draft_id>/ (quyền 700/600) để còn nộp hồ sơ bồi thường dù file gốc bị xoá/dời."""
-    import shutil
     if not files:
         return []
-    target = ledger.DB_PATH.parent / "files" / draft_id
-    target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(target.parent, 0o700)
+    target = ledger.files_dir(draft_id)
     out = []
-    store = (ledger.DB_PATH.parent / "files").resolve()
+    store = ledger.files_dir().resolve()
     for f in files:
         if store in f.resolve().parents:  # đã nằm trong kho (tải lên qua giao diện web) — không chép lần nữa
             out.append(f)

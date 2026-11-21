@@ -8,7 +8,8 @@ import hmac
 import os
 import re
 import sqlite3
-from datetime import datetime, timezone
+
+from ..dates import now_iso
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@-]{1,63}$")
 MIN_PASSWORD = 8
@@ -44,10 +45,6 @@ def verify_password(password: str, stored: str) -> bool:
 _DUMMY = hash_password(os.urandom(8).hex())
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
 def _public(row) -> dict:
     return {"username": row["username"], "full_name": row["full_name"], "email": row["email"], "role": row["role"],
             "created_at": row["created_at"]}
@@ -69,7 +66,7 @@ def create(conn: sqlite3.Connection, username: str, password: str, *, full_name:
     if get(conn, username):
         raise ValueError(f"Đã có tài khoản '{username}'.")
     conn.execute("INSERT INTO app_user (username, full_name, email, role, password_hash, created_at) VALUES (?,?,?,?,?,?)",
-                 (username, full_name.strip(), email.strip(), role, hash_password(password), _now()))
+                 (username, full_name.strip(), email.strip(), role, hash_password(password), now_iso()))
     return get(conn, username)
 
 

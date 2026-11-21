@@ -4,7 +4,8 @@ import pytest
 from starlette.datastructures import FormData
 
 from health_finwealth.web import forms
-from health_finwealth.web.health_view import member_view, metric_series, value_text
+from health_finwealth.labvalues import parse_range, value_text
+from health_finwealth.web.health_view import member_view, metric_series
 
 GLUCOSE_CODES = {"14749-6"}
 
@@ -27,10 +28,10 @@ class FakeRecords:
     """Đủ cho member_view: trả bản ghi theo loại."""
 
     def __init__(self, rows):
-        self.rows = rows
+        self.data = rows
 
-    async def _rows(self, m, resource_type, where=None):
-        return self.rows.get(resource_type, [])
+    async def rows(self, m, resource_type, where=None):
+        return self.data.get(resource_type, [])
 
 
 def _enc(day, facility, reason=None):
@@ -78,15 +79,15 @@ def test_review_form_rejects_row_without_value():
 
 
 # ------------------------------------------------------------------ bước 4–5
-from health_finwealth.web.health_view import chart, parse_ref, timeline  # noqa: E402
+from health_finwealth.web.health_view import chart, timeline  # noqa: E402
 
 
 def test_parse_reference_ranges_vietnamese_and_synthea():
-    assert parse_ref("3,9 - 6,4") == (3.9, 6.4)
-    assert parse_ref("3.9–6.4 mmol/L") == (3.9, 6.4)
-    assert parse_ref("< 5,2") == (None, 5.2)
-    assert parse_ref("> 0,9") == (0.9, None)
-    assert parse_ref("Âm tính") == (None, None)
+    assert parse_range("3,9 - 6,4") == (3.9, 6.4)
+    assert parse_range("3.9–6.4 mmol/L") == (3.9, 6.4)
+    assert parse_range("< 5,2") == (None, 5.2)
+    assert parse_range("> 0,9") == (0.9, None)
+    assert parse_range("Âm tính") == (None, None)
 
 
 def test_chart_needs_two_points_and_places_reference_band():
@@ -125,7 +126,7 @@ def test_drafts_are_private_to_their_account(tmp_path, monkeypatch):
     d = importer.create_draft(doc, {"name": "A"}, [], mode="mcp", owner="nha_a")
     assert [x["id"] for x in importer.list_drafts("nha_a")] == [d["id"]]
     assert importer.list_drafts("nha_b") == []
-    with pytest.raises(importer.ImportError_):
+    with pytest.raises(importer.ImportFailed):
         importer.load_draft(d["id"], "nha_b")
-    with pytest.raises(importer.ImportError_):
+    with pytest.raises(importer.ImportFailed):
         importer.discard_draft(d["id"], "nha_b")

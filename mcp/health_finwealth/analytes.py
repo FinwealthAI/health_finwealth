@@ -5,6 +5,9 @@ Phiếu Việt Nam ghi cùng một chỉ số theo nhiều kiểu ("HEP B S AB",
 Gom theo `code or name` sẽ cắt một chuỗi theo dõi thành nhiều mảnh. Module này gán mỗi bản ghi một khoá chỉ số
 chuẩn LÚC ĐỌC (không sửa dữ liệu đã lưu) và quy đổi đơn vị trong cùng một chuỗi.
 
+Đây là danh mục DUY NHẤT của hệ thống: bước nhập phiếu gán mã LOINC theo đúng danh mục này (`loinc_for`), mọi trang,
+ô theo dõi và MCP gom chuỗi theo nó (`key`). Chỉ số sinh tồn (huyết áp, cân nặng…) ở `VITALS`.
+
 Quy tắc:
 - Mã LOINC có trong bảng → chỉ số đó. Không có mã → so tên đã chuẩn hoá (bỏ dấu, bỏ "Định lượng", "[Máu]"…;
   thử cả từng vế của tên ghép "PLT/ Tieu Cau", "AST (GOT)").
@@ -18,6 +21,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from . import labvalues
 from .compact import fold
 
 
@@ -32,6 +36,8 @@ class Analyte:
     factors: dict = field(default_factory=dict, hash=False, compare=False)
     # khoảng hợp lý của giá trị theo từng đơn vị — để đoán đơn vị khi phiếu không ghi
     plausible: dict = field(default_factory=dict, hash=False, compare=False)
+    # mã gán LÚC NHẬP PHIẾU: (mã cho đơn vị mol / mặc định, mã cho đơn vị khối lượng hoặc None). None = không gán mã
+    loinc: tuple | None = None
 
 
 COUNT = {"k/ul": 1, "k/cumm": 1, "x10^9/l": 1, "10^9/l": 1, "g/l": 1, "/nl": 1, "10^3/ul": 1, "x10^3/ul": 1}
@@ -48,35 +54,43 @@ HBV_COPIES_PER_IU = 5.82
 VIRAL_HBV = {"iu/ml": 1, "ui/ml": 1, "copies/ml": 1 / HBV_COPIES_PER_IU, "cp/ml": 1 / HBV_COPIES_PER_IU}
 
 
-def A(id, name, codes=(), aliases=(), specimen="blood", factors=None, plausible=None):
-    return Analyte(id, name, frozenset(codes), tuple(aliases), specimen, factors or {}, plausible or {})
+def A(id, name, codes=(), aliases=(), specimen="blood", factors=None, plausible=None, loinc=None):
+    codes = frozenset(codes) | frozenset(c for c in (loinc or ()) if c)
+    return Analyte(id, name, codes, tuple(aliases), specimen, factors or {}, plausible or {}, loinc)
 
 
 ANALYTES: list[Analyte] = [
     # ---- huyết học
-    A("wbc", "Bạch cầu (WBC)", {"6690-2"}, ("wbc", "bach cau", "white blood cell", "white blood cell (wbc)", "so luong bach cau"), factors=COUNT),
-    A("rbc", "Hồng cầu (RBC)", {"789-8"}, ("rbc", "hong cau", "red blood cell", "erythrocytes", "so luong hong cau"), factors=RBC_U),
-    A("hgb", "Huyết sắc tố (HGB)", {"718-7"}, ("hgb", "hb", "hemoglobin", "huyet sac to"), factors={"g/dl": 1, "g/l": 0.1}),
-    A("hct", "Hematocrit (HCT)", {"4544-3"}, ("hct", "hematocrit"), factors={"%": 1, "l/l": 100}),
-    A("mcv", "MCV", {"787-2"}, ("mcv",)),
-    A("mch", "MCH", {"785-6"}, ("mch",)),
-    A("mchc", "MCHC", {"786-4"}, ("mchc",), factors={"g/dl": 1, "g/l": 0.1}),
-    A("rdw-cv", "RDW-CV", {"788-0"}, ("rdw", "rdw-cv", "rdw cv", "do phan bo kich thuoc hong cau-cv")),
-    A("rdw-sd", "RDW-SD", {"21000-5"}, ("rdw-sd", "rdw sd", "do phan bo kich thuoc hong cau-sd")),
-    A("plt", "Tiểu cầu (PLT)", {"777-3"}, ("plt", "tieu cau", "platelet", "platelets", "so luong tieu cau"), factors=COUNT),
-    A("mpv", "MPV", {"32623-1"}, ("mpv",)),
+    A("wbc", "Bạch cầu (WBC)", (), ("wbc", "bach cau", "white blood cell", "white blood cell (wbc)", "so luong bach cau"), factors=COUNT,
+      loinc=("6690-2", None)),
+    A("rbc", "Hồng cầu (RBC)", (), ("rbc", "hong cau", "red blood cell", "erythrocytes", "so luong hong cau"), factors=RBC_U,
+      loinc=("789-8", None)),
+    A("hgb", "Huyết sắc tố (HGB)", (), ("hgb", "hb", "hemoglobin", "huyet sac to", "luong huyet sac to"),
+      factors={"g/dl": 1, "g/l": 0.1}, loinc=("718-7", None)),
+    A("hct", "Hematocrit (HCT)", (), ("hct", "hematocrit", "the tich khoi hong cau"), factors={"%": 1, "l/l": 100},
+      loinc=("4544-3", None)),
+    A("mcv", "MCV", (), ("mcv", "the tich trung binh hong cau"), loinc=("787-2", None)),
+    A("mch", "MCH", (), ("mch", "luong hst trung binh hong cau"), loinc=("785-6", None)),
+    A("mchc", "MCHC", (), ("mchc", "nong do hst trung binh hong cau"), factors={"g/dl": 1, "g/l": 0.1}, loinc=("786-4", None)),
+    A("rdw-cv", "RDW-CV", (), ("rdw", "rdw-cv", "rdw cv", "do phan bo kich thuoc hong cau-cv"), loinc=("788-0", None)),
+    A("rdw-sd", "RDW-SD", (), ("rdw-sd", "rdw sd", "do phan bo kich thuoc hong cau-sd"), loinc=("21000-5", None)),
+    A("plt", "Tiểu cầu (PLT)", (), ("plt", "tieu cau", "platelet", "platelets", "so luong tieu cau"), factors=COUNT,
+      loinc=("777-3", None)),
+    A("mpv", "MPV", (), ("mpv", "the tich trung binh tieu cau"), loinc=("32623-1", None)),
     A("pdw", "PDW", (), ("pdw",)),
     A("pct-plt", "PCT (Plateletcrit)", (), ("pct", "plateletcrit")),
     A("p-lcr", "P-LCR", (), ("p-lcr", "plcr")),
-    A("neut-pct", "Bạch cầu trung tính %", {"770-8"}, ("neu%", "neut%", "%neu", "neutrophils %"), factors=PCT),
-    A("lymph-pct", "Bạch cầu lympho %", {"736-9"}, ("lym%", "lymph%", "%lym", "lymphocytes %"), factors=PCT),
-    A("mono-pct", "Bạch cầu mono %", {"5905-5"}, ("mono%", "%mono"), factors=PCT),
-    A("eos-pct", "Bạch cầu ái toan %", {"713-8"}, ("eos%", "eosin%", "eo%"), factors=PCT),
-    A("baso-pct", "Bạch cầu ái kiềm %", {"706-2"}, ("baso%",), factors=PCT),
+    A("neut-pct", "Bạch cầu trung tính %", (), ("neu%", "neut%", "%neu", "neutrophils %", "trung tinh %", "bach cau trung tinh %"),
+      factors=PCT, loinc=("770-8", None)),
+    A("lymph-pct", "Bạch cầu lympho %", (), ("lym%", "lymph%", "%lym", "lymphocytes %", "lympho %", "bach cau lympho %"),
+      factors=PCT, loinc=("736-9", None)),
+    A("mono-pct", "Bạch cầu mono %", (), ("mono%", "%mono"), factors=PCT, loinc=("5905-5", None)),
+    A("eos-pct", "Bạch cầu ái toan %", (), ("eos%", "eosin%", "eo%"), factors=PCT, loinc=("713-8", None)),
+    A("baso-pct", "Bạch cầu ái kiềm %", (), ("baso%",), factors=PCT, loinc=("706-2", None)),
     A("ig-pct", "Bạch cầu non (IG) %", (), ("ig%", "immature granulocytes %"), factors=PCT),
     A("nrbc-pct", "Hồng cầu có nhân (NRBC) %", (), ("nrbc%", "nucleated red blood cell %"), factors=PCT),
-    A("neut-abs", "Bạch cầu trung tính #", {"751-8"}, ("neu#", "neut#"), factors=COUNT),
-    A("lymph-abs", "Bạch cầu lympho #", {"731-0"}, ("lym#", "lymph#"), factors=COUNT),
+    A("neut-abs", "Bạch cầu trung tính #", (), ("neu#", "neut#"), factors=COUNT, loinc=("751-8", None)),
+    A("lymph-abs", "Bạch cầu lympho #", (), ("lym#", "lymph#"), factors=COUNT, loinc=("731-0", None)),
     A("mono-abs", "Bạch cầu mono #", (), ("mono#",), factors=COUNT),
     A("eos-abs", "Bạch cầu ái toan #", (), ("eos#", "eosin#", "eo#"), factors=COUNT),
     A("baso-abs", "Bạch cầu ái kiềm #", (), ("baso#",), factors=COUNT),
@@ -84,52 +98,69 @@ ANALYTES: list[Analyte] = [
     A("nrbc-abs", "Hồng cầu có nhân (NRBC) #", (), ("nrbc#", "nucleated red blood cell"), factors=COUNT),
     # ---- sinh hoá máu
     A("glucose", "Glucose máu (đường huyết)", {"14749-6", "2345-7", "14771-0", "1558-6", "2339-0"},
-      ("glucose", "glu", "duong huyet", "duong mau", "duong huyet luc doi", "glucose luc doi", "fasting glucose"),
-      factors=GLU, plausible={"mmol/l": (1, 35), "mg/dl": (35, 600)}),
-    A("hba1c", "HbA1c", {"4548-4"}, ("hba1c", "hb a1c", "a1c", "hemoglobin a1c")),
+      ("glucose", "glu", "duong huyet", "duong mau", "duong huyet luc doi", "glucose luc doi", "fasting glucose",
+       "glucose mau", "glucose huyet tuong"),
+      factors=GLU, plausible={"mmol/l": (1, 35), "mg/dl": (35, 600)}, loinc=("14749-6", "2345-7")),
+    A("hba1c", "HbA1c", (), ("hba1c", "hb a1c", "a1c", "hemoglobin a1c"), loinc=("4548-4", None)),
     A("chol", "Cholesterol toàn phần", {"14647-2", "2093-3"},
-      ("cholesterol", "cholesterol total", "total cholesterol", "cholesterol toan phan", "chol"),
-      factors=CHOL, plausible={"mmol/l": (1, 15), "mg/dl": (50, 500)}),
-    A("hdl", "HDL-Cholesterol", {"14646-4", "2085-9"}, ("hdl", "hdl-c", "hdl-cholesterol", "hdl cholesterol"),
-      factors=CHOL, plausible={"mmol/l": (0.2, 4), "mg/dl": (10, 150)}),
-    A("ldl", "LDL-Cholesterol", {"22748-8", "13457-7", "18262-6"}, ("ldl", "ldl-c", "ldl-cholesterol", "ldl cholesterol"),
-      factors=CHOL, plausible={"mmol/l": (0.3, 12), "mg/dl": (15, 450)}),
+      ("cholesterol", "cholesterol total", "total cholesterol", "cholesterol toan phan", "chol", "cholesterol tp"),
+      factors=CHOL, plausible={"mmol/l": (1, 15), "mg/dl": (50, 500)}, loinc=("14647-2", "2093-3")),
+    A("hdl", "HDL-Cholesterol", (), ("hdl", "hdl-c", "hdl-cholesterol", "hdl cholesterol", "hdl c", "hdl-cho"),
+      factors=CHOL, plausible={"mmol/l": (0.2, 4), "mg/dl": (10, 150)}, loinc=("14646-4", "2085-9")),
+    A("ldl", "LDL-Cholesterol", {"18262-6"}, ("ldl", "ldl-c", "ldl-cholesterol", "ldl cholesterol", "ldl c", "ldl-cho"),
+      factors=CHOL, plausible={"mmol/l": (0.3, 12), "mg/dl": (15, 450)}, loinc=("22748-8", "13457-7")),
     A("non-hdl", "Non-HDL Cholesterol", (), ("non-hdl", "non hdl", "non-hdl cholesterol", "non-hdl-c"),
       factors=CHOL, plausible={"mmol/l": (0.3, 12), "mg/dl": (15, 450)}),
-    A("tg", "Triglycerid", {"14927-8", "2571-8"}, ("triglycerid", "triglyceride", "triglycerides", "tg"),
-      factors=TG, plausible={"mmol/l": (0.1, 15), "mg/dl": (25, 1500)}),
-    A("urea", "Ure / BUN", {"22664-7", "3094-0"}, ("ure", "urea", "bun", "bun/urea", "ure mau"),
-      factors={"mmol/l": 1}),   # BUN mg/dL và urê mg/dL khác hệ số — xử lý riêng trong convert()
-    A("creat", "Creatinin", {"14682-9", "2160-0"}, ("creatinin", "creatinine", "creat", "crea"),
-      factors=CREA, plausible={"umol/l": (15, 2000), "mg/dl": (0.1, 20)}),
+    A("tg", "Triglycerid", (), ("triglycerid", "triglyceride", "triglycerides", "tg"),
+      factors=TG, plausible={"mmol/l": (0.1, 15), "mg/dl": (25, 1500)}, loinc=("14927-8", "2571-8")),
+    A("urea", "Ure / BUN", (), ("ure", "urea", "bun", "bun/urea", "ure mau"),
+      factors={"mmol/l": 1}, loinc=("22664-7", "3094-0")),   # BUN mg/dL và urê mg/dL khác hệ số — xử lý riêng trong convert()
+    A("creat", "Creatinin", (), ("creatinin", "creatinine", "creat", "crea", "creatinin mau", "creatinine mau"),
+      factors=CREA, plausible={"umol/l": (15, 2000), "mg/dl": (0.1, 20)}, loinc=("14682-9", "2160-0")),
     A("egfr", "eGFR (độ lọc cầu thận ước tính)", (), ("egfr", "egfr-mdrd", "do loc cau than", "do loc cau than uoc tinh")),
-    A("uric", "Acid uric", {"14933-6", "3084-1"}, ("acid uric", "axit uric", "uric acid", "a.uric"),
-      factors=URIC, plausible={"umol/l": (60, 1200), "mg/dl": (1, 20)}),
-    A("ast", "AST (GOT)", {"1920-8"}, ("ast", "got", "sgot", "asat"), factors=ENZ),
-    A("alt", "ALT (GPT)", {"1742-6"}, ("alt", "gpt", "sgpt", "alat"), factors=ENZ),
-    A("ggt", "GGT", {"2324-2"}, ("ggt", "gamma gt", "gamma-gt", "gama glutamyl transferase"), factors=ENZ),
-    A("crp", "CRP", {"1988-5"}, ("crp", "c-reactive protein", "protein c phan ung"), factors={"mg/l": 1, "mg/dl": 10}),
-    A("hs-crp", "CRP siêu nhạy", {"30522-7"}, ("hs-crp", "hscrp", "crp hs", "crp sieu nhay")),
-    A("na", "Natri", {"2951-2"}, ("natri", "na", "na+", "sodium", "ion natri")),
-    A("k", "Kali", {"2823-3"}, ("kali", "k", "k+", "potassium", "ion kali")),
-    A("cl", "Clo", {"2075-0"}, ("clo", "cl", "cl-", "chloride", "ion clorua")),
-    A("ca", "Calci toàn phần", {"2000-8", "17861-6"}, ("canxi", "calci", "calcium", "calci toan phan", "canxi toan phan")),
+    A("uric", "Acid uric", (), ("acid uric", "axit uric", "uric acid", "a.uric", "urate"),
+      factors=URIC, plausible={"umol/l": (60, 1200), "mg/dl": (1, 20)}, loinc=("14933-6", "3084-1")),
+    A("ast", "AST (GOT)", (), ("ast", "got", "sgot", "asat"), factors=ENZ, loinc=("1920-8", None)),
+    A("alt", "ALT (GPT)", (), ("alt", "gpt", "sgpt", "alat"), factors=ENZ, loinc=("1742-6", None)),
+    A("ggt", "GGT", (), ("ggt", "gamma gt", "gamma-gt", "gama glutamyl transferase", "g-gt"), factors=ENZ,
+      loinc=("2324-2", None)),
+    A("bili-t", "Bilirubin toàn phần", (), ("bilirubin toan phan", "bilirubin tp", "bilirubin total", "total bilirubin"),
+      loinc=("14631-6", "1975-2")),
+    A("bili-d", "Bilirubin trực tiếp", (), ("bilirubin truc tiep", "bilirubin tt", "bilirubin direct", "direct bilirubin"),
+      loinc=("14629-0", "1968-7")),
+    A("albumin", "Albumin", (), ("albumin", "albumin mau"), loinc=("1751-7", None)),
+    A("protein-t", "Protein toàn phần", (), ("protein toan phan", "protein tp", "total protein", "protein mau"),
+      loinc=("2885-2", None)),
+    A("crp", "CRP", (), ("crp", "c-reactive protein", "protein c phan ung"), factors={"mg/l": 1, "mg/dl": 10},
+      loinc=("1988-5", None)),
+    A("hs-crp", "CRP siêu nhạy", (), ("hs-crp", "hscrp", "crp hs", "crp sieu nhay"), loinc=("30522-7", None)),
+    A("na", "Natri", (), ("natri", "na", "na+", "sodium", "ion natri"), loinc=("2951-2", None)),
+    A("k", "Kali", (), ("kali", "k", "k+", "potassium", "ion kali"), loinc=("2823-3", None)),
+    A("cl", "Clo", (), ("clo", "cl", "cl-", "chloride", "ion clorua"), loinc=("2075-0", None)),
+    A("ca", "Calci toàn phần", (), ("canxi", "calci", "calcium", "calci toan phan", "canxi toan phan", "ca toan phan"),
+      loinc=("2000-8", "17861-6")),
     # calci ion hoá (1,1–1,3 mmol/L) KHÁC calci toàn phần (2,1–2,6 mmol/L) — không vẽ chung
     A("ca-ion", "Calci ion hoá", {"1994-3", "17863-2"}, ("calci ion hoa", "canxi ion hoa", "calci ion", "canxi ion",
                                                         "ion calci", "ion canxi", "ca++", "ica", "ionized calcium")),
-    A("tsh", "TSH", {"3016-3"}, ("tsh",)),
-    A("ft4", "FT4", {"14920-3", "3024-7"}, ("ft4", "free t4", "t4 tu do")),
-    A("ft3", "FT3", {"14928-6", "3051-0"}, ("ft3", "free t3", "t3 tu do")),
-    A("vitd", "Vitamin D (25-OH)", {"1989-3"}, ("vitamin d", "vitamin d total", "25-oh vitamin d", "vitamin d toan phan")),
-    A("psa", "PSA", {"2857-1"}, ("psa", "psa toan phan", "total psa")),
-    A("afp", "AFP", {"1834-1"}, ("afp", "alpha fetoprotein", "alpha-fetoprotein", "afp tumor marker")),
+    A("tsh", "TSH", (), ("tsh",), loinc=("3016-3", None)),
+    A("ft4", "FT4", (), ("ft4", "free t4", "t4 tu do"), loinc=("14920-3", "3024-7")),
+    A("ft3", "FT3", (), ("ft3", "free t3", "t3 tu do"), loinc=("14928-6", "3051-0")),
+    A("vitd", "Vitamin D (25-OH)", (), ("vitamin d", "vitamin d total", "25-oh vitamin d", "vitamin d toan phan", "25(oh)d",
+                                          "vitamin d3", "25 oh vitamin d"), loinc=("1989-3", None)),
+    A("psa", "PSA", (), ("psa", "psa toan phan", "total psa", "tpsa"), loinc=("2857-1", None)),
+    A("afp", "AFP", (), ("afp", "alpha fetoprotein", "alpha-fetoprotein", "afp tumor marker"), loinc=("1834-1", None)),
+    A("cea", "CEA", (), ("cea",), loinc=("2039-6", None)),
+    A("ferritin", "Ferritin", (), ("ferritin",), loinc=("2276-4", None)),
+    A("iron", "Sắt huyết thanh", (), ("sat huyet thanh", "sat", "iron", "fe"), loinc=("14798-3", "2498-4")),
     # ---- viêm gan
-    A("hbsag", "HBsAg (kháng nguyên viêm gan B)", {"5196-1"},
-      ("hbsag", "hbs ag", "hep b s ag", "khang nguyen vgsv b", "hbsag mien dich", "hbsag mien dich tu dong")),
+    A("hbsag", "HBsAg (kháng nguyên viêm gan B)", (),
+      ("hbsag", "hbs ag", "hep b s ag", "khang nguyen vgsv b", "hbsag mien dich", "hbsag mien dich tu dong"),
+      loinc=("5196-1", None)),
     A("hbsab", "Anti-HBs (kháng thể viêm gan B)", (),
       ("hbsab", "anti hbs", "anti-hbs", "hep b s ab", "khang the vgsv b", "hbsab dinh luong")),
     A("hbeag", "HBeAg", (), ("hbeag", "hep b e ag", "hbeag mien dich tu dong")),
-    A("hcv-ab", "Anti-HCV", {"16128-1"}, ("anti-hcv", "anti hcv", "hcv ab", "hcv antibody", "hep c ab", "hcv ab mien dich tu dong")),
+    A("hcv-ab", "Anti-HCV", (), ("anti-hcv", "anti hcv", "hcv ab", "hcv antibody", "hep c ab", "hcv ab mien dich tu dong"),
+      loinc=("16128-1", None)),
     A("hbv-dna", "HBV DNA (tải lượng virus viêm gan B)", (),
       ("hbv dna", "hbv-dna", "hbv dna quant", "tai luong virus viem gan b", "hbv do tai luong", "hbv tai luong",
        "hbv tai luong real-time pcr", "tai luong hbv", "tai luong virus hbv"),
@@ -164,8 +195,10 @@ ANALYTES: list[Analyte] = [
                                                      "aptt ratio", "aptt bn/chung")),
     A("fibrinogen", "Fibrinogen", {"3255-7"}, ("fibrinogen",)),
     # ---- nhóm máu
-    A("abo", "Nhóm máu ABO", {"883-9"}, ("nhom mau abo", "nhom mau he abo", "abo", "nhom mau")),
-    A("rhd", "Nhóm máu Rh(D)", {"10331-7"}, ("nhom mau rh", "nhom mau rhd", "nhom mau rh (d)", "rh (d)", "rhd", "rh")),
+    A("abo", "Nhóm máu ABO", {"883-9"}, ("nhom mau abo", "nhom mau he abo", "abo", "nhom mau", "blood group", "blood type",
+                                         "abo group")),
+    A("rhd", "Nhóm máu Rh(D)", {"10331-7"}, ("nhom mau rh", "nhom mau rhd", "nhom mau rh (d)", "rh (d)", "rhd", "rh",
+                                             "rh factor", "rh type")),
     # ---- bệnh lây truyền
     A("hiv", "HIV Ag/Ab", (), ("hiv ag/ab", "hiv ag/ab combo", "hiv ag/ab mien dich tu dong", "hiv", "hiv 1/2", "hiv ab",
                                "hiv combo")),
@@ -193,10 +226,7 @@ ANALYTES: list[Analyte] = [
 
 BY_ID = {a.id: a for a in ANALYTES}
 _BY_CODE: dict[str, Analyte] = {c: a for a in ANALYTES for c in a.codes}
-_ALIAS: dict[tuple[str, str], Analyte] = {}
-for _a in ANALYTES:
-    for _al in _a.aliases:
-        _ALIAS.setdefault((_a.specimen, _al), _a)
+_ALIAS: dict[tuple[str, str], Analyte] = {}   # (mẫu, tên đã chuẩn hoá bằng norm()) → chỉ số; tên được chuẩn hoá cùng cách
 
 # tên mơ hồ giữa % và số lượng: chọn theo đơn vị
 _PCT_OR_ABS = {"neutrophil": ("neut-pct", "neut-abs"), "neutrophils": ("neut-pct", "neut-abs"),
@@ -208,10 +238,9 @@ _PCT_OR_ABS = {"neutrophil": ("neut-pct", "neut-abs"), "neutrophils": ("neut-pct
                "lym": ("lymph-pct", "lymph-abs"), "mono": ("mono-pct", "mono-abs"), "eos": ("eos-pct", "eos-abs"),
                "baso": ("baso-pct", "baso-abs"), "nrbc": ("nrbc-pct", "nrbc-abs")}
 
-URINE_HINT = re.compile(r"(-ua\b|\bnieu\b|nuoc tieu|\burine\b|urinalysis)")
+URINE_HINT = re.compile(r"(-ua\b|\bnieu\b|nuoc tieu|\burine\b|urinalysis|10 thong so)")
 # mẫu không phải máu/nước tiểu (soi tươi dịch âm đạo, Pap…): "Bạch cầu +++", "Hồng cầu -" ở đây KHÔNG phải WBC/RBC
 OTHER_SPECIMEN_HINT = re.compile(r"(soi tuoi|am dao|dich tiet|khi hu|huyet trang|vaginal|cervical|\bpap\b|co tu cung)")
-QUALITATIVE = re.compile(r"^(neg|negative|pos|positive|am tinh|duong tinh|norm|normal|trace|vet|\d\+|\+{1,4}|binh thuong)", re.I)
 PREFIX = re.compile(r"^(dinh luong|do hoat do|xet nghiem|xn|dinh tinh|test nhanh)\s+")
 BRACKETS = re.compile(r"\[[^\]]*\]|\((?:mau|huyet thanh|huyet tuong|serum|plasma|blood|mau toan phan)\)")
 
@@ -236,15 +265,27 @@ def norm(name: str | None) -> str:
     return re.sub(r"\s+", " ", n).strip(" :.*")
 
 
+for _a in ANALYTES:
+    for _al in _a.aliases:
+        _ALIAS.setdefault((_a.specimen, norm(_al)), _a)
+
+
 def _candidates(n: str) -> list[str]:
     """Tên nguyên, rồi từng vế: 'plt/tieu cau' → plt, tieu cau; 'ast (got)' → ast, got; 'hbsab (khang the vgsv b)' → …"""
     out = [n]
     base = re.sub(r"\s*\(.*?\)\s*", " ", n).strip()
     inner = re.findall(r"\((.*?)\)", n)
-    for p in [base, *inner, *re.split(r"[/,;]| - ", n), *re.split(r"[/,;]", base)]:
+    for p in [base, *inner, *re.split(r"[/,;:]| - ", n), *re.split(r"[/,;:]", base)]:
         p = p.strip(" -:")
         if p and p not in out:
             out.append(p)
+    # "hba1c-mau toan phan", "glucose-luc doi": phần sau gạch là CHÚ THÍCH (có khoảng trắng, hoặc là chữ dài không số)
+    # → thử phần trước gạch. Gạch dính liền mã ("afp-l3", "rdw-sd", "non-hdl") là một phần của TÊN, không cắt.
+    head, sep, tail = re.split(r"[(:]", n)[0].partition("-")
+    tail = tail.strip()
+    if sep and head.strip() and (" " in tail or (len(tail) >= 4 and not re.search(r"\d", tail))) \
+            and head.strip() not in out:
+        out.append(head.strip())
     for p in list(out):       # "hbv dna (tai luong ...)" → "hbv dna"; "egfr-mdrd (...)" đã có base
         w = p.split(" ")
         if len(w) > 2:
@@ -264,7 +305,7 @@ def _urine_context(o: dict) -> tuple[bool, bool]:
     """(chắc chắn là nước tiểu, kết quả định tính kiểu que thử)."""
     strong = bool(URINE_HINT.search(fold(o.get("name"))) or URINE_HINT.search(fold(o.get("note"))))
     v = o.get("value")
-    weak = isinstance(v, str) and bool(QUALITATIVE.match(fold(v)))
+    weak = isinstance(v, str) and bool(labvalues.QUALITATIVE.match(fold(v)))
     return strong, weak
 
 
@@ -279,14 +320,16 @@ def identify(o: dict) -> Analyte | None:
     # chỉ nhận chỉ số sinh dục (soi tươi, Pap), không bao giờ là bạch cầu / hồng cầu máu.
     if OTHER_SPECIMEN_HINT.search(fold(o.get("name"))) or OTHER_SPECIMEN_HINT.search(fold(o.get("note"))):
         return _genital(o.get("name"))
-    if code and code in _BY_CODE:
-        a = _BY_CODE[code]
-        # dữ liệu cũ: RDW-SD (fL) từng bị gán nhầm mã RDW-CV 788-0
-        if a.id == "rdw-cv" and (unit == "fl" or re.search(r"\bsd\b|rdw-sd", n)):
-            return BY_ID["rdw-sd"]
-        return a
-    if not n:
-        return None
+    a = _BY_CODE.get(code) if code else None
+    if a is None and n:
+        a = _by_name(o, n, unit)
+    # RDW-SD (fL) hay bị ghi chung tên "RDW" / gán nhầm mã RDW-CV 788-0 (dữ liệu cũ)
+    if a is not None and a.id == "rdw-cv" and (unit == "fl" or re.search(r"\bsd\b|rdw-sd", n)):
+        return BY_ID["rdw-sd"]
+    return a
+
+
+def _by_name(o: dict, n: str, unit: str) -> Analyte | None:
     strong, weak = _urine_context(o)
     cands = _candidates(n)
     for i, c in enumerate(cands):
@@ -340,7 +383,7 @@ def matches(o: dict, test: str) -> bool:
         return True
     a = identify(o)
     hay = [fold(o.get("name"))] + ([fold(a.name), *a.aliases, a.id] if a else [])
-    return any(t and t in h for h in hay) or (a is not None and norm(test) in a.aliases)
+    return any(t and t in h for h in hay) or (a is not None and _ALIAS.get((a.specimen, norm(test))) is a)
 
 
 def _guess_unit(a: Analyte, value: float) -> str | None:
@@ -394,15 +437,80 @@ def series_unit(observations: list[dict]) -> str | None:
 
 # chỉ số trải nhiều bậc độ lớn (tải lượng virus: hàng triệu → không phát hiện) → biểu đồ trục log
 LOG_SCALE = {"hbv-dna"}
-UNDETECTED = re.compile(r"(duoi nguong|khong phat hien|undetect|not detected|target not|^am tinh|^negative|^neg\b)")
 
 
 def undetected(o: dict) -> bool:
     """Kết quả định tính "dưới ngưỡng phát hiện / không phát hiện" của chỉ số định lượng (tải lượng virus)."""
     v = o.get("value")
-    return isinstance(v, str) and bool(UNDETECTED.search(fold(v)))
+    return isinstance(v, str) and bool(labvalues.UNDETECTED.search(fold(v)))
 
 
 def unit_label(o: dict) -> str | None:
-    v = o.get("value")
-    return v.get("unit") if isinstance(v, dict) else None
+    """Đơn vị nguyên văn trên phiếu (khác unit_of: đã chuẩn hoá để so sánh / quy đổi)."""
+    return labvalues.unit(o.get("value"))
+
+
+# ------------------------------------------------------------------ gán mã lúc nhập phiếu
+def is_mol_unit(unit: str | None) -> bool:
+    return "mol" in fold(unit or "")
+
+
+def loinc_for(name: str, unit: str | None = None, group: str | None = None,
+              value: str | None = None) -> tuple[str, str] | None:
+    """(mã LOINC, tên chuẩn) cho một dòng xét nghiệm trên phiếu — nhận ra theo ĐÚNG quy tắc lúc đọc (identify), nên
+    phiếu nhập vào và trang hiển thị không bao giờ hiểu một tên theo hai cách. Chỉ gán cho chỉ số MÁU có mã đã chắc
+    (`Analyte.loinc`); nước tiểu, mẫu sinh dục, chỉ số lạ → None. Mã theo đơn vị: mol → mã thứ nhất, khối lượng → mã thứ hai."""
+    parsed = labvalues.parse_number(value) if isinstance(value, str) else None
+    if parsed is not None or not (isinstance(value, str) and value.strip()):
+        v: object = {"value": parsed[1] if parsed else None, "unit": unit}
+    else:
+        v = value   # định tính (Negative, 1+…): dấu hiệu que thử nước tiểu
+    a = identify({"name": name, "value": v, "note": f"Nhóm: {group}" if group else None})
+    if a is None or a.specimen != "blood" or not a.loinc:
+        return None
+    mol_code, mass_code = a.loinc
+    if mass_code and unit and not is_mol_unit(unit) and "%" not in unit:
+        return mass_code, a.name
+    return mol_code, a.name
+
+
+LOINC_PATTERN = re.compile(r"^\d{1,7}-\d$")
+
+
+# ------------------------------------------------------------------ chỉ số sinh tồn
+@dataclass(frozen=True)
+class Vital:
+    kind: str                 # loại trong lược đồ nhập phiếu (schema.VitalSign.kind)
+    label: str
+    code: str                 # LOINC ghi khi nhập phiếu
+    unit: str                 # đơn vị UCUM mặc định
+    codes: frozenset          # mọi mã chấp nhận lúc đọc (vd bảng huyết áp của Synthea 55284-4)
+    pattern: str              # tên (đã bỏ dấu) khi bản ghi không có mã
+
+
+VITALS: dict[str, Vital] = {v.kind: v for v in [
+    Vital("huyet_ap", "Huyết áp", "85354-9", "mm[Hg]", frozenset({"85354-9", "55284-4"}), r"huyet ap|blood pressure"),
+    Vital("mach", "Mạch", "8867-4", "/min", frozenset({"8867-4"}), r"^mach\b|nhip tim|heart rate|pulse"),
+    Vital("nhiet_do", "Nhiệt độ", "8310-5", "Cel", frozenset({"8310-5"}), r"nhiet do|temperature"),
+    Vital("can_nang", "Cân nặng", "29463-7", "kg", frozenset({"29463-7"}), r"can nang|body weight"),
+    Vital("chieu_cao", "Chiều cao", "8302-2", "cm", frozenset({"8302-2"}), r"chieu cao|body height"),
+    Vital("bmi", "BMI", "39156-5", "kg/m2", frozenset({"39156-5"}), r"\bbmi\b|body mass"),
+    Vital("spo2", "SpO2", "59408-5", "%", frozenset({"59408-5", "2708-6"}), r"spo2|bao hoa oxy"),
+    Vital("nhip_tho", "Nhịp thở", "9279-1", "/min", frozenset({"9279-1"}), r"nhip tho|respiratory rate"),
+    Vital("vong_bung", "Vòng bụng", "8280-0", "cm", frozenset({"8280-0"}), r"vong bung|vong eo|waist"),
+]}
+VITAL_LABEL = {k: v.label for k, v in VITALS.items()}
+BP_SYSTOLIC = ("8480-6", "Huyết áp tâm thu")
+BP_DIASTOLIC = ("8462-4", "Huyết áp tâm trương")
+
+
+def vital_of(o: dict) -> Vital | None:
+    """Chỉ số sinh tồn của một bản ghi đã rút gọn: theo mã, không có mã thì theo tên."""
+    code = o.get("code")
+    for v in VITALS.values():
+        if code in v.codes:
+            return v
+    if code:
+        return None
+    name = fold(o.get("name"))
+    return next((v for v in VITALS.values() if re.search(v.pattern, name)), None)

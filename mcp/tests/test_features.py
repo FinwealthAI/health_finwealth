@@ -299,10 +299,10 @@ def test_dashboard_saved_per_account(tmp_path):
 
 class FakeRecords:
     def __init__(self, rows):
-        self.rows = rows
+        self.data = rows
 
-    async def _rows(self, m, resource_type, where=None):
-        return [r for r in self.rows.get(resource_type, []) if r["source_id"] in m["source_ids"]]
+    async def rows(self, m, resource_type, where=None):
+        return [r for r in self.data.get(resource_type, []) if r["source_id"] in m["source_ids"]]
 
 
 def test_dashboard_builds_every_widget_kind(tmp_path, monkeypatch):
@@ -356,11 +356,12 @@ def test_trend_chart_has_hover_columns_and_area():
 
 def test_qualitative_results_with_index_are_charted_and_flagged():
     from health_finwealth.web import health_view as hv
-    assert hv.number("POSITIVE (S/CO=7657)") == 7657
-    assert hv.number("Pos 8297") == 8297
-    assert hv.number("NEG: 0.469") == 0.469
-    assert hv.number("0.544 Âm tính") == 0.544
-    assert hv.number("5-10") is None and hv.number("2+") is None and hv.number("Positive") is None
+    from health_finwealth.labvalues import number
+    assert number("POSITIVE (S/CO=7657)") == 7657
+    assert number("Pos 8297") == 8297
+    assert number("NEG: 0.469") == 0.469
+    assert number("0.544 Âm tính") == 0.544
+    assert number("5-10") is None and number("2+") is None and number("Positive") is None
     hbsag = {"name": "HBsAg", "value": "Positive 8972", "reference_range": "NEGATIVE: <1.0"}
     assert hv.is_flagged(hbsag)
     assert not hv.is_flagged({"name": "Anti HBs", "value": "Positive", "reference_range": "Negative: <10 mU/mL"})

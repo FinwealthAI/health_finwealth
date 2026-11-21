@@ -1,6 +1,6 @@
 import pytest
 
-from health_finwealth import ledger
+from health_finwealth import fmt, ledger
 
 OWNER = "nha_binh"
 BINH = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "owner": OWNER}
@@ -29,7 +29,7 @@ def test_money_parsing_vietnamese_format():
     assert ledger.parse_money("1.250.000 đ") == 1_250_000
     assert ledger.parse_money("350,000") == 350_000
     assert ledger.parse_money(None) is None
-    assert ledger.vnd(1250000) == "1.250.000 đ"
+    assert fmt.vnd(1250000) == "1.250.000 đ"
 
 
 def test_insurer_changes_each_year_claim_follows_visit_date(conn):

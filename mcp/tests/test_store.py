@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from health_finwealth import ledger
+from health_finwealth import errors, ledger
 from health_finwealth.records import HealthRecords
 from health_finwealth.store import fhir_index, users
 from health_finwealth.store.local import LocalStore, StoreError
@@ -188,7 +188,7 @@ def test_db_key_without_sqlcipher_fails_loudly(tmp_path, monkeypatch):
         return real_import(name, *a, **kw)
     monkeypatch.setattr(builtins, "__import__", no_sqlcipher)
     monkeypatch.setenv("HF_DB_KEY", "k" * 32)
-    with pytest.raises(ledger.DatabaseLocked, match="sqlcipher3-binary"):
+    with pytest.raises(errors.DatabaseLocked, match="sqlcipher3-binary"):
         ledger.open_db(tmp_path / "x.db")                                    # có khoá mà thiếu thư viện → KHÔNG lặng lẽ ghi rõ
 
 
@@ -200,10 +200,10 @@ def test_encrypted_db_needs_the_right_key(tmp_path, monkeypatch):
         users.create(conn, "nha_a", "matkhau-a1")
     assert b"nha_a" not in path.read_bytes() and not path.read_bytes().startswith(b"SQLite format 3")
     monkeypatch.setenv("HF_DB_KEY", "khoa-sai-" + "x" * 20)
-    with pytest.raises(ledger.DatabaseLocked):
+    with pytest.raises(errors.DatabaseLocked):
         ledger.open_db(path)
     monkeypatch.delenv("HF_DB_KEY")
-    with pytest.raises(ledger.DatabaseLocked):
+    with pytest.raises(errors.DatabaseLocked):
         ledger.open_db(path)
 
 

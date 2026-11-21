@@ -3,8 +3,8 @@
 Mỗi bệnh → các lần khám có chẩn đoán đó → trong mỗi lần khám: thuốc, thủ thuật, xét nghiệm, phiếu kết quả,
 tài liệu, bác sĩ. Nối bằng tham chiếu FHIR (Condition.encounter, MedicationRequest.encounter,
 DocumentReference.context.encounter…) trong CÙNG nguồn; bản ghi không có tham chiếu thì nối theo ngày khi ngày đó
-chỉ có MỘT lần khám. Một lần đi khám thường có nhiều phiếu (mỗi phiếu một Encounter) → gộp theo (ngày, nơi khám),
-giống `member_view`.
+chỉ có MỘT lần khám. Một lần đi khám thường có nhiều phiếu (mỗi phiếu một Encounter) → gộp theo compact.visit_key
+(ngày, nơi khám), như mọi trang khác.
 """
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ import asyncio
 from collections import defaultdict
 
 from .. import compact
+from ..labvalues import value_text
 from ..records import HealthRecords
 from . import fhir_view
-from .health_view import is_flagged, value_text
+from .health_view import is_flagged
 from .panels import obs_panel, panel_groups
 
-ACTIVE = {"active", "recurrence", "relapse"}
 HISTORY_TYPES = ["Condition", "Encounter", "MedicationRequest", "Procedure", "Observation", "DiagnosticReport",
                  "DocumentReference", "Immunization"]
 
@@ -45,8 +45,7 @@ def _add_unique(items: list, value, key=None) -> None:
 
 def _code_label(cc: dict | None) -> str | None:
     for c in (cc or {}).get("coding") or []:
-        system = (c.get("system") or "").lower()
-        label = next((v for k, v in fhir_view.SYSTEMS.items() if k in system), None)
+        label = fhir_view.system_label(c.get("system"))
         if c.get("code") and label:
             return f"{label} {c['code']}"
     return None
@@ -58,7 +57,7 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
     for r in rows.get("Encounter", []):
         x = compact.encounter(r)
         raw = r["resource_raw"]
-        key = (x.get("date") or "", compact.fold(x.get("facility")))
+        key = compact.visit_key(x)
         v = visits.setdefault(key, {
             "key": key, "date": x.get("date"), "facility": x.get("facility"), "types": [], "reasons": [],
             "doctors": [], "diagnoses": [], "meds": [], "procedures": [], "reports": [], "documents": [],
@@ -152,7 +151,7 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
                 _add_unique(meds, med["text"])
             for d in v["doctors"]:
                 _add_unique(doctors, d)
-        active = p["status"] in ACTIVE and not p["resolved"]
+        active = compact.condition_active({"clinical_status": p["status"], "resolved": p["resolved"]})
         out.append({**p, "visits": vs, "meds": meds, "doctors": doctors, "active": active,
                     "status_label": fhir_view.ENUMS["clinicalStatus"].get(p["status"] or "", "")})
     out.sort(key=lambda p: p["last"] or "", reverse=True)
@@ -163,5 +162,5 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
 
 
 async def medical_history(records: HealthRecords, m: dict) -> dict:
-    batches = await asyncio.gather(*[records._rows(m, t) for t in HISTORY_TYPES])
+    batches = await asyncio.gather(*[records.rows(m, t) for t in HISTORY_TYPES])
     return build_history(dict(zip(HISTORY_TYPES, batches)))

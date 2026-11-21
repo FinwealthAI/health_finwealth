@@ -25,11 +25,33 @@ hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đ
 | Thư mục / file | Vai trò |
 |---|---|
 | `health_finwealth/store/` | Kho hồ sơ FHIR: `fhir_source` (mỗi lần nhập là một nguồn), `fhir_resource` (JSON gốc + `sort_date`/`sort_title`), tài khoản scrypt. Mọi truy vấn đều giới hạn theo tài khoản |
-| `health_finwealth/ledger.py` | Mở DB (SQLCipher), schema; sổ bảo hiểm & bồi thường |
-| `health_finwealth/records.py` | Thành viên (gộp các nguồn theo tên bỏ dấu + ngày sinh), tra hồ sơ |
+| `health_finwealth/ledger.py` | Mở DB (SQLCipher), schema; sổ bảo hiểm & bồi thường; thư mục / ghi file gốc (`files_dir`, `write_private`) |
+| `health_finwealth/records.py` | Thành viên (gộp các nguồn theo tên bỏ dấu + ngày sinh), tra hồ sơ — web, MCP, trình nhập đều đọc qua `HealthRecords` |
+| `health_finwealth/analytes.py` | **Danh mục xét nghiệm duy nhất** (tên, mã LOINC, đơn vị, quy đổi) + chỉ số sinh tồn (`VITALS`); `identify`/`key` lúc đọc, `loinc_for` lúc nhập |
+| `health_finwealth/labvalues.py` | Đọc giá trị xét nghiệm: số kiểu VN, khoảng tham chiếu, đánh giá H/L/Cao/Thấp → trạng thái chuẩn, kết quả định tính, huyết áp |
+| `health_finwealth/compact.py` | Rút gọn FHIR cho model; quy ước trạng thái (bệnh đang có, thuốc còn dùng, dị ứng) và khoá một lần khám (`visit_key`) |
+| `health_finwealth/fmt.py` · `dates.py` | Hiển thị kiểu VN (ngày, số, tiền) · ngày ISO, dấu thời gian, kiểm tra ngày |
+| `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
 | `health_finwealth/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
-| `health_finwealth/server.py` | MCP tools |
+| `health_finwealth/server.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web |
+
+### Quy ước dùng chung (một quy tắc — một nơi)
+
+Nhập phiếu, các trang web và MCP phải hiểu dữ liệu giống nhau, nên mỗi quy tắc chỉ nằm ở MỘT chỗ — sửa ở đó, không
+viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này):
+
+| Việc | Nơi duy nhất |
+|---|---|
+| Nhận ra một xét nghiệm, gán mã LOINC lúc nhập, quy đổi đơn vị, nhóm xét nghiệm | `analytes.py` (nhóm hiển thị: `web/panels.py`) |
+| Đọc số, khoảng tham chiếu, cờ cao/thấp, kết quả định tính | `labvalues.py` |
+| Bệnh đang có / thuốc còn dùng / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
+| Ngưỡng chung khi phiếu không ghi ngưỡng, trạng thái từng người | `web/watch.py` |
+| Tên tiếng Việt của loại hồ sơ FHIR | `web/fhir_view.TYPE_LABEL` |
+| Ngày dd/mm/yyyy, số dấu phẩy, tiền | `fmt.py` (bộ lọc template `dmy`, `num`, `vnd`) |
+| Mức cảnh báo bản nháp (⛔ / ⚠️ / ℹ️) | `vn_import/validate.py` (`BLOCKING`, `CHECK`, `INFO`, `LEVELS`) |
+| Lỗi báo cho người dùng | `errors.py` — web, MCP, dòng lệnh cùng bắt `USER_ERRORS` |
+| Khoá thành viên trong sổ | `HealthRecords.ledger_key()` (web: `ctx.key(m)`) |
 
 ## Giao diện web
 

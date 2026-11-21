@@ -11,12 +11,11 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-from . import analyte_about, analytes, compact
+from . import analyte_about, analytes, compact, ledger
+from .errors import MemberNotFound
 from .names import best_name
 
-
-class MemberNotFound(ValueError):
-    pass
+__all__ = ["HealthRecords", "MemberNotFound", "build_members", "member_id", "public_member", "resolve_member"]
 
 
 def _patient_name(p: dict) -> str:
@@ -81,11 +80,21 @@ def public_member(m: dict) -> dict:
 
 
 class HealthRecords:
+    """Hồ sơ của MỘT tài khoản nhìn theo thành viên. Mọi trang web, MCP và trình nhập phiếu đọc hồ sơ qua đây."""
+
     def __init__(self, client):  # store.local.LocalStore
         self.client = client
 
     async def members(self) -> list[dict]:
         return build_members(await self.client.query_all("Patient"))
+
+    async def member(self, ref: str) -> dict:
+        """Một thành viên theo id 8 ký tự hoặc một phần tên."""
+        return resolve_member(await self.members(), ref)
+
+    def ledger_key(self, m: dict) -> str:
+        """Khoá của thành viên trong sổ (bảo hiểm, bồi thường, nhắc thuốc) — cùng tài khoản với kho hồ sơ."""
+        return ledger.member_key(m["name"], m.get("birth_date"), self.client.owner)
 
     async def _targets(self, member: str | None) -> list[dict]:
         members = await self.members()
@@ -93,7 +102,8 @@ class HealthRecords:
             return members
         return [resolve_member(members, member)]
 
-    async def _rows(self, m: dict, resource_type: str, where: dict | None = None, max_rows: int = 2000) -> list[dict]:
+    async def rows(self, m: dict, resource_type: str, where: dict | None = None, max_rows: int = 2000) -> list[dict]:
+        """Bản ghi một loại của thành viên (gộp mọi nguồn), mới → cũ."""
         batches = await asyncio.gather(*[
             self.client.query_all(resource_type, {**(where or {}), "source_id": sid}, max_rows=max_rows)
             for sid in m["source_ids"]
@@ -122,7 +132,7 @@ class HealthRecords:
             where["date"] = dates if len(dates) > 1 else dates[0]
         out = []
         for m in await self._targets(member):
-            items = [fn(r) for r in await self._rows(m, resource_type, where)]
+            items = [fn(r) for r in await self.rows(m, resource_type, where)]
             if keyword:
                 items = [i for i in items if compact.matches_keyword(i, keyword)]
             out.append({
@@ -135,17 +145,23 @@ class HealthRecords:
         return {"record_type": record_type, "results": out}
 
     async def overview(self, member: str) -> dict:
-        m = resolve_member(await self.members(), member)
+        m = await self.member(member)
         conds, meds, allergies, obs, encs, imms = await asyncio.gather(
-            self._rows(m, "Condition"),
-            self._rows(m, "MedicationRequest"),
-            self._rows(m, "AllergyIntolerance"),
-            self._rows(m, "Observation"),
-            self._rows(m, "Encounter"),
-            self._rows(m, "Immunization"),
+            self.rows(m, "Condition"),
+            self.rows(m, "MedicationRequest"),
+            self.rows(m, "AllergyIntolerance"),
+            self.rows(m, "Observation"),
+            self.rows(m, "Encounter"),
+            self.rows(m, "Immunization"),
         )
         conditions = [compact.condition(r) for r in conds]
-        active = [c for c in conditions if c.get("clinical_status") in (None, "active", "recurrence", "relapse")]
+        active = [c for c in conditions if compact.condition_active(c)]
+        # chẩn đoán của từng lần khám (phiếu không ghi tình trạng): mới nhất, mỗi tên một lần
+        recent, seen = [], set()
+        for c in conditions:
+            if c.get("clinical_status") is None and c.get("name") and compact.fold(c["name"]) not in seen:
+                seen.add(compact.fold(c["name"]))
+                recent.append(c)
         medications = [compact.medication(r) for r in meds]
         latest: dict[str, dict] = {}
         for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi chỉ số là giá trị mới nhất
@@ -156,8 +172,9 @@ class HealthRecords:
         return {
             "member": public_member(m),
             "active_conditions": active,
-            "past_condition_count": len(conditions) - len(active),
-            "active_medications": [x for x in medications if x.get("status") in ("active", "on-hold")],
+            "recent_visit_diagnoses": recent[:15],
+            "past_condition_count": sum(1 for c in conditions if c.get("clinical_status") and not compact.condition_active(c)),
+            "active_medications": [x for x in medications if compact.medication_current(x)],
             "allergies": [compact.allergy(r) for r in allergies],
             "latest_vitals": vitals[:15],
             "latest_labs": sorted(labs, key=lambda o: o.get("date") or "", reverse=True)[:30],
@@ -170,9 +187,9 @@ class HealthRecords:
         }
 
     async def lab_tests(self, member: str) -> dict:
-        m = resolve_member(await self.members(), member)
+        m = await self.member(member)
         tests: dict[str, dict] = {}
-        for r in await self._rows(m, "Observation"):  # mới → cũ
+        for r in await self.rows(m, "Observation"):  # mới → cũ
             o = compact.observation(r)
             key = analytes.key(o)
             t = tests.setdefault(key, {"name": analytes.display_name(o), "key": key, "code": o.get("code"),
@@ -189,10 +206,10 @@ class HealthRecords:
                 "tests": sorted(tests.values(), key=lambda t: (-t["count"], t["name"] or ""))}
 
     async def lab_trend(self, member: str, test: str, since: str | None = None) -> dict:
-        m = resolve_member(await self.members(), member)
+        m = await self.member(member)
         where = {"date": f"ge{since}"} if since else None
         groups: dict[str, list[dict]] = defaultdict(list)
-        for r in await self._rows(m, "Observation", where):  # mới → cũ
+        for r in await self.rows(m, "Observation", where):  # mới → cũ
             o = compact.observation(r)
             if test != o.get("code") and not analytes.matches(o, test) \
                     and not compact.matches_keyword({"n": o.get("name")}, test):

@@ -11,12 +11,12 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from .. import labvalues
 from .schema import ExtractedDocument
 
 DMY = re.compile(r"^\s*(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})\s*$")
 YMD = re.compile(r"^\s*(\d{4})[/.](\d{1,2})[/.](\d{1,2})\s*$")
 VALUE_FLAG = re.compile(r"^\s*([<>≤≥]?\s*-?\d+(?:[.,]\d+)?)\s*(HH|LL|H|L|↑|↓)\s*$")
-FLAG_OF = {"H": "cao", "HH": "cao", "↑": "cao", "L": "thap", "LL": "thap", "↓": "thap"}
 
 
 def iso_date(text: str | None) -> str | None:
@@ -49,5 +49,5 @@ def tidy(doc: ExtractedDocument) -> ExtractedDocument:
         m = VALUE_FLAG.match(str(r.value or ""))
         if m:
             r.value = m.group(1).replace(" ", "")
-            r.flag = r.flag or FLAG_OF[m.group(2)]
+            r.flag = r.flag or labvalues.STATUS_FLAG[labvalues.interp_status(m.group(2))]
     return doc

@@ -13,9 +13,9 @@ import hashlib
 import re
 import sqlite3
 from collections import Counter
-from datetime import datetime, timezone
 
 from .. import compact
+from ..dates import now_iso
 from ..names import best_name
 from . import fhir_view
 
@@ -117,7 +117,7 @@ def save_card(conn: sqlite3.Connection, owner: str, form: dict, old_key: str | N
         "email=excluded.email, address=excluded.address, gender=excluded.gender, note=excluded.note, "
         "favorite=excluded.favorite, updated_at=excluded.updated_at",
         (owner, key, f["name"], f["specialty"], f["workplace"], f["phone"], f["email"], f["address"], f["gender"],
-         f["note"], fav, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+         f["note"], fav, now_iso()))
     return key
 
 
@@ -129,10 +129,10 @@ def set_favorite(conn: sqlite3.Connection, owner: str, key: str, name: str, on: 
     """Bật/tắt yêu thích; chưa có thẻ thì tạo thẻ tối thiểu (chỉ tên) để lưu cờ."""
     if on and not conn.execute("SELECT 1 FROM practitioner_card WHERE owner=? AND name_key=?", (owner, key)).fetchone():
         conn.execute("INSERT INTO practitioner_card (owner, name_key, name, favorite, updated_at) VALUES (?,?,?,1,?)",
-                     (owner, key, name, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                     (owner, key, name, now_iso()))
         return
     conn.execute("UPDATE practitioner_card SET favorite=?, updated_at=? WHERE owner=? AND name_key=?",
-                 (1 if on else 0, datetime.now(timezone.utc).isoformat(timespec="seconds"), owner, key))
+                 (1 if on else 0, now_iso(), owner, key))
 
 
 # ------------------------------------------------------------------ danh bạ gộp
@@ -185,7 +185,7 @@ def build_directory(prac_rows: list[dict], cards: dict[str, dict],
     for g in groups.values():
         seen, visits = set(), []
         for v in sorted(g["visits"], key=lambda v: v["date"] or "", reverse=True):
-            k = (v["member_id"], v["date"], compact.fold(v["facility"]))
+            k = (v["member_id"], *compact.visit_key(v))
             if k not in seen:  # một lần đi khám nhiều phiếu → một dòng
                 seen.add(k)
                 visits.append(v)

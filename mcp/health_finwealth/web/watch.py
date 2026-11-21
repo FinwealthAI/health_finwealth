@@ -9,19 +9,16 @@ Ngưỡng lấy theo thứ tự (và giao diện luôn ghi rõ lấy từ đâu)
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import quote
 
-from .. import compact
+from .. import labvalues
+from ..dates import days_between
+from ..fmt import dmy, mmyy, num
 from .panels import group_tiles, panel_groups
 
 STALE_DAYS = 365
 SOON_DAYS = 30
-
-HIGH = {"high", "cao", "h", "hh", "rất cao", "critical high"}
-LOW = {"low", "thấp", "l", "ll", "rất thấp", "critical low"}
-ABNORMAL = {"abnormal", "bất thường", "a", "aa"}
-NORMAL = {"normal", "bình thường", "n"}
 
 # (đơn vị chữ thường) → (dưới mức này = THẤP, từ mức này = HƠI CAO, từ mức này = CAO); None = không xét chiều đó
 GENERIC: dict[str, dict[str, tuple]] = {
@@ -42,63 +39,44 @@ DEFAULT_LABELS = {"high": "Cao", "borderline": "Hơi cao", "low": "Thấp", "nor
 LEVEL = {"high": "out", "low": "out", "abnormal": "out", "borderline": "borderline", "normal": "ok"}
 
 
-def _num(text) -> str:
-    return f"{text:g}".replace(".", ",")
-
-
-def bp_parts(value) -> tuple[float | None, float | None]:
-    """Huyết áp (danh sách thành phần) → (tâm thu, tâm trương)."""
-    sys_, dia = None, None
-    for c in value if isinstance(value, list) else []:
-        v = c.get("value") if isinstance(c, dict) else None
-        if not isinstance(v, dict) or not isinstance(v.get("value"), (int, float)):
-            continue
-        n = compact.fold(c.get("name"))
-        if "tam thu" in n or "systolic" in n:
-            sys_ = float(v["value"])
-        elif "tam truong" in n or "diastolic" in n:
-            dia = float(v["value"])
-    return sys_, dia
-
-
 def _unit(o: dict) -> str:
-    v = o.get("value")
-    return ((v.get("unit") if isinstance(v, dict) else "") or "").strip().lower()
+    return (labvalues.unit(o.get("value")) or "").strip().lower()
 
 
-def assess(label: str, o: dict, num: float | None, ref: str | None, parse_ref) -> dict:
-    """→ {status, basis, basis_text, lo, hi}. status: high | low | abnormal | borderline | normal | None."""
-    interp = compact.fold(o.get("interpretation")) if o.get("interpretation") else ""
-    raw_interp = (o.get("interpretation") or "").strip().lower()
-    for words, status in ((HIGH, "high"), (LOW, "low"), (ABNORMAL, "abnormal"), (NORMAL, "normal")):
-        if raw_interp in words or interp in {compact.fold(w) for w in words}:
-            lo, hi = parse_ref(ref)
-            return {"status": status, "basis": "phieu", "basis_text": "theo đánh giá trên phiếu"
-                    + (f" (tham chiếu {ref})" if ref else ""), "lo": lo, "hi": hi}
-    lo, hi = parse_ref(ref)
-    if num is not None and (lo is not None or hi is not None):
-        status = "high" if hi is not None and num > hi else "low" if lo is not None and num < lo else "normal"
+NO_ASSESSMENT = {"status": None, "basis": None, "basis_text": "", "lo": None, "hi": None}
+
+
+def assess(label: str, o: dict, value: float | None, ref: str | None) -> dict:
+    """→ {status, basis, basis_text, lo, hi}. status: high | low | abnormal | borderline | normal | None.
+    Thứ tự: đánh giá trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng chung (GENERIC / huyết áp)."""
+    lo, hi = labvalues.parse_range(ref)
+    status = labvalues.interp_status(o.get("interpretation"))
+    if status:
+        return {"status": status, "basis": "phieu", "basis_text": "theo đánh giá trên phiếu"
+                + (f" (tham chiếu {ref})" if ref else ""), "lo": lo, "hi": hi}
+    status = labvalues.outside(value, lo, hi)
+    if status:
         return {"status": status, "basis": "phieu", "basis_text": f"tham chiếu trên phiếu {ref}", "lo": lo, "hi": hi}
     if label == "Huyết áp":
-        s, d = bp_parts(o.get("value"))
+        s, d = labvalues.bp_parts(o.get("value"))
         if s is None or d is None:
-            return {"status": None, "basis": None, "basis_text": "", "lo": None, "hi": None}
+            return NO_ASSESSMENT
         status = ("high" if s >= 140 or d >= 90 else "low" if s < 90 or d < 60
                   else "borderline" if s >= 130 or d >= 85 else "normal")
         return {"status": status, "basis": "chung", "basis_text": "ngưỡng chung: dưới 140/90 mmHg (người lớn)",
                 "lo": 90.0, "hi": 140.0}
     rule = GENERIC.get(label, {}).get(_unit(o))
-    if rule and num is not None:
+    if rule and value is not None:
         low, warn, high = rule
-        status = ("high" if high is not None and num >= high else "low" if low is not None and num < low
-                  else "borderline" if warn is not None and num >= warn else "normal")
+        status = ("high" if high is not None and value >= high else "low" if low is not None and value < low
+                  else "borderline" if warn is not None and value >= warn else "normal")
         upper = warn if warn is not None else high
-        parts = [f"từ {_num(low)}" if low is not None else "", f"dưới {_num(upper)}" if upper is not None else ""]
+        parts = [f"từ {num(low)}" if low is not None else "", f"dưới {num(upper)}" if upper is not None else ""]
         note = GENERIC_NOTE.get(label)
-        text = "ngưỡng chung: " + " ".join(p for p in parts if p) + f" {o['value'].get('unit') or ''}".rstrip() \
+        text = "ngưỡng chung: " + " ".join(p for p in parts if p) + f" {labvalues.unit(o.get('value')) or ''}".rstrip() \
             + (f" ({note})" if note else "")
         return {"status": status, "basis": "chung", "basis_text": text, "lo": low, "hi": upper}
-    return {"status": None, "basis": None, "basis_text": "", "lo": None, "hi": None}
+    return NO_ASSESSMENT
 
 
 def _distance(v: float, lo: float | None, hi: float | None) -> float:
@@ -116,16 +94,11 @@ def delta(cur: float | None, prev: float | None, prev_date: str | None, lo, hi, 
         return None
     diff = cur - prev
     if abs(diff) < 1e-9:
-        return {"text": f"không đổi so với {_mmyy(prev_date)}", "dir": "flat", "arrow": "＝"}
+        return {"text": f"không đổi so với {mmyy(prev_date)}", "dir": "flat", "arrow": "＝"}
     d0, d1 = _distance(prev, lo, hi), _distance(cur, lo, hi)
     direction = "better" if d1 < d0 - 1e-9 else "worse" if d1 > d0 + 1e-9 else "flat"
-    mag = f"{abs(diff):.1f}".rstrip("0").rstrip(".").replace(".", ",")
-    return {"text": f"{mag} {unit} so với {_mmyy(prev_date)}".replace("  ", " "), "dir": direction,
+    return {"text": f"{num(round(abs(diff), 1))} {unit} so với {mmyy(prev_date)}".replace("  ", " "), "dir": direction,
             "arrow": "▲" if diff > 0 else "▼"}
-
-
-def _mmyy(iso: str | None) -> str:
-    return f"{iso[5:7]}/{iso[:4]}" if iso and len(iso) >= 7 else "lần trước"
 
 
 def label_for(label: str, status: str | None) -> str:
@@ -135,10 +108,7 @@ def label_for(label: str, status: str | None) -> str:
 
 
 def days_since(iso: str | None, today: date) -> int | None:
-    try:
-        return (today - date.fromisoformat(str(iso)[:10])).days
-    except (TypeError, ValueError):
-        return None
+    return days_between(iso, today)
 
 
 # ------------------------------------------------------------------ gom thành trạng thái của MỘT người
@@ -207,9 +177,9 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     if late:
         reasons.append({"sev": "warning", "icon": "pill", "href": "/nhac-thuoc",
                         "text": f"{len(late)} liều thuốc hôm nay đã quá giờ chưa uống"})
-    soon = (date.fromordinal(today.toordinal() + SOON_DAYS)).isoformat()
+    soon = (today + timedelta(days=SOON_DAYS)).isoformat()
     for a in [a for a in view.get("appointments") or [] if a["date"] <= soon][:2]:
-        reasons.append({"sev": "info", "icon": "calendar", "text": f"Lịch hẹn {_dmy(a['date'])}: {a['what']}"})
+        reasons.append({"sev": "info", "icon": "calendar", "text": f"Lịch hẹn {dmy(a['date'])}: {a['what']}"})
 
     dates = [x["date"] for x in metrics + notable if x.get("date")] + list(view.get("visit_dates") or [])
     last = max(dates) if dates else None
@@ -217,7 +187,7 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     stale_all = age is not None and age > STALE_DAYS
     if stale_all:
         reasons.append({"sev": "info", "icon": "clock",
-                        "text": f"Số liệu gần nhất từ {_dmy(last)} — cập nhật khi có lần khám mới"})
+                        "text": f"Số liệu gần nhất từ {dmy(last)} — cập nhật khi có lần khám mới"})
 
     if out_recent:
         level = "critical"
@@ -241,8 +211,3 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
             "last": last, "late_doses": len(late), "doses_today": len(mine),
             "taken_today": sum(1 for i in mine if i.get("taken"))}
 
-
-def _dmy(iso: str | None) -> str:
-    if not iso or len(iso) < 10:
-        return iso or "?"
-    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"

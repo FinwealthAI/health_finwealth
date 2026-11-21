@@ -10,7 +10,7 @@ import logging
 import re
 from typing import Any
 
-from .. import compact, names
+from .. import compact, fmt, labvalues, names
 
 logger = logging.getLogger(__name__)
 
@@ -145,8 +145,6 @@ ENUMS = {
     "use": {"work": "Cơ quan", "home": "Nhà", "mobile": "Di động", "official": "Chính thức", "temp": "Tạm"},
     "outcome": {"complete": "Hoàn tất", "error": "Lỗi", "partial": "Một phần", "queued": "Trong hàng đợi"},
 }
-INTERP = {"H": "Cao", "HH": "Rất cao", "L": "Thấp", "LL": "Rất thấp", "A": "Bất thường", "AA": "Rất bất thường",
-          "N": "Bình thường", "POS": "Dương tính", "NEG": "Âm tính", "high": "Cao", "low": "Thấp", "normal": "Bình thường"}
 ENCOUNTER_CLASS = {"AMB": "Ngoại trú", "IMP": "Nội trú", "EMER": "Cấp cứu", "VR": "Từ xa", "HH": "Tại nhà",
                    "OBSENC": "Theo dõi", "SS": "Trong ngày", "ACUTE": "Nội trú cấp", "wellness": "Khám định kỳ",
                    "ambulatory": "Ngoại trú", "emergency": "Cấp cứu", "inpatient": "Nội trú"}
@@ -157,33 +155,19 @@ SYSTEMS = {"loinc": "LOINC", "snomed": "SNOMED", "icd-10": "ICD-10", "icd10": "I
 TELECOM = {"phone": "Điện thoại", "email": "Email", "fax": "Fax", "sms": "SMS", "url": "Web"}
 
 
+def system_label(system: str | None) -> str | None:
+    """'http://loinc.org' → LOINC; 'http://hl7.org/fhir/sid/icd-10' → ICD-10; hệ mã lạ → None."""
+    s = (system or "").lower()
+    return next((v for k, v in SYSTEMS.items() if k in s), None)
+
+
 def fmt_date(s: Any) -> str:
-    """'2026-11-12' → 12/11/2026; có giờ → thêm HH:MM; '2026-11' → 11/2026."""
-    if not isinstance(s, str) or not s:
-        return ""
-    m = re.match(r"^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?(?:T(\d{2}):(\d{2}))?", s)
-    if not m:
-        return s
-    y, mo, d, hh, mm = m.groups()
-    if d:
-        out = f"{d}/{mo}/{y}"
-        if hh and (hh, mm) != ("00", "00"):
-            out += f" {hh}:{mm}"
-        return out
-    return f"{mo}/{y}" if mo else y
+    """Ngày/giờ FHIR để đọc: '2026-11-12' → 12/11/2026; có giờ → thêm HH:MM; '2026-11' → 11/2026."""
+    return fmt.dmy(s, empty="", with_time=True)
 
 
 def is_dateish(s: Any) -> bool:
     return isinstance(s, str) and bool(re.match(r"^\d{4}-\d{2}(-\d{2})?(T\d{2}:\d{2}.*)?$", s))
-
-
-def num_text(v: Any) -> str:
-    if isinstance(v, bool):
-        return "Có" if v else "Không"
-    if isinstance(v, float):
-        v = float(f"{v:.6g}")
-        return f"{v:g}".replace(".", ",")
-    return str(v)
 
 
 def concept(cc: dict | None, with_code: bool = True) -> str:
@@ -191,8 +175,7 @@ def concept(cc: dict | None, with_code: bool = True) -> str:
     if not with_code or not cc:
         return text
     for c in cc.get("coding") or []:
-        code, system = c.get("code"), (c.get("system") or "").lower()
-        label = next((v for k, v in SYSTEMS.items() if k in system), None)
+        code, label = c.get("code"), system_label(c.get("system"))
         if code and label and code != text:
             return f"{text} ({label} {code})" if text else f"{label} {code}"
     return text
@@ -202,7 +185,7 @@ def quantity_text(q: dict | None) -> str:
     if not q or q.get("value") is None:
         return ""
     unit = (q.get("unit") or q.get("code") or "").replace("mm[Hg]", "mmHg")
-    return f"{q.get('comparator') or ''}{num_text(q['value'])} {unit}".strip()
+    return f"{q.get('comparator') or ''}{fmt.num(q['value'])} {unit}".strip()
 
 
 def money_text(m: dict | None) -> str:
@@ -210,7 +193,7 @@ def money_text(m: dict | None) -> str:
         return ""
     cur = m.get("currency") or ""
     if cur == "VND":
-        return f"{int(round(m['value'])):,}".replace(",", ".") + " đ"
+        return fmt.vnd(m["value"])
     return f"{m['value']:,.2f}".replace(",", " ").replace(".", ",") + (f" {cur}" if cur else "")
 
 
@@ -243,8 +226,7 @@ def telecom_text(t: dict) -> str:
 
 
 def identifier_text(i: dict) -> str:
-    label = compact.concept_text(i.get("type")) or next(
-        (v for k, v in SYSTEMS.items() if k in (i.get("system") or "").lower()), "")
+    label = compact.concept_text(i.get("type")) or system_label(i.get("system")) or ""
     return f"{label}: {i.get('value')}" if label else str(i.get("value") or "")
 
 
@@ -253,7 +235,7 @@ def enum_text(key: str, v: str) -> str:
 
 
 # ------------------------------------------------------------------ dựng các dòng hiển thị
-class Ctx:
+class LinkContext:
     """sid để dựng link tham chiếu; labels: id → nhãn của bản ghi được trỏ tới (đã tra trước)."""
 
     def __init__(self, sid: str, labels: dict[str, str] | None = None):
@@ -262,14 +244,14 @@ class Ctx:
 
     def link(self, ref: dict) -> dict:
         rid, rtype = ref_id(ref), ref_type(ref)
-        text = ref.get("display") or (self.labels.get(rid) if rid else None) or TYPE_NAME.get(rtype or "", "") or "Bản ghi liên quan"
+        text = ref.get("display") or (self.labels.get(rid) if rid else None) or TYPE_LABEL.get(rtype or "", "") or "Bản ghi liên quan"
         if not rid:
             return {"text": text}
-        is_prac = rtype == "Practitioner" or (self.labels.get(rid, "").startswith(TYPE_NAME["Practitioner"]))
+        is_prac = rtype == "Practitioner" or (self.labels.get(rid, "").startswith(TYPE_LABEL["Practitioner"]))
         return {"text": text, "href": f"/bac-si/ban-ghi/{self.sid}/{rid}" if is_prac else f"/ban-ghi/{self.sid}/{rid}"}
 
 
-def parts_of(value: Any, key: str, c: Ctx) -> list[dict]:
+def parts_of(value: Any, key: str, c: LinkContext) -> list[dict]:
     """Một giá trị FHIR bất kỳ → danh sách mảnh {text, href?} (đoán theo hình dạng dữ liệu)."""
     if value is None or value == "" or value == [] or value == {}:
         return []
@@ -281,7 +263,7 @@ def parts_of(value: Any, key: str, c: Ctx) -> list[dict]:
     if isinstance(value, bool):
         return [{"text": "Có" if value else "Không"}]
     if isinstance(value, (int, float)):
-        return [{"text": num_text(value)}]
+        return [{"text": fmt.num(value)}]
     if isinstance(value, str):
         if is_dateish(value):
             return [{"text": fmt_date(value)}]
@@ -294,7 +276,7 @@ def parts_of(value: Any, key: str, c: Ctx) -> list[dict]:
         txt = concept(value)
         if key in ("interpretation",):
             codes = compact.concept_codes(value)
-            txt = INTERP.get(codes[0], txt) if codes else txt
+            txt = (labvalues.interp_label(codes[0]) or txt) if codes else txt
         elif key.lower().endswith("status") or key in ("criticality", "severity"):
             code = compact.status_code(value)
             txt = enum_text(key, code) if code else txt
@@ -341,14 +323,16 @@ def parts_of(value: Any, key: str, c: Ctx) -> list[dict]:
 SKIP_KEYS = {"id", "meta", "text", "resourceType", "extension", "modifierExtension", "implicitRules", "language",
              "contained", "subject", "patient", "data", "fullUrl", "request"}
 
-TYPE_NAME = {
-    "Encounter": "Lần khám", "Condition": "Chẩn đoán", "Observation": "Chỉ số", "MedicationRequest": "Đơn thuốc",
-    "MedicationStatement": "Thuốc đang dùng", "Medication": "Thuốc", "DiagnosticReport": "Phiếu kết quả",
-    "Procedure": "Thủ thuật", "Immunization": "Tiêm chủng", "DocumentReference": "Tài liệu", "Media": "Hình ảnh",
-    "AllergyIntolerance": "Dị ứng", "Patient": "Người bệnh", "Organization": "Cơ sở y tế",
-    "Practitioner": "Bác sĩ / nhân viên y tế", "PractitionerRole": "Vai trò nhân viên y tế", "Location": "Địa điểm",
-    "Appointment": "Lịch hẹn", "CarePlan": "Kế hoạch điều trị", "CareTeam": "Nhóm điều trị", "Goal": "Mục tiêu",
-    "Coverage": "Bảo hiểm", "Claim": "Hồ sơ thanh toán bảo hiểm", "ExplanationOfBenefit": "Giải trình quyền lợi",
+# Tên tiếng Việt của từng loại hồ sơ FHIR — MỘT bảng cho mọi trang (dòng thời gian, bản ghi, nguồn, bảng điều khiển)
+TYPE_LABEL = {
+    "Encounter": "Lần khám", "Condition": "Chẩn đoán", "Observation": "Chỉ số / xét nghiệm",
+    "MedicationRequest": "Đơn thuốc", "MedicationStatement": "Thuốc đang dùng", "Medication": "Thuốc",
+    "DiagnosticReport": "Phiếu kết quả", "Procedure": "Thủ thuật", "Immunization": "Tiêm chủng",
+    "DocumentReference": "Tài liệu", "Media": "Hình ảnh", "AllergyIntolerance": "Dị ứng", "Patient": "Người bệnh",
+    "Organization": "Cơ sở y tế", "Practitioner": "Bác sĩ / nhân viên y tế",
+    "PractitionerRole": "Vai trò nhân viên y tế", "Location": "Địa điểm", "Appointment": "Lịch hẹn",
+    "CarePlan": "Kế hoạch điều trị", "CareTeam": "Nhóm điều trị", "Goal": "Mục tiêu", "Coverage": "Bảo hiểm",
+    "Claim": "Hồ sơ thanh toán bảo hiểm (kiểu Mỹ)", "ExplanationOfBenefit": "Giải trình quyền lợi bảo hiểm (kiểu Mỹ)",
     "ServiceRequest": "Chỉ định", "Binary": "Tệp", "Specimen": "Mẫu bệnh phẩm", "Device": "Thiết bị",
     "ImagingStudy": "Ảnh chẩn đoán", "Provenance": "Nguồn gốc dữ liệu", "Composition": "Văn bản tổng hợp",
 }
@@ -422,11 +406,11 @@ def _observation_value(raw: dict) -> list[dict]:
     for k in ("valueQuantity", "valueCodeableConcept", "valueString", "valueInteger", "valueBoolean", "valueRange",
               "valueRatio", "valuePeriod", "valueDateTime"):
         if k in raw:
-            return parts_of(raw[k], k, Ctx(""))
+            return parts_of(raw[k], k, LinkContext(""))
     lines = []
     for comp in raw.get("component") or []:
         name = concept(comp.get("code"), with_code=False)
-        val = next((parts_of(comp[k], k, Ctx("")) for k in comp if k.startswith("value")), [])
+        val = next((parts_of(comp[k], k, LinkContext("")) for k in comp if k.startswith("value")), [])
         if val:
             lines.append({"text": f"{name}: " + "; ".join(p["text"] for p in val)})
     return lines
@@ -446,7 +430,7 @@ def _dosage(raw: dict) -> list[dict]:
                 bits.append(q)
         if rep.get("frequency") and rep.get("period"):
             unit = {"d": "ngày", "h": "giờ", "wk": "tuần", "mo": "tháng"}.get(rep.get("periodUnit"), rep.get("periodUnit", ""))
-            bits.append(f"{rep['frequency']} lần / {num_text(rep['period'])} {unit}".replace("/ 1 ", "/ "))
+            bits.append(f"{rep['frequency']} lần / {fmt.num(rep['period'])} {unit}".replace("/ 1 ", "/ "))
         if d.get("asNeededBoolean"):
             bits.append("khi cần")
         if bits:
@@ -475,7 +459,7 @@ def _immunization_dose(raw: dict) -> list[dict]:
     return out
 
 
-def _care_team(raw: dict, c: Ctx) -> list[dict]:
+def _care_team(raw: dict, c: LinkContext) -> list[dict]:
     out = []
     for p in raw.get("participant") or []:
         who = parts_of(p.get("member"), "member", c)
@@ -508,7 +492,7 @@ def _items(raw: dict) -> list[dict]:
     return out
 
 
-def _encounter_participants(raw: dict, c: Ctx) -> list[dict]:
+def _encounter_participants(raw: dict, c: LinkContext) -> list[dict]:
     out = []
     for p in raw.get("participant") or []:
         ind = p.get("individual")
@@ -622,7 +606,7 @@ FIELDS: dict[str, list[tuple[Any, str]]] = {
 
 def describe(raw: dict, sid: str, labels: dict[str, str] | None = None) -> list[dict]:
     """→ [{label, parts:[{text, href?}], multi}] theo thứ tự trong FIELDS (loại lạ: mọi trường cấp một)."""
-    c = Ctx(sid, labels)
+    c = LinkContext(sid, labels)
     rtype = raw.get("resourceType", "")
     spec = FIELDS.get(rtype)
     rows: list[dict] = []
@@ -659,7 +643,7 @@ def title_of(raw: dict, row: dict | None = None) -> str:
         kind = CLAIM_KIND.get((compact.status_code(raw.get("type")) or "").lower())
         if kind:
             when = fmt_date(((raw.get("billablePeriod") or {}).get("start") or raw.get("created") or "")[:10])
-            return f"{TYPE_NAME[t]} — {kind}" + (f" · {when}" if when else "")
+            return f"{TYPE_LABEL[t]} — {kind}" + (f" · {when}" if when else "")
     for key in ("code", "vaccineCode", "medicationCodeableConcept", "type"):
         v = raw.get(key)
         if isinstance(v, list):
@@ -677,7 +661,7 @@ def title_of(raw: dict, row: dict | None = None) -> str:
         desc = compact.concept_text(desc)
     if desc and isinstance(desc, str):
         return desc[:120]
-    return (row or {}).get("sort_title") or TYPE_NAME.get(t, t)
+    return (row or {}).get("sort_title") or TYPE_LABEL.get(t, t)
 
 
 def ref_label(row: dict) -> str:
@@ -686,7 +670,7 @@ def ref_label(row: dict) -> str:
     raw = row.get("resource_raw") or {}
     name = title_of(raw, row)
     when = fmt_date((row.get("sort_date") or "")[:10])
-    base = TYPE_NAME.get(t, t)
+    base = TYPE_LABEL.get(t, t)
     if name and name != base:
         return f"{base}: {name}" + (f" · {when}" if when and t in ("Encounter", "DiagnosticReport") else "")
     return f"{base}{f' · {when}' if when else ''}"

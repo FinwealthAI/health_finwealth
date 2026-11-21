@@ -1,9 +1,10 @@
 from datetime import date
 
-from health_finwealth.vn_import import loinc_vn
+from health_finwealth.analytes import loinc_for
+from health_finwealth.labvalues import parse_range, to_number
 from health_finwealth.vn_import.fhir import build_bundle, member_patient_id
 from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.validate import normalize, parse_reference, to_number
+from health_finwealth.vn_import.validate import normalize
 
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 
@@ -15,29 +16,29 @@ def _doc(**kw):
 
 
 def test_loinc_depends_on_unit_and_skips_urine():
-    assert loinc_vn.lookup("Glucose (lúc đói)", "mmol/L")[0] == "14749-6"
-    assert loinc_vn.lookup("Glucose", "mg/dL")[0] == "2345-7"
-    assert loinc_vn.lookup("Đường huyết", "mmol/l")[0] == "14749-6"
-    assert loinc_vn.lookup("Glucose niệu", None) is None
-    assert loinc_vn.lookup("Glucose", "mmol/L", group="Nước tiểu") is None
-    assert loinc_vn.lookup("Xét nghiệm lạ", "U/L") is None
+    assert loinc_for("Glucose (lúc đói)", "mmol/L")[0] == "14749-6"
+    assert loinc_for("Glucose", "mg/dL")[0] == "2345-7"
+    assert loinc_for("Đường huyết", "mmol/l")[0] == "14749-6"
+    assert loinc_for("Glucose niệu", None) is None
+    assert loinc_for("Glucose", "mmol/L", group="Nước tiểu") is None
+    assert loinc_for("Xét nghiệm lạ", "U/L") is None
 
 
 def test_hyphenated_test_code_is_not_cut_to_its_parent():
     # Yersin 24/12/2021: "AFP-L3" (tỷ lệ %) từng bị cắt ở dấu gạch thành "AFP" và nhận mã AFP 1834-1
-    assert loinc_vn.lookup("AFP-L3", "%") is None
-    assert loinc_vn.lookup("AFP", "ng/mL")[0] == "1834-1"
-    assert loinc_vn.lookup("HbA1c - máu toàn phần", "%")[0] == "4548-4"      # gạch + chú thích thì vẫn cắt
-    assert loinc_vn.lookup("Glucose - lúc đói", "mmol/L")[0] == "14749-6"
+    assert loinc_for("AFP-L3", "%") is None
+    assert loinc_for("AFP", "ng/mL")[0] == "1834-1"
+    assert loinc_for("HbA1c - máu toàn phần", "%")[0] == "4548-4"      # gạch + chú thích thì vẫn cắt
+    assert loinc_for("Glucose - lúc đói", "mmol/L")[0] == "14749-6"
 
 
 def test_rdw_sd_and_cv_get_distinct_codes():
     # "RDW - SD" từng bị cắt ở dấu gạch thành "rdw" và nhận nhầm mã 788-0 của RDW-CV
     for name in ("RDW - SD", "RDW-SD", "rdw sd", "- RDW - SD"):
-        assert loinc_vn.lookup(name, "fL")[0] == "21000-5", name
+        assert loinc_for(name, "fL")[0] == "21000-5", name
     for name in ("RDW - CV", "RDW-CV", "RDW"):
-        assert loinc_vn.lookup(name, "%")[0] == "788-0", name
-    assert loinc_vn.lookup("HbA1c - máu toàn phần", "%")[0] == "4548-4"
+        assert loinc_for(name, "%")[0] == "788-0", name
+    assert loinc_for("HbA1c - máu toàn phần", "%")[0] == "4548-4"
 
 
 def test_rdw_sd_and_cv_not_reported_as_duplicates():
@@ -53,9 +54,9 @@ def test_rdw_sd_and_cv_not_reported_as_duplicates():
 def test_vietnamese_decimal_comma_and_ranges():
     assert to_number("8,4") == 8.4
     assert to_number("1.234,5") is None          # mơ hồ → để người soát
-    assert parse_reference("3,9 - 6,4") == (3.9, 6.4)
-    assert parse_reference("< 5,2") == (None, 5.2)
-    assert parse_reference("> 0,9") == (0.9, None)
+    assert parse_range("3,9 - 6,4") == (3.9, 6.4)
+    assert parse_range("< 5,2") == (None, 5.2)
+    assert parse_range("> 0,9") == (0.9, None)
 
 
 def test_flag_contradicting_numbers_is_flagged_for_review():
@@ -183,11 +184,10 @@ def test_scientific_notation_viral_load_is_a_number():
     # BV Y Dược Sài Gòn 17/07/2023: "HBV tải lượng real-time PCR 9.2E+5 IU/mL"
     doc = _doc(lab_results=[{"name": "HBV tải lượng real-time PCR", "value": "9.2E+5", "unit": "IU/mL"}])
     norm = normalize(doc, MEMBER, today=date(2026, 11, 21))
-    assert norm.labs[0].number == 920000 and not any("không đọc được thành số" in w.text for w in norm.warnings)
+    assert norm.labs[0].number == 920000 and not any("không đọc được thành số" in w.message for w in norm.warnings)
 
 
 def test_vaginal_smear_cells_get_no_blood_loinc():
-    from health_finwealth.vn_import import loinc_vn
-    assert loinc_vn.lookup("Bạch cầu (soi tươi)", None, "Soi tươi dịch âm đạo") is None
-    assert loinc_vn.lookup("Hồng cầu", None, "Sản phụ khoa - Soi tươi") is None
-    assert loinc_vn.lookup("WBC", "K/µL", "Huyết học") is not None
+    assert loinc_for("Bạch cầu (soi tươi)", None, "Soi tươi dịch âm đạo") is None
+    assert loinc_for("Hồng cầu", None, "Sản phụ khoa - Soi tươi") is None
+    assert loinc_for("WBC", "K/µL", "Huyết học") is not None

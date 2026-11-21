@@ -16,17 +16,18 @@ import sys
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
-from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from .errors import StoreError
-from .config import Settings
-from .store.local import LocalStore
 from . import ledger
-from .records import HealthRecords, MemberNotFound, public_member, resolve_member
+from .config import Settings
+from .errors import USER_ERRORS, ImportFailed, StoreError
+from .fmt import vnd
+from .records import HealthRecords, public_member
+from .store.local import LocalStore
 from .vn_import import extract_ai, importer
 from .vn_import.schema import ExtractedDocument
+from .vn_import.validate import is_blocking
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ def build_server(settings: Settings) -> MCPServer:
     async def guarded(coro):
         try:
             return await coro
-        except (StoreError, MemberNotFound, ValueError, extract_ai.ExtractionError) as exc:
+        except USER_ERRORS as exc:
             return {"error": str(exc)}
 
     @mcp.tool(annotations=READ_ONLY)
@@ -98,8 +99,9 @@ def build_server(settings: Settings) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_health_overview(member: str) -> dict:
-        """Tổng quan sức khoẻ một người: bệnh đang có, thuốc đang dùng, dị ứng, chỉ số sinh tồn
-        và xét nghiệm MỚI NHẤT của từng loại, các lần khám gần đây, tiêm chủng.
+        """Tổng quan sức khoẻ một người: bệnh đang có (active_conditions — tình trạng active/tái phát, chưa khỏi),
+        chẩn đoán của các lần khám gần đây (recent_visit_diagnoses — phiếu không ghi tình trạng), thuốc còn dùng, dị ứng,
+        chỉ số sinh tồn và xét nghiệm MỚI NHẤT của từng loại, các lần khám gần đây, tiêm chủng.
 
         Args:
             member: id thành viên hoặc một phần tên (không cần dấu).
@@ -167,7 +169,7 @@ def build_server(settings: Settings) -> MCPServer:
         member = await importer.resolve_target_member(records, member_ref, new_member)
         draft = importer.create_draft(doc, member, files, mode=mode, meta=meta, owner=await owner())
         return {"draft_id": draft["id"], "preview_markdown": importer.preview(draft),
-                "blocking_warnings": [w["message"] for w in draft["warnings"] if w["level"] == "nghiem_trong"],
+                "blocking_warnings": [w["message"] for w in draft["warnings"] if is_blocking(w)],
                 "next": "Cho người dùng xem preview_markdown. Chỉ gọi commit_import khi họ đồng ý."}
 
     @mcp.tool(annotations=DRAFT_ONLY)
@@ -187,11 +189,11 @@ def build_server(settings: Settings) -> MCPServer:
             sent = []
             for f in upload_files or []:
                 if len(f.content_base64) > importer.MAX_FILE_BYTES * 4 // 3 + 4:   # chặn trước khi giải mã vào RAM
-                    raise importer.ImportError_(f"File quá lớn (>{importer.MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
+                    raise ImportFailed(f"File quá lớn (>{importer.MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
                 try:
                     sent.append((f.name, base64.b64decode(f.content_base64, validate=True)))
                 except (binascii.Error, ValueError) as exc:
-                    raise importer.ImportError_(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
+                    raise ImportFailed(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
             paths = importer.check_files(source_files) + importer.save_uploads(sent)
             return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
         return await guarded(run())
@@ -236,8 +238,9 @@ def build_server(settings: Settings) -> MCPServer:
 
     # ------------------------------------------------------------------ bảo hiểm & bồi thường
     async def _member_identity(member: str) -> tuple[dict, str]:
-        m = resolve_member(await records.members(), member)
-        return m, ledger.member_key(m["name"], m.get("birth_date"), await owner())
+        await owner()   # MCP chưa gắn tài khoản → báo rõ trước khi tra
+        m = await records.member(member)
+        return m, records.ledger_key(m)
 
     @mcp.tool(annotations=WRITES)
     async def set_insurance(member: str, kind: Literal["bhyt", "tu_nhan"], insurer: str,
@@ -280,7 +283,7 @@ def build_server(settings: Settings) -> MCPServer:
                 for c in covs:
                     left = [x for x in ledger.private_limit_left(conn, c["member_key"]) if x["coverage_id"] == c["id"]]
                     if c["kind"] == "tu_nhan" and left:
-                        c["limit_left_this_year"] = ledger.vnd(left[0]["left"])
+                        c["limit_left_this_year"] = vnd(left[0]["left"])
                 return {"coverages": covs}
         return await guarded(run())
 
@@ -325,7 +328,7 @@ def build_server(settings: Settings) -> MCPServer:
             key = (await _member_identity(member))[1] if member else None
             with ledger.connect() as conn:
                 s = ledger.money_summary(conn, year, key, owner=await owner())
-                return {**s, "formatted": {k: ledger.vnd(v) for k, v in s.items() if k != "year"}}
+                return {**s, "formatted": {k: vnd(v) for k, v in s.items() if k != "year"}}
         return await guarded(run())
 
     @mcp.tool(annotations=DRAFT_ONLY)
@@ -337,6 +340,16 @@ def build_server(settings: Settings) -> MCPServer:
         return await guarded(run())
 
     return mcp
+
+
+def http_app(settings: Settings):
+    """MCP qua Streamable HTTP (dùng cho cả `server --http` lẫn dịch vụ web gắn MCP ở /mcp): chặn host lạ (421), nhận
+    request lớn (file gửi kèm base64). Chưa bọc BearerAuth — nơi gọi bọc."""
+    from mcp.server.transport_security import TransportSecuritySettings
+    return build_server(settings).streamable_http_app(
+        stateless_http=True, json_response=True, host=settings.http_host,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=settings.mcp_hosts),
+        max_request_body_size=importer.MCP_MAX_REQUEST_BYTES)
 
 
 class BearerAuth:
@@ -364,26 +377,19 @@ def main(argv: list[str] | None = None) -> None:
     # stdio dùng stdout cho giao thức — log phải ra stderr
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = Settings.from_env()
-    mcp = build_server(settings)
 
     if not args.http:
-        mcp.run("stdio")
+        build_server(settings).run("stdio")
         return
 
     if not settings.mcp_auth_token:
         raise SystemExit("Chế độ --http cần MCP_AUTH_TOKEN (chuỗi ngẫu nhiên) trong mcp/.env")
     import uvicorn
 
-    hosts = settings.allowed_hosts or [f"{settings.http_host}:{settings.http_port}"]
-    app = mcp.streamable_http_app(
-        stateless_http=True,
-        json_response=True,
-        host=settings.http_host,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts),
-        max_request_body_size=importer.MCP_MAX_REQUEST_BYTES,
-    )
-    logger.info("[health_finwealth] HTTP tại http://%s:%d/mcp (host cho phép: %s)", settings.http_host, settings.http_port, hosts)
-    uvicorn.run(BearerAuth(app, settings.mcp_auth_token), host=settings.http_host, port=settings.http_port, log_level="info")
+    logger.info("[health_finwealth] HTTP tại http://%s:%d/mcp (host cho phép: %s)", settings.http_host, settings.http_port,
+                settings.mcp_hosts)
+    uvicorn.run(BearerAuth(http_app(settings), settings.mcp_auth_token), host=settings.http_host, port=settings.http_port,
+                log_level="info")
 
 
 if __name__ == "__main__":

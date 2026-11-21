@@ -11,33 +11,37 @@ MCP / dòng lệnh: theo cấu hình:
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
+from ..config import env, env_flag
+from ..errors import ExtractionError
 from . import extract_gemini, extract_local, extract_openrouter
-from .extract_gemini import ExtractionError
 from .schema import ExtractedDocument
 
 __all__ = ["ExtractionError", "available", "default_choice", "extract", "provider", "providers"]
 IDS = ("local", "openrouter", "gemini")
 
 
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
-
-
 def _or_model() -> str:
-    return os.environ.get("OPENROUTER_MODEL", "").strip() or extract_openrouter.DEFAULT_MODEL
+    return env("OPENROUTER_MODEL") or extract_openrouter.DEFAULT_MODEL
+
+
+def _gemini_key() -> str:
+    return env("GEMINI_API_KEY") or env("GOOGLE_API_KEY")
+
+
+def _gemini_model() -> str:
+    return env("VN_IMPORT_MODEL") or extract_gemini.DEFAULT_MODEL
 
 
 def provider() -> str | None:
     """Theo CẤU HÌNH (MCP, dòng lệnh): 'local' | 'openrouter' | 'gemini' | None."""
-    chosen = os.environ.get("VN_IMPORT_PROVIDER", "").strip().lower()
-    has_local = bool(os.environ.get("LOCAL_LLM_MODEL", "").strip() or os.environ.get("LOCAL_LLM_URL", "").strip())
+    chosen = env("VN_IMPORT_PROVIDER").lower()
+    has_local = bool(env("LOCAL_LLM_MODEL") or env("LOCAL_LLM_URL"))
     if chosen == "local" or (not chosen and has_local):
         return "local"
-    has_or = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
-    has_gm = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    has_or = bool(env("OPENROUTER_API_KEY"))
+    has_gm = bool(_gemini_key())
     if chosen == "openrouter":
         return "openrouter" if has_or else None
     if chosen == "gemini":
@@ -56,7 +60,7 @@ def label(p: str | None = None) -> str:
     if p == "openrouter":
         return f"OpenRouter · {_or_model()}"
     if p == "gemini":
-        return f"Gemini · {os.environ.get('VN_IMPORT_MODEL') or extract_gemini.DEFAULT_MODEL}"
+        return f"Gemini · {_gemini_model()}"
     return ""
 
 
@@ -66,16 +70,16 @@ def providers() -> list[dict]:
     ok, model, note = extract_local.probe()
     out = [{"id": "local", "title": "Model trên máy này", "model": model or "LM Studio", "available": ok, "private": True,
             "note": note or "Ảnh phiếu không rời khỏi máy · khoảng 1–2 phút mỗi phiếu"}]
-    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+    if env("OPENROUTER_API_KEY"):
         m = _or_model()
-        free, allow = m.endswith(":free"), _flag("OPENROUTER_ALLOW_DATA_COLLECTION")
+        free, allow = m.endswith(":free"), env_flag("OPENROUTER_ALLOW_DATA_COLLECTION")
         note = ("Miễn phí · nhà cung cấp CÓ THỂ dùng dữ liệu phiếu để huấn luyện" if free and allow else
                 "Bản miễn phí chỉ chạy khi cho phép dùng dữ liệu (OPENROUTER_ALLOW_DATA_COLLECTION=1)" if free else
                 "Trả phí theo lượt · yêu cầu không lưu dữ liệu")
         out.append({"id": "openrouter", "title": "OpenRouter", "model": m, "available": not free or allow,
                     "private": False, "note": note + (" · khoảng 30–60 giây" if not free or allow else "")})
-    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
-        out.append({"id": "gemini", "title": "Gemini", "model": os.environ.get("VN_IMPORT_MODEL") or extract_gemini.DEFAULT_MODEL,
+    if _gemini_key():
+        out.append({"id": "gemini", "title": "Gemini", "model": _gemini_model(),
                     "available": True, "private": False, "note": "API trả phí của Google · không dùng dữ liệu để huấn luyện"})
     return out
 

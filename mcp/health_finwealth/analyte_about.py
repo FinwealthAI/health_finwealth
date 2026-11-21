@@ -28,6 +28,16 @@ _CELLS = {
                                                "trùng nặng, viêm, mang thai hoặc bệnh tuỷ xương."),
 }
 
+# câu dùng cho cả chỉ số chuẩn (ABOUT) lẫn mẫu tên của biến thể chưa vào danh mục (PATTERNS: bilirubin gián tiếp…)
+_BILI = ("Sắc tố vàng sinh ra khi hồng cầu già bị phá huỷ, được gan xử lý và thải qua mật. Tăng gây vàng da — do bệnh "
+         "gan, tắc mật hoặc tan máu.")
+_ALBUMIN = "Đạm chính trong máu, do gan sản xuất. Thấp khi suy dinh dưỡng, bệnh gan mạn hoặc mất đạm qua thận."
+_PROTEIN = ("Tổng lượng đạm trong máu (albumin và globulin). Phản ánh dinh dưỡng, chức năng gan và tình trạng viêm.")
+_FERRITIN = "Lượng sắt dự trữ trong cơ thể. Thấp là thiếu sắt; cao có thể do viêm, bệnh gan hoặc ứ sắt."
+_IRON = "Lượng sắt lưu hành trong máu; dao động trong ngày, nên đọc cùng ferritin."
+_CEA = ("Dấu ấn ung thư (hay dùng theo dõi ung thư đại trực tràng). Cũng tăng ở người hút thuốc, viêm; một mình không "
+        "dùng để chẩn đoán.")
+
 ABOUT: dict[str, str] = {
     # ---- huyết học
     "wbc": "Số lượng bạch cầu — tế bào chống nhiễm trùng. Tăng thường gặp khi nhiễm trùng, viêm; giảm có thể do nhiễm "
@@ -110,6 +120,13 @@ ABOUT: dict[str, str] = {
            "tiền liệt — chỉ là xét nghiệm tầm soát, một mình không đủ để chẩn đoán.",
     "afp": "Alpha-fetoprotein — dấu ấn hỗ trợ tầm soát ung thư gan, hay làm cho người viêm gan B/C hoặc xơ gan, đọc "
            "cùng siêu âm gan. Cũng tăng khi mang thai hoặc viêm gan đang hoạt động.",
+    "cea": _CEA,
+    "bili-t": _BILI,
+    "bili-d": _BILI + " Bilirubin trực tiếp tăng nổi bật gợi ý tắc mật hoặc bệnh gan.",
+    "albumin": _ALBUMIN,
+    "protein-t": _PROTEIN,
+    "ferritin": _FERRITIN,
+    "iron": _IRON,
     # ---- viêm gan
     "hbsag": "Kháng nguyên bề mặt của virus viêm gan B. Dương tính nghĩa là đang nhiễm virus viêm gan B; dương tính "
              "quá 6 tháng là viêm gan B mạn.",
@@ -190,30 +207,21 @@ for _k, (_cell, _txt) in _CELLS.items():
     ABOUT[f"{_k}-pct"] = f"Tỷ lệ {_cell} trong tổng số bạch cầu — {_txt}"
     ABOUT[f"{_k}-abs"] = f"Số lượng {_cell} trong máu (tỷ lệ % nhân tổng bạch cầu) — {_txt}"
 
-# ---- chỉ số sinh tồn: theo mã LOINC
-VITALS: dict[str, str] = {
-    "85354-9": "Áp lực máu lên thành mạch: số trên (tâm thu) khi tim co, số dưới (tâm trương) khi tim nghỉ. Dưới "
+# ---- chỉ số sinh tồn: theo loại (analytes.VITALS — nhận theo mã hoặc tên)
+VITAL_ABOUT: dict[str, str] = {
+    "huyet_ap": "Áp lực máu lên thành mạch: số trên (tâm thu) khi tim co, số dưới (tâm trương) khi tim nghỉ. Dưới "
                "130/85 mmHg là bình thường, 130–139/85–89 bình thường cao, từ 140/90 (đo tại phòng khám) là tăng "
                "huyết áp.",
-    "39156-5": "Chỉ số khối cơ thể = cân nặng (kg) ÷ chiều cao² (m). Theo chuẩn người châu Á: dưới 18,5 gầy, "
+    "bmi": "Chỉ số khối cơ thể = cân nặng (kg) ÷ chiều cao² (m). Theo chuẩn người châu Á: dưới 18,5 gầy, "
                "18,5–22,9 bình thường, 23–24,9 thừa cân, từ 25 béo phì.",
-    "29463-7": "Cân nặng cơ thể. Quan trọng là xu hướng theo thời gian; sụt cân nhanh không rõ lý do nên đi khám.",
-    "8302-2": "Chiều cao. Ở trẻ em dùng so với biểu đồ tăng trưởng theo tuổi; ở người lớn dùng để tính BMI.",
-    "8867-4": "Mạch — số lần tim đập mỗi phút. Người lớn lúc nghỉ thường 60–100 lần/phút; trẻ nhỏ nhanh hơn.",
-    "8310-5": "Thân nhiệt. Bình thường khoảng 36–37,5 °C (đo nách thấp hơn đo miệng, hậu môn); từ 38 °C trở lên là sốt.",
-    "9279-1": "Nhịp thở — số lần thở mỗi phút. Người lớn lúc nghỉ thường 12–20 lần/phút; trẻ nhỏ thở nhanh hơn.",
-    "59408-5": "SpO₂ — độ bão hoà oxy trong máu (kẹp ngón tay). Bình thường từ 95% trở lên.",
-    "8280-0": "Vòng bụng (vòng eo) — đánh giá mỡ nội tạng. Người châu Á: nam từ 90 cm, nữ từ 80 cm là béo bụng.",
+    "can_nang": "Cân nặng cơ thể. Quan trọng là xu hướng theo thời gian; sụt cân nhanh không rõ lý do nên đi khám.",
+    "chieu_cao": "Chiều cao. Ở trẻ em dùng so với biểu đồ tăng trưởng theo tuổi; ở người lớn dùng để tính BMI.",
+    "mach": "Mạch — số lần tim đập mỗi phút. Người lớn lúc nghỉ thường 60–100 lần/phút; trẻ nhỏ nhanh hơn.",
+    "nhiet_do": "Thân nhiệt. Bình thường khoảng 36–37,5 °C (đo nách thấp hơn đo miệng, hậu môn); từ 38 °C trở lên là sốt.",
+    "nhip_tho": "Nhịp thở — số lần thở mỗi phút. Người lớn lúc nghỉ thường 12–20 lần/phút; trẻ nhỏ thở nhanh hơn.",
+    "spo2": "SpO₂ — độ bão hoà oxy trong máu (kẹp ngón tay). Bình thường từ 95% trở lên.",
+    "vong_bung": "Vòng bụng (vòng eo) — đánh giá mỡ nội tạng. Người châu Á: nam từ 90 cm, nữ từ 80 cm là béo bụng.",
 }
-VITALS["55284-4"] = VITALS["85354-9"]
-VITALS["2708-6"] = VITALS["59408-5"]
-_VITAL_NAMES = [
-    (r"huyet ap|blood pressure", "85354-9"), (r"\bbmi\b|body mass", "39156-5"),
-    (r"can nang|body weight", "29463-7"), (r"chieu cao|body height", "8302-2"),
-    (r"^mach\b|nhip tim|heart rate|pulse", "8867-4"), (r"nhiet do|temperature", "8310-5"),
-    (r"nhip tho|respiratory rate", "9279-1"), (r"spo2|bao hoa oxy", "59408-5"), (r"vong bung|vong eo|waist", "8280-0"),
-]
-
 _POST_BD = (" Kết quả đo lại sau khi xịt thuốc giãn phế quản: cải thiện rõ (FEV1 tăng từ 12% và 200 mL) gợi ý "
             "tắc nghẽn có hồi phục, hay gặp ở hen.")
 
@@ -288,19 +296,15 @@ PATTERNS: list[tuple[str, str]] = [
     # gan, dấu ấn khác
     (r"m2bpgi|mac-2", "Dấu ấn xơ hoá gan đo trong máu. Giúp ước lượng mức độ xơ hoá gan ở người viêm gan B, C hoặc gan "
                       "nhiễm mỡ mà không cần sinh thiết."),
-    (r"bilirubin", "Sắc tố vàng sinh ra khi hồng cầu già bị phá huỷ, được gan xử lý và thải qua mật. Tăng gây vàng da — "
-                   "do bệnh gan, tắc mật hoặc tan máu."),
-    (r"^albumin\b", "Đạm chính trong máu, do gan sản xuất. Thấp khi suy dinh dưỡng, bệnh gan mạn hoặc mất đạm qua thận."),
-    (r"protein toan phan|total protein", "Tổng lượng đạm trong máu (albumin và globulin). Phản ánh dinh dưỡng, chức "
-                                         "năng gan và tình trạng viêm."),
-    (r"ferritin", "Lượng sắt dự trữ trong cơ thể. Thấp là thiếu sắt; cao có thể do viêm, bệnh gan hoặc ứ sắt."),
-    (r"\bsat huyet thanh\b|serum iron|^sat\b|^iron\b", "Lượng sắt lưu hành trong máu; dao động trong ngày, nên đọc "
-                                                        "cùng ferritin."),
+    (r"bilirubin", _BILI),
+    (r"^albumin\b", _ALBUMIN),
+    (r"protein toan phan|total protein", _PROTEIN),
+    (r"ferritin", _FERRITIN),
+    (r"\bsat huyet thanh\b|serum iron|^sat\b|^iron\b", _IRON),
     (r"toc do (mau )?lang|mau lang|\besr\b", "Tốc độ lắng máu — tăng khi có viêm, nhiễm trùng hoặc thiếu máu; không chỉ "
                                              "ra nguyên nhân."),
     (r"nhom mau|\babo\b|\brh\b", "Nhóm máu hệ ABO và Rh — cần biết khi truyền máu, phẫu thuật, mang thai."),
-    (r"\bcea\b", "Dấu ấn ung thư (hay dùng theo dõi ung thư đại trực tràng). Cũng tăng ở người hút thuốc, viêm; một "
-                 "mình không dùng để chẩn đoán."),
+    (r"\bcea\b", _CEA),
     (r"ca ?19-9", "Dấu ấn ung thư (tuỵ, đường mật, dạ dày). Cũng tăng khi viêm tuỵ, tắc mật; một mình không dùng để "
                   "chẩn đoán."),
     (r"ca ?125", "Dấu ấn ung thư buồng trứng. Cũng tăng khi hành kinh, lạc nội mạc tử cung, viêm; một mình không dùng "
@@ -316,20 +320,12 @@ def about(o: dict) -> str | None:
     if a and a.id in ABOUT:
         return ABOUT[a.id]
     name = fold(o.get("name"))
-    code = o.get("code")
-    if code in VITALS:
-        return VITALS[code]
+    vital = analytes.vital_of(o)
+    if vital and (o.get("code") or o.get("category") == "vital-signs"):   # theo tên: chỉ khi phiếu ghi là sinh tồn
+        return VITAL_ABOUT.get(vital.kind)
     if o.get("category") == "vital-signs":
-        for pat, c in _VITAL_NAMES:
-            if re.search(pat, name):
-                return VITALS[c]
         return None
     for rx, text in _PATTERNS:
         if rx.search(name):
             return text + (_POST_BD if "sau dan phe quan" in name else "")
     return None
-
-
-def about_key(key: str) -> str | None:
-    """Giải thích theo khoá chỉ số chuẩn (analytes.key) — dùng khi chỉ có khoá, không có bản ghi."""
-    return ABOUT.get(key) or VITALS.get(key)

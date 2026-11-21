@@ -71,13 +71,13 @@ def test_unit_conversion_and_guessing():
 
 class FakeRecords(HealthRecords):
     def __init__(self, rows):
-        self.rows = rows
+        self.data = rows
 
     async def members(self):
         return [{"id": "m1", "name": "Bà A", "source_ids": ["s"]}]
 
-    async def _rows(self, m, resource_type, where=None, max_rows=2000):
-        return self.rows
+    async def rows(self, m, resource_type, where=None, max_rows=2000):
+        return self.data
 
 
 def row(name, value, unit=None, date="2026-01-01", code=None):
@@ -112,7 +112,8 @@ def test_hbv_dna_found_by_any_name():
 
 
 def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
-    from health_finwealth.web.health_view import chart, lab_history, value_text
+    from health_finwealth.labvalues import value_text
+    from health_finwealth.web.health_view import chart, lab_history
     rows = [row("HBV DNA (tải lượng virus viêm gan B, Real-time PCR)", "Dưới ngưỡng phát hiện", date="2026-08-08"),
             row("HBV DNA (Quant)", 4722430, "IU/ml", "2025-07-14"),
             row("HBV - DNA (định lượng Taqman)", 133110, "copies/mL", "2021-12-24")]

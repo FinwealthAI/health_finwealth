@@ -15,19 +15,20 @@ from pathlib import Path
 
 import httpx
 
+from ..config import env
+from ..errors import ExtractionError
 from . import extract_openrouter as orx
-from .extract_gemini import PROMPT, ExtractionError
 from .schema import ExtractedDocument
 
 DEFAULT_URL = "http://127.0.0.1:1234/v1"
 
 
 def base_url() -> str:
-    return (os.environ.get("LOCAL_LLM_URL", "").strip() or DEFAULT_URL).rstrip("/")
+    return (env("LOCAL_LLM_URL") or DEFAULT_URL).rstrip("/")
 
 
 def configured_model() -> str:
-    return os.environ.get("LOCAL_LLM_MODEL", "").strip()
+    return env("LOCAL_LLM_MODEL")
 
 
 def _connect_hint(url: str) -> str:
@@ -90,16 +91,13 @@ def extract(files: list[Path], model: str | None = None,
     with tempfile.TemporaryDirectory(prefix="hf-pages-") as tmp:
         os.chmod(tmp, 0o700)
         content = orx.build_content(files, Path(tmp))
-    body = {"model": model, "temperature": 0, "max_tokens": 16384,
-            "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": content}],
-            "response_format": {"type": "json_schema", "json_schema": {
-                "name": "extracted_document", "strict": False, "schema": ExtractedDocument.model_json_schema()}}}
-    timeout = float(os.environ.get("LOCAL_LLM_TIMEOUT", "").strip() or 900)
+    body = orx.request_body(model, content)
+    timeout = float(env("LOCAL_LLM_TIMEOUT") or 900)
     started = time.monotonic()
     try:
         with httpx.Client(timeout=timeout, transport=transport) as c:
             resp = c.post(f"{url}/chat/completions", json=body,
-                          headers={"Authorization": f"Bearer {os.environ.get('LOCAL_LLM_KEY', 'lm-studio')}"})
+                          headers={"Authorization": f"Bearer {env('LOCAL_LLM_KEY') or 'lm-studio'}"})
     except httpx.TimeoutException as exc:
         raise ExtractionError(f"Model trên máy chạy quá {timeout:.0f} giây — tăng LOCAL_LLM_TIMEOUT hoặc dùng model nhỏ hơn.") from exc
     except httpx.HTTPError as exc:
@@ -113,8 +111,4 @@ def extract(files: list[Path], model: str | None = None,
         raise ExtractionError(f"Model trên máy không trả nội dung (finish={choice.get('finish_reason')}).")
     if choice.get("finish_reason") == "length":
         raise ExtractionError("Model trên máy dừng giữa chừng vì hết độ dài trả lời — phiếu quá dài, tách thành nhiều ảnh.")
-    doc = orx.parse_output(text)
-    usage = data.get("usage") or {}
-    return doc, {"model": data.get("model") or model, "provider": "máy này", "seconds": round(time.monotonic() - started, 1),
-                 "input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"),
-                 "thinking_tokens": None}
+    return orx.parse_output(text), orx.usage_meta(data, model, "máy này", started)

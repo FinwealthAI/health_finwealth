@@ -3,6 +3,10 @@
   python -m health_finwealth.web            # nghe MCP_HOST:MCP_PORT (IP Tailscale)
 
 Web: đăng nhập bằng tài khoản trong kho (xem auth.py). MCP: Bearer MCP_AUTH_TOKEN, đọc/ghi theo MCP_OWNER.
+
+Quy ước của mọi trang (bọc bởi `page()`): bắt buộc đăng nhập, POST phải cùng nguồn, lỗi người dùng (errors.USER_ERRORS)
+→ trang lỗi 400 tiếng Việt, lỗi khác → 500 + ghi log. Thành viên lấy qua `ctx.member(...)`, khoá sổ qua `ctx.key(m)`,
+chuyển hướng theo tham số `back`/`next` qua `safe_path()`.
 """
 from __future__ import annotations
 
@@ -11,7 +15,6 @@ import base64
 import json
 import logging
 import os
-import secrets
 import sys
 import unicodedata
 from datetime import date
@@ -24,60 +27,34 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from .. import analytes, compact, ledger
-from ..errors import StoreError
+from .. import analytes, compact, fmt, labvalues, ledger
 from ..config import Settings
+from ..dates import days_between, is_day, today_iso
+from ..errors import USER_ERRORS, ExtractionError, ImportFailed
 from ..names import best_name
+from ..records import HealthRecords, member_id, resolve_member
+from ..store import users
 from ..store.local import LocalStore
-from ..records import HealthRecords, MemberNotFound, member_id, resolve_member
 from ..vn_import import extract_ai, importer
-from ..vn_import.fhir import KIND_LABEL
+from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
+from ..vn_import.validate import LEVELS
 from . import auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
-from .health_view import TYPE_LABEL, chart, find_panel, is_flagged, lab_history, lab_sections, member_view, qual_strip, timeline
-from .health_view import value_text as health_value
+from .health_view import chart, find_panel, is_flagged, lab_history, lab_sections, member_view, qual_strip, timeline
 from .icons import icon
 
 logger = logging.getLogger(__name__)
 HERE = Path(__file__).resolve().parent
 APP_NAME = "Health Finwealth"
-MAX_UPLOAD = 15 * 1024 * 1024
-
-templates = Jinja2Templates(directory=str(HERE / "templates"))
-
-
-def _dmy(iso: str | None) -> str:
-    if not iso:
-        return "—"
-    try:
-        return date.fromisoformat(str(iso)[:10]).strftime("%d/%m/%Y")
-    except ValueError:
-        return str(iso)
+MAX_UPLOAD = importer.MAX_FILE_BYTES                # mỗi ảnh / PDF phiếu
+MAX_BUNDLE = 3 * importer.MAX_FILE_BYTES            # mỗi file FHIR JSON
+AI_COOKIE = "hf_ai"  # AI đã chọn lần trước (chỉ là tên lựa chọn, không phải dữ liệu nhạy cảm)
+PAGE_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "frame-src 'self'; object-src 'self'")
+# file trong hồ sơ là dữ liệu nhập từ ngoài: mọi loại trừ PDF trả kèm sandbox — HTML/SVG không chạy được script trên app
+SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
 
-def _days_until(iso: str | None) -> int | None:
-    try:
-        return (date.fromisoformat(str(iso)[:10]) - date.today()).days
-    except (TypeError, ValueError):
-        return None
-
-
-templates.env.filters.update(dmy=_dmy, vnd=ledger.vnd, days_until=_days_until,
-                             basename=lambda p: os.path.basename(str(p)))
-templates.env.globals.update(APP_NAME=APP_NAME, KIND_LABEL=KIND_LABEL, CLAIM_STATUS=ledger.CLAIM_STATUS,
-                             today=lambda: date.today().isoformat())
-
-VITAL_KINDS = {"huyet_ap": "Huyết áp", "mach": "Mạch", "nhiet_do": "Nhiệt độ", "can_nang": "Cân nặng",
-               "chieu_cao": "Chiều cao", "bmi": "BMI", "spo2": "SpO2", "nhip_tho": "Nhịp thở", "vong_bung": "Vòng bụng"}
-VISIT_KINDS = {"ngoai_tru": "Ngoại trú", "noi_tru": "Nội trú", "cap_cuu": "Cấp cứu",
-               "kham_suc_khoe": "Khám sức khoẻ", "tu_xa": "Khám từ xa"}
-FLAGS = {"cao": "Cao", "thap": "Thấp", "bat_thuong": "Bất thường", "binh_thuong": "Bình thường"}
-templates.env.globals.update(VITAL_KINDS=VITAL_KINDS, VISIT_KINDS=VISIT_KINDS, FLAGS=FLAGS, TYPE_LABEL=TYPE_LABEL)
-templates.env.filters.update(urlq=lambda s: quote(str(s), safe=''))
-templates.env.globals.update(
-    icon=icon, WIDGETS=dashboard.WIDGETS, TYPE_NAME=fhir_view.TYPE_NAME, SERIES=charts.SERIES, vnd=ledger.vnd,
-    ALLERGY_CAT=fhir_view.ENUMS["category"], CRITICALITY=fhir_view.ENUMS["criticality"],
-    CLINICAL=fhir_view.ENUMS["clinicalStatus"], GENDER=fhir_view.ENUMS["gender"])
 def static_url(name: str) -> str:
     """/static/<name>?v=<mtime> — đổi file CSS/JS là đổi URL, trình duyệt không dùng bản cũ trong cache
     (StaticFiles không gửi Cache-Control nên trình duyệt tự đoán thời hạn cache và có thể giữ bản cũ nhiều giờ)."""
@@ -88,10 +65,26 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={v}"
 
 
-templates.env.globals.update(static_url=static_url, ai_providers=extract_ai.providers, ai_default=extract_ai.default_choice)
-AI_COOKIE = "hf_ai"  # AI đã chọn lần trước (chỉ là tên lựa chọn, không phải dữ liệu nhạy cảm)
+# ------------------------------------------------------------------ template: MỌI bộ lọc / biến chung ở đây
+templates = Jinja2Templates(directory=str(HERE / "templates"))
+templates.env.filters.update(
+    dmy=fmt.dmy, vnd=fmt.vnd, num=fmt.num, short_name=fmt.short_name, fold=compact.fold,
+    days_until=lambda iso: days_between(date.today(), iso),
+    basename=lambda p: os.path.basename(str(p)),
+    urlq=lambda s: quote(str(s), safe=""),
+    qs=lambda d: urlencode({k: v for k, v in d.items() if v is not None}))
+templates.env.globals.update(
+    APP_NAME=APP_NAME, today=today_iso, icon=icon, static_url=static_url, vnd=fmt.vnd,
+    # nhãn tiếng Việt — lấy từ đúng module giữ quy tắc, không chép lại
+    KIND_LABEL=KIND_LABEL, VISIT_KINDS=VISIT_LABEL, VITAL_KINDS=analytes.VITAL_LABEL, FLAGS=labvalues.FLAG_LABEL,
+    CLAIM_STATUS=ledger.CLAIM_STATUS, TYPE_LABEL=fhir_view.TYPE_LABEL, WARN_LEVELS=LEVELS,
+    ALLERGY_CAT=fhir_view.ENUMS["category"], CRITICALITY=fhir_view.ENUMS["criticality"],
+    CLINICAL=fhir_view.ENUMS["clinicalStatus"], GENDER=fhir_view.ENUMS["gender"],
+    WIDGETS=dashboard.WIDGETS, SERIES=charts.SERIES,
+    ai_providers=extract_ai.providers, ai_default=extract_ai.default_choice)
 
 
+# ------------------------------------------------------------------ tiện ích request / response
 def ai_choice_of(form) -> str:
     """Lựa chọn AI trên form: 'local' | 'openrouter' | 'gemini' | 'none'. Form cũ (ô tick use_ai) → theo cấu hình."""
     choice = str(form.get("ai") or "").strip()
@@ -103,10 +96,26 @@ def ai_choice_of(form) -> str:
 def remember_ai(resp: Response, choice: str) -> Response:
     resp.set_cookie(AI_COOKIE, choice, max_age=365 * 86400, httponly=True, samesite="strict")
     return resp
-templates.env.filters.update(
-    fold=compact.fold, short_name=lambda n: (str(n or "").split() or [""])[-1],
-    qs=lambda d: urlencode({k: v for k, v in d.items() if v is not None}),
-    num=lambda v: f"{v:,}".replace(",", ".") if isinstance(v, int) else v)
+
+
+def set_session(resp: Response, sid: str) -> Response:
+    resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_SECONDS, httponly=True, samesite="strict")
+    return resp
+
+
+def safe_path(target, default: str = "/") -> str:
+    """Đường dẫn chuyển hướng lấy từ form / query (`back`, `next`): chỉ nhận đường dẫn TRONG app (chặn open redirect)."""
+    t = str(target or "")
+    return t if t.startswith("/") and not t.startswith("//") else default
+
+
+def redirect(target: str, default: str = "/") -> RedirectResponse:
+    return RedirectResponse(safe_path(target, default), status_code=303)
+
+
+def text_of(form, key: str) -> str | None:
+    """Ô chữ trên form: bỏ khoảng trắng hai đầu; rỗng → None."""
+    return str(form.get(key) or "").strip() or None
 
 
 def content_disposition(kind: str, name: str) -> str:
@@ -116,6 +125,13 @@ def content_disposition(kind: str, name: str) -> str:
     ascii_name = "".join(ch for ch in unicodedata.normalize("NFKD", clean.replace("đ", "d").replace("Đ", "D"))
                          if ch.isascii() and (ch.isalnum() or ch in "._-")) or "tep"
     return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean)}"
+
+
+def file_headers(ctype: str) -> dict:
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+    if ctype != "application/pdf":  # trình xem PDF của Chrome không chạy trong sandbox
+        headers["Content-Security-Policy"] = SANDBOX_CSP
+    return headers
 
 
 def redact_base64(value):
@@ -128,14 +144,26 @@ def redact_base64(value):
     return value
 
 
-# ------------------------------------------------------------------ tiện ích request
 class Ctx:
-    """Phiên đăng nhập + kho dữ liệu CỦA NGƯỜI DÙNG (mọi truy vấn giới hạn theo tài khoản)."""
+    """Phiên đăng nhập + kho dữ liệu CỦA NGƯỜI DÙNG (mọi truy vấn giới hạn theo tài khoản). Sống trong MỘT request."""
 
-    def __init__(self, settings: Settings, sess: dict):
+    def __init__(self, sess: dict):
         self.user = sess["username"]
         self.client = LocalStore(self.user)
         self.records = HealthRecords(self.client)
+        self._members: list[dict] | None = None
+
+    async def members(self) -> list[dict]:
+        if self._members is None:
+            self._members = await self.records.members()
+        return self._members
+
+    async def member(self, ref: str) -> dict:
+        return resolve_member(await self.members(), ref)
+
+    def key(self, m: dict) -> str:
+        """Khoá thành viên trong sổ (bảo hiểm, bồi thường, nhắc thuốc)."""
+        return self.records.ledger_key(m)
 
     async def close(self):
         await self.client.aclose()
@@ -145,9 +173,7 @@ def render(request: Request, name: str, ctx: Ctx | None = None, status: int = 20
     kw.setdefault("user", ctx.user if ctx else None)
     kw.setdefault("path", request.url.path)
     resp = templates.TemplateResponse(request, name, kw, status_code=status)
-    resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY",
-                         "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                                                    "script-src 'self'; frame-src 'self'; object-src 'self'"})
+    resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": PAGE_CSP})
     return resp
 
 
@@ -158,30 +184,25 @@ def same_origin(request: Request) -> bool:
 
 
 async def form_of(request: Request):
-    return await request.form(max_files=12, max_fields=4000, max_part_size=MAX_UPLOAD)
-
-
-def member_key_of(m: dict, owner: str) -> str:
-    return ledger.member_key(m["name"], m.get("birth_date"), owner)
+    return await request.form(max_files=importer.MAX_UPLOAD_FILES, max_fields=4000, max_part_size=MAX_UPLOAD)
 
 
 # ------------------------------------------------------------------ ứng dụng
 def build(settings: Settings):
-    from ..server import BearerAuth, build_server
-    from mcp.server.transport_security import TransportSecuritySettings
+    from ..server import BearerAuth, http_app
 
-    def page(handler, methods=("GET",)):
+    def page(handler):
         """Bọc handler: bắt buộc đăng nhập, mở/đóng client dữ liệu, đổi lỗi thành trang lỗi tiếng Việt."""
         async def wrapped(request: Request) -> Response:
             sess = auth.session(request.cookies.get(auth.COOKIE))
             if not sess:  # hết hạn hoặc tài khoản không còn
-                return RedirectResponse(f"/dang-nhap?next={request.url.path}", status_code=303)
+                return RedirectResponse(f"/dang-nhap?next={quote(request.url.path)}", status_code=303)
             if request.method == "POST" and not same_origin(request):
                 return Response("Yêu cầu không hợp lệ", status_code=403)
-            ctx = Ctx(settings, sess)
+            ctx = Ctx(sess)
             try:
                 return await handler(request, ctx)
-            except (StoreError, MemberNotFound, importer.ImportError_, ValueError) as exc:
+            except USER_ERRORS as exc:
                 return render(request, "error.html", ctx, status=400, message=str(exc))
             except Exception:  # noqa: BLE001 — dữ liệu hồ sơ do bên ngoài nhập, đừng để một bản ghi lạ ngắt cả trang
                 logger.exception("[web] lỗi không lường trước ở %s %s", request.method, request.url.path)
@@ -189,7 +210,7 @@ def build(settings: Settings):
                               message="Có lỗi không mong đợi khi mở trang này (đã ghi vào log). Thử lại, hoặc quay về tổng quan.")
             finally:
                 await ctx.close()
-        return Route, wrapped, list(methods)
+        return wrapped
 
     # ---------------------------------------------------------- đăng nhập
     async def login_page(request: Request) -> Response:
@@ -197,26 +218,23 @@ def build(settings: Settings):
         if request.method == "POST":
             form = await request.form()
             try:
-                sid, _ = await auth.login(settings, str(form.get("username", "")).strip(), str(form.get("password", "")))
+                sid, _ = await auth.login(str(form.get("username", "")).strip(), str(form.get("password", "")))
             except auth.LoginError as exc:
                 error = str(exc)
             else:
-                nxt = str(form.get("next") or "/")
-                resp = RedirectResponse(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/", status_code=303)
-                resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="strict")
-                return resp
+                return set_session(redirect(form.get("next")), sid)
         return render(request, "login.html", error=error, next=request.query_params.get("next", "/"))
 
     async def logout_page(request: Request) -> Response:
         if same_origin(request):
-            await auth.logout(settings, request.cookies.get(auth.COOKIE))
+            await auth.logout(request.cookies.get(auth.COOKIE))
         resp = RedirectResponse("/dang-nhap", status_code=303)
         resp.delete_cookie(auth.COOKIE)
         return resp
 
     # ---------------------------------------------------------- tổng quan
     async def home(request: Request, ctx: Ctx) -> Response:
-        members = await ctx.records.members()
+        members = await ctx.members()
         with ledger.connect() as conn:
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
@@ -226,7 +244,7 @@ def build(settings: Settings):
 
     async def tracking_page(request: Request, ctx: Ctx) -> Response:
         """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan)."""
-        members = await ctx.records.members()
+        members = await ctx.members()
         widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members)
         return render(request, "tracking.html", ctx, widgets=widgets, members=members)
 
@@ -236,7 +254,7 @@ def build(settings: Settings):
         action = form.get("action", "")
         if action == "add" and dashboard.WIDGETS.get(form.get("kind", "")) and \
                 dashboard.WIDGETS[form["kind"]].scope == "member" and not form.get("member"):
-            members = await ctx.records.members()
+            members = await ctx.members()
             form["member"] = members[0]["id"] if members else ""
         with ledger.connect() as conn:
             if action == "reset":
@@ -251,10 +269,10 @@ def build(settings: Settings):
 
     # ---------------------------------------------------------- thành viên
     async def member_page(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         view, hist = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10),
                                           history.medical_history(ctx.records, m))
-        key = member_key_of(m, ctx.user)
+        key = ctx.key(m)
         with ledger.connect() as conn:
             covs = ledger.coverages(conn, key)
             limits = {x["coverage_id"]: x for x in ledger.private_limit_left(conn, key)}
@@ -268,19 +286,19 @@ def build(settings: Settings):
                       w=watch.member_status(view, doses))
 
     async def member_history(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         hist = await history.medical_history(ctx.records, m)
         with ledger.connect() as conn:
             sugg = reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
         return render(request, "history.html", ctx, m=m, h=hist, sugg_keys={s["key"] for s in sugg})
 
     async def member_labs(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         labs = await lab_history(ctx.records, m)
         return render(request, "labs.html", ctx, m=m, labs=labs, sections=lab_sections(labs))
 
     async def member_lab_panel(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         p = find_panel(await lab_history(ctx.records, m), request.path_params["pkey"])
         if p is None:
             raise ValueError("Không tìm thấy nhóm xét nghiệm này.")
@@ -289,25 +307,22 @@ def build(settings: Settings):
         return render(request, "lab_panel.html", ctx, m=m, p=p, cards=cards)
 
     async def member_insurance(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         f = await request.form()
 
-        def text(k):
-            return (str(f.get(k) or "")).strip() or None
+        def number(k):
+            return ledger.parse_money(text_of(f, k))
         with ledger.connect() as conn:
             if f.get("delete_id"):
-                conn.execute("DELETE FROM coverage WHERE id=? AND member_key=? AND id NOT IN "
-                             "(SELECT coverage_id FROM claim WHERE coverage_id IS NOT NULL)",
-                             (int(f.get("delete_id")), member_key_of(m, ctx.user)))
+                ledger.delete_coverage(conn, int(number("delete_id") or 0), ctx.key(m))
             else:
                 ledger.upsert_coverage(conn, owner=ctx.user, member_name=m["name"], birth_date=m.get("birth_date"),
-                                       kind=str(f.get("kind")), insurer=text("insurer") or "",
-                                       card_number=text("card_number"),
-                                       benefit_percent=ledger.parse_money(text("benefit_percent")),
-                                       primary_facility=text("primary_facility"),
-                                       annual_limit=ledger.parse_money(text("annual_limit")),
-                                       claim_deadline_days=ledger.parse_money(text("claim_deadline_days")),
-                                       valid_from=text("valid_from"), valid_to=text("valid_to"), note=text("note"))
+                                       kind=str(f.get("kind")), insurer=text_of(f, "insurer") or "",
+                                       card_number=text_of(f, "card_number"), benefit_percent=number("benefit_percent"),
+                                       primary_facility=text_of(f, "primary_facility"),
+                                       annual_limit=number("annual_limit"), claim_deadline_days=number("claim_deadline_days"),
+                                       valid_from=text_of(f, "valid_from"), valid_to=text_of(f, "valid_to"),
+                                       note=text_of(f, "note"))
         return RedirectResponse(f"/thanh-vien/{m['id']}#bao-hiem", status_code=303)
 
     # ---------------------------------------------------------- nhập phiếu
@@ -328,7 +343,7 @@ def build(settings: Settings):
         return items
 
     async def import_new(request: Request, ctx: Ctx) -> Response:
-        members = await ctx.records.members()
+        members = await ctx.members()
         if request.method == "GET":
             opts = await asyncio.to_thread(extract_ai.providers)
             return render(request, "import_new.html", ctx, members=members, drafts=importer.list_drafts(ctx.user),
@@ -343,8 +358,8 @@ def build(settings: Settings):
                 raise ValueError("Mỗi lần chỉ nhập một loại: hoặc ảnh/PDF phiếu khám, hoặc file hồ sơ FHIR (JSON/XML).")
             for up in uploads:
                 data = await up.read()
-                if len(data) > MAX_UPLOAD * 3:
-                    raise ValueError(f"File {up.filename} lớn hơn 45 MB.")
+                if len(data) > MAX_BUNDLE:
+                    raise ValueError(f"File {up.filename} lớn hơn {MAX_BUNDLE // 1024 // 1024} MB.")
                 await ctx.client.upload_bundle(data, filename=os.path.basename(up.filename))
             return RedirectResponse("/nhap-phieu#da-luu", status_code=303)
         auto = f.get("member") == "__auto__"   # tự nhận người bệnh theo tên + năm sinh AI đọc trên phiếu
@@ -356,30 +371,14 @@ def build(settings: Settings):
                           "gender": f.get("new_gender") or None}
         member = None if auto else await importer.resolve_target_member(
             ctx.records, None if new_member else f.get("member"), new_member)
-        folder = ledger.DB_PATH.parent / "files" / f"upload-{secrets.token_hex(6)}"
-        saved = []
-        if uploads:
-            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.chmod(folder.parent, 0o700)
-            for i, up in enumerate(uploads):
-                data = await up.read()
-                if len(data) > MAX_UPLOAD:
-                    raise ValueError(f"File {up.filename} lớn hơn 15 MB")
-                if not importer.sniff_kind(data[:16]):
-                    raise ValueError(f"File {up.filename} không phải ảnh hoặc PDF — chỉ nhận JPG/PNG/WEBP/HEIC/PDF.")
-                name = f"{i + 1:02d}-" + "".join(ch for ch in os.path.basename(up.filename) if ch.isalnum() or ch in "._-")[-80:]
-                dst = folder / name
-                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)
-                saved.append(dst)
+        saved = importer.save_uploads([(up.filename, await up.read()) for up in uploads])   # cùng kiểm tra với MCP
         choice = ai_choice_of(f)
         mode, meta, doc = "tay", {}, None
         if saved and choice != "none":
             try:
                 doc, meta = await asyncio.to_thread(extract_ai.extract, saved, None, choice)
                 mode = "api"
-            except extract_ai.ExtractionError as exc:  # AI lỗi: VẪN giữ ảnh + tạo bản nháp, báo lỗi trên trang soát
+            except ExtractionError as exc:  # AI lỗi: VẪN giữ ảnh + tạo bản nháp, báo lỗi trên trang soát
                 meta = {"ai_error": str(exc), "via": choice}
         notes, cands = [], []
         if auto:
@@ -394,6 +393,11 @@ def build(settings: Settings):
 
     async def import_review(request: Request, ctx: Ctx) -> Response:
         did = request.path_params["did"]
+
+        def review(error: str | None = None, draft: dict | None = None) -> Response:
+            draft = draft or importer.load_draft(did, ctx.user)
+            return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=error)
+
         if request.method == "POST":
             f = await form_of(request)
             action = f.get("action")
@@ -407,49 +411,44 @@ def build(settings: Settings):
                     raise ValueError("Bản nháp không còn file ảnh/PDF để AI đọc.")
                 choice = ai_choice_of(f)
                 if choice == "none":
-                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"],
-                                  error="Chọn một AI để đọc phiếu (hoặc nhập tay ngay trên trang này).")
+                    return review("Chọn một AI để đọc phiếu (hoặc nhập tay ngay trên trang này).", draft)
                 try:
                     doc, meta = await asyncio.to_thread(extract_ai.extract, files, None, choice)
-                except extract_ai.ExtractionError as exc:
-                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
+                except ExtractionError as exc:
+                    return review(str(exc), draft)
                 member, notes = None, None
                 if draft["member"].get("auto"):
-                    member, _, notes = importer.guess_member(await ctx.records.members(), doc)
+                    member, _, notes = importer.guess_member(await ctx.members(), doc)
                 importer.update_draft(did, doc, ctx.user, mode="api", meta=meta, member=member, notes=notes)
                 return remember_ai(RedirectResponse(f"/nhap-phieu/{did}", status_code=303), choice)
             try:
                 doc = forms.parse(f)
             except ValueError as exc:
-                draft = importer.load_draft(did, ctx.user)
-                return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
+                return review(str(exc))
             target = None
             if (f.get("member.name") or "").strip():   # người được ghi hồ sơ sửa được; trùng tên + năm sinh với thành viên có sẵn thì gộp vào
                 try:
                     target = await importer.resolve_target_member(
                         ctx.records, None, {"name": f.get("member.name"), "birth_date": f.get("member.birth_date"),
                                             "gender": f.get("member.gender") or None})
-                except importer.ImportError_ as exc:
-                    draft = importer.load_draft(did, ctx.user)
-                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=str(exc))
+                except ImportFailed as exc:
+                    return review(str(exc))
             importer.update_draft(did, doc, ctx.user, member=target)
             if action == "commit":
                 target = importer.load_draft(did, ctx.user)["member"]
                 try:
                     result = await importer.commit(ctx.client, did, force=bool(f.get("force")), owner=ctx.user)
-                except importer.ImportError_ as exc:
-                    draft = importer.load_draft(did, ctx.user)
-                    msg = str(exc).replace("chắc chắn đúng thì commit với force=true.",
-                                           "sửa lại cho đúng, hoặc chắc chắn đúng thì tick ô «vẫn ghi» rồi ghi lại.")
-                    return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=msg)
+                except importer.BlockedByWarnings as exc:
+                    return review(exc.explain("sửa lại cho đúng, hoặc chắc chắn đúng thì tick ô «vẫn ghi» rồi ghi lại."))
+                except ImportFailed as exc:
+                    return review(str(exc))
                 med_cta = None
                 if doc.medications and doc.diagnoses:  # có bệnh + toa thuốc → mời lập lịch nhắc uống thuốc
                     med_cta = {"member": member_id(target["name"], target.get("birth_date")),
                                "ngay": doc.document_date, "count": len(doc.medications)}
                 return render(request, "import_done.html", ctx, result=result, med_cta=med_cta)
             return RedirectResponse(f"/nhap-phieu/{did}#luu", status_code=303)
-        draft = importer.load_draft(did, ctx.user)
-        return render(request, "import_review.html", ctx, draft=draft, doc=draft["document"], error=None)
+        return review()
 
     async def import_file(request: Request, ctx: Ctx) -> Response:
         draft = importer.load_draft(request.path_params["did"], ctx.user)
@@ -468,12 +467,10 @@ def build(settings: Settings):
     async def claim_update(request: Request, ctx: Ctx) -> Response:
         f = await request.form()
         with ledger.connect() as conn:
-            ledger.update_claim(conn, request.path_params["cid"], owner=ctx.user, status=f.get("status") or None,
-                                amount_paid=ledger.parse_money(f.get("amount_paid") or None),
-                                claim_number=(f.get("claim_number") or "").strip() or None,
-                                note=(f.get("note") or "").strip() or None)
-        back = str(f.get("back") or "/boi-thuong")
-        return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/boi-thuong", status_code=303)
+            ledger.update_claim(conn, request.path_params["cid"], owner=ctx.user, status=text_of(f, "status"),
+                                amount_paid=ledger.parse_money(text_of(f, "amount_paid")),
+                                claim_number=text_of(f, "claim_number"), note=text_of(f, "note"))
+        return redirect(f.get("back"), "/boi-thuong")
 
     async def claim_file(request: Request, ctx: Ctx) -> Response:
         with ledger.connect() as conn:
@@ -483,7 +480,7 @@ def build(settings: Settings):
 
     # ---------------------------------------------------------- bước 4: dòng thời gian, xét nghiệm, tài liệu, bản ghi
     async def member_timeline(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         days = await timeline(ctx.records, m)
         years = sorted({d["date"][:4] for d in days}, reverse=True)
         year = request.query_params.get("nam") or ("all" if len(days) <= 40 else (years[0] if years else "all"))
@@ -491,7 +488,7 @@ def build(settings: Settings):
         return render(request, "timeline.html", ctx, m=m, days=shown, years=years, year=year, total=len(days))
 
     async def member_lab_detail(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
+        m = await ctx.member(request.path_params["mid"])
         key = request.path_params["key"]
         labs = await lab_history(ctx.records, m)
         g = next((x for x in labs if x["key"] == key), None)
@@ -504,8 +501,8 @@ def build(settings: Settings):
                       qs=qual_strip(g["points"]))
 
     async def member_documents(request: Request, ctx: Ctx) -> Response:
-        m = resolve_member(await ctx.records.members(), request.path_params["mid"])
-        rows = await ctx.records._rows(m, "DocumentReference")
+        m = await ctx.member(request.path_params["mid"])
+        rows = await ctx.records.rows(m, "DocumentReference")
         docs = []
         for r in rows:
             raw = r["resource_raw"]
@@ -522,7 +519,7 @@ def build(settings: Settings):
             return None
         try:
             return await client.get_resource(sid, rid) or None
-        except StoreError:
+        except USER_ERRORS:
             return None
 
     RELATED_TYPES = ["Condition", "Observation", "MedicationRequest", "Procedure", "DiagnosticReport",
@@ -548,7 +545,7 @@ def build(settings: Settings):
             r = found.get(i)
             if r and (r.get("resource_raw") or {}).get("resourceType") == "Observation":
                 o = compact.observation(r)
-                results.append({"rid": i, "name": o.get("name"), "value": health_value(o.get("value")),
+                results.append({"rid": i, "name": o.get("name"), "value": labvalues.value_text(o.get("value")),
                                 "ref": o.get("reference_range"), "flag": is_flagged(o),
                                 "interp": o.get("interpretation")})
         related = []
@@ -563,11 +560,11 @@ def build(settings: Settings):
                     flag = False
                     if t == "Observation":
                         o = compact.observation(r)
-                        text = f"{o.get('name') or text}: {health_value(o.get('value'))}"
+                        text = f"{o.get('name') or text}: {labvalues.value_text(o.get('value'))}"
                         flag = is_flagged(o)
                     items.append({"text": text, "rid": r["source_resource_id"], "flag": flag})
                 if items:
-                    related.append({"type": t, "label": TYPE_LABEL.get(t, t), "items": items})
+                    related.append({"type": t, "label": fhir_view.TYPE_LABEL.get(t, t), "items": items})
         files = []
         for i, att in enumerate(fhir_view.attachments(raw)):
             src, kind = fhir_view.attachment_source(att), fhir_view.view_kind(att)
@@ -579,7 +576,7 @@ def build(settings: Settings):
                           "external": att.get("url") if src == "external" else None, "size": att.get("size")})
         member = None
         if rtype not in ("Practitioner", "Organization", "Location"):
-            member = next((m for m in await ctx.records.members() if sid in m["source_ids"]), None)
+            member = next((m for m in await ctx.members() if sid in m["source_ids"]), None)
         return render(request, "record.html", ctx, row=row, raw=raw, rtype=rtype, sid=sid, rid=rid,
                       title=fhir_view.title_of(raw, row), rows=fhir_view.describe(raw, sid, labels),
                       results=results, related=related, files=files, member=member,
@@ -612,10 +609,7 @@ def build(settings: Settings):
         ctype = ctype or "application/octet-stream"
         kind = fhir_view.view_kind({"contentType": ctype})
         disp = "attachment" if request.query_params.get("tai") == "1" or kind == "download" else "inline"
-        headers = {"Content-Disposition": content_disposition(disp, att.get("title") or f"tep-{idx + 1}"),
-                   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-        if ctype != "application/pdf":  # trình xem PDF của Chrome không chạy trong sandbox
-            headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+        headers = {**file_headers(ctype), "Content-Disposition": content_disposition(disp, att.get("title") or f"tep-{idx + 1}")}
         return Response(data, media_type=ctype, headers=headers)
 
     # ---------------------------------------------------------- bước 5: nguồn hồ sơ, người dùng, khác
@@ -646,20 +640,18 @@ def build(settings: Settings):
                 raise ValueError("Chỉ quản trị viên mới tạo được tài khoản.")
             f = await request.form()
             pw = str(f.get("password") or "")
-            if len(pw) < 8:
-                error = "Mật khẩu phải có ít nhất 8 ký tự."
-            elif pw != str(f.get("password2") or ""):
-                error = "Hai lần nhập mật khẩu không khớp."
-            else:
-                try:
-                    await ctx.client.create_user(username=str(f.get("username") or "").strip(), password=pw,
-                                                 full_name=str(f.get("full_name") or "").strip(),
-                                                 role="admin" if f.get("role") == "admin" else "user")
-                    return RedirectResponse("/nguoi-dung", status_code=303)
-                except StoreError as exc:
-                    error = str(exc)
-        users = await ctx.client.list_users() if is_admin else [me]
-        return render(request, "users.html", ctx, users=users, me=me, is_admin=is_admin, error=error)
+            try:
+                users.check_password(pw)
+                if pw != str(f.get("password2") or ""):
+                    raise ValueError("Hai lần nhập mật khẩu không khớp.")
+                await ctx.client.create_user(username=text_of(f, "username") or "", password=pw,
+                                             full_name=text_of(f, "full_name") or "",
+                                             role="admin" if f.get("role") == "admin" else "user")
+                return RedirectResponse("/nguoi-dung", status_code=303)
+            except USER_ERRORS as exc:
+                error = str(exc)
+        accounts = await ctx.client.list_users() if is_admin else [me]
+        return render(request, "users.html", ctx, users=accounts, me=me, is_admin=is_admin, error=error)
 
     async def password_page(request: Request, ctx: Ctx) -> Response:
         if request.method == "POST":
@@ -667,11 +659,9 @@ def build(settings: Settings):
             try:
                 sid = await auth.change_password(ctx.user, str(f.get("current") or ""), str(f.get("password") or ""),
                                                  str(f.get("password2") or ""))
-            except (auth.LoginError, ValueError) as exc:
+            except USER_ERRORS as exc:
                 return render(request, "password.html", ctx, status=400, error=str(exc))
-            resp = RedirectResponse("/doi-mat-khau?xong=1", status_code=303)
-            resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="strict")
-            return resp
+            return set_session(RedirectResponse("/doi-mat-khau?xong=1", status_code=303), sid)
         return render(request, "password.html", ctx, done=request.query_params.get("xong") == "1")
 
     async def more_page(request: Request, ctx: Ctx) -> Response:
@@ -681,9 +671,9 @@ def build(settings: Settings):
 
     # ---------------------------------------------------------- bác sĩ / nhân viên y tế
     async def _directory(ctx: Ctx) -> list[dict]:
-        members = await ctx.records.members()
+        members = await ctx.members()
         prac_rows, encs = await asyncio.gather(
-            ctx.client.query_all("Practitioner"), asyncio.gather(*[ctx.records._rows(m, "Encounter") for m in members]))
+            ctx.client.query_all("Practitioner"), asyncio.gather(*[ctx.records.rows(m, "Encounter") for m in members]))
         with ledger.connect() as conn:
             cards = practitioners.load_cards(conn, ctx.user)
         return practitioners.build_directory(prac_rows, cards, list(zip(members, encs)))
@@ -723,8 +713,7 @@ def build(settings: Settings):
                     return RedirectResponse("/bac-si" if not (g["records"] or g["visits"]) else f"/bac-si/{g['id']}", status_code=303)
                 if action == "favorite":
                     practitioners.set_favorite(conn, ctx.user, g["key"], g["name"], not g["favorite"])
-                    back = str(f.get("back") or f"/bac-si/{g['id']}")
-                    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/bac-si", status_code=303)
+                    return redirect(f.get("back") or f"/bac-si/{g['id']}", "/bac-si")
             raise ValueError("Thao tác không hợp lệ.")
         return render(request, "practitioner.html", ctx, g=g)
 
@@ -743,10 +732,10 @@ def build(settings: Settings):
         return out
 
     async def meds_page(request: Request, ctx: Ctx) -> Response:
-        members = await ctx.records.members()
+        members = await ctx.members()
         hists = await asyncio.gather(*[history.medical_history(ctx.records, m) for m in members])
         day = request.query_params.get("ngay") or ""
-        day = day if reminders.is_day(day) else date.today().isoformat()
+        day = day if is_day(day) else today_iso()
         with ledger.connect() as conn:
             doses = reminders.doses_for_day(conn, ctx.user, day)
             rows = reminders.list_for(conn, ctx.user)
@@ -757,7 +746,7 @@ def build(settings: Settings):
                       ended=[r for r in rows if not (r["running"] or r["upcoming"])][:20])
 
     async def meds_new(request: Request, ctx: Ctx) -> Response:
-        members = await ctx.records.members()
+        members = await ctx.members()
         if request.method == "POST":
             f = await request.form()
             m = resolve_member(members, str(f.get("member") or ""))
@@ -770,15 +759,11 @@ def build(settings: Settings):
                         continue
                     name = str(f.get(p + "name") or "").strip()
                     times = reminders.parse_times(str(f.get(p + "times") or ""))
-                    start = str(f.get(p + "start") or date.today().isoformat())
-                    end = str(f.get(p + "end") or "") or None
-                    reminders.create(conn, owner=ctx.user, member=m, med_name=name, times=times, start=start, end=end,
-                                     dosage=str(f.get(p + "dosage") or "") or None,
-                                     visit_date=str(f.get("visit_date") or "") or None,
-                                     facility=str(f.get("facility") or "") or None,
-                                     conditions=str(f.get("conditions") or "") or None,
-                                     source_ref=str(f.get(p + "ref") or "") or None,
-                                     note=str(f.get(p + "note") or "") or None)
+                    reminders.create(conn, owner=ctx.user, member=m, med_name=name, times=times,
+                                     start=text_of(f, p + "start") or today_iso(), end=text_of(f, p + "end"),
+                                     dosage=text_of(f, p + "dosage"), visit_date=text_of(f, "visit_date"),
+                                     facility=text_of(f, "facility"), conditions=text_of(f, "conditions"),
+                                     source_ref=text_of(f, p + "ref"), note=text_of(f, p + "note"))
                     made += 1
             if not made:
                 raise ValueError("Chưa chọn thuốc nào để nhắc.")
@@ -797,7 +782,7 @@ def build(settings: Settings):
                     covered = reminders.covered_refs(conn, ctx.user)
                 rows = [{**r, "covered": r["source_ref"] in covered} for r in reminders.propose(visit)]
         if not rows:  # tự nhập một thuốc
-            rows = [{"name": "", "dosage": "", "times": ["08:00"], "start": date.today().isoformat(), "end": None,
+            rows = [{"name": "", "dosage": "", "times": ["08:00"], "start": today_iso(), "end": None,
                      "prn": False, "note": None, "unsure": False, "finished": False, "source_ref": "", "checked": True,
                      "covered": False, "days": None}]
         return render(request, "meds_new.html", ctx, m=m, members=members, visit=visit, rows=rows)
@@ -809,8 +794,7 @@ def build(settings: Settings):
                                 taken=f.get("on") == "1")
         if request.headers.get("x-requested-with") == "fetch":
             return Response(status_code=204)
-        back = str(f.get("back") or "/nhac-thuoc")
-        return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/nhac-thuoc", status_code=303)
+        return redirect(f.get("back"), "/nhac-thuoc")
 
     async def meds_update(request: Request, ctx: Ctx) -> Response:
         f = await request.form()
@@ -842,10 +826,7 @@ def build(settings: Settings):
             return Response("Không còn file trên máy.", status_code=404)
         with open(files[idx], "rb") as fh:
             kind = importer.sniff_kind(fh.read(16))
-        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
-        if kind != "application/pdf":
-            headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
-        return FileResponse(files[idx], media_type=kind or "application/octet-stream", headers=headers,
+        return FileResponse(files[idx], media_type=kind or "application/octet-stream", headers=file_headers(kind or ""),
                             filename=os.path.basename(files[idx]), content_disposition_type="inline" if kind else "attachment")
 
     routes = [
@@ -888,16 +869,10 @@ def build(settings: Settings):
         ("/doi-mat-khau", password_page, ("GET", "POST")),
         ("/khac", more_page, ("GET",)),
     ]:
-        _, wrapped, meth = page(handler, methods)
-        routes.append(Route(path, wrapped, methods=meth))
+        routes.append(Route(path, page(handler), methods=list(methods)))
 
     # ---------------------------------------------------------- MCP cùng tiến trình, cùng cổng
-    mcp = build_server(settings)
-    hosts = settings.allowed_hosts or [f"{settings.http_host}:{settings.http_port}"]
-    app = mcp.streamable_http_app(
-        stateless_http=True, json_response=True, host=settings.http_host,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts),
-        max_request_body_size=importer.MCP_MAX_REQUEST_BYTES)
+    app = http_app(settings)
     app.router.routes.extend(routes)
 
     token = settings.mcp_auth_token

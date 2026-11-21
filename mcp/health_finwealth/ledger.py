@@ -11,13 +11,16 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterator
 
 from .compact import fold
+from .config import env
+from .dates import check_day, days_between, now_iso, today_iso
+from .errors import DatabaseLocked
 
-DB_PATH = Path(os.environ.get("LEDGER_DB") or Path(__file__).resolve().parents[1] / "data" / "family.db")
+DB_PATH = Path(env("LEDGER_DB") or Path(__file__).resolve().parents[1] / "data" / "family.db")
 
 # Trạng thái hồ sơ bồi thường (bảo hiểm tư nhân, nộp sau khi khám)
 CLAIM_STATUS = {
@@ -192,9 +195,25 @@ CREATE INDEX IF NOT EXISTS fhir_resource_by_id ON fhir_resource (source_id, reso
 
 
 def member_key(name: str, birth_date: str | None, owner: str) -> str:
+    """Khoá thành viên trong sổ: TÀI KHOẢN | tên bỏ dấu | ngày sinh (cùng cặp tên + ngày sinh với records.member_id)."""
     if not owner:
         raise ValueError("Thiếu tài khoản sở hữu (owner)")
     return f"{owner}|{fold(name)}|{birth_date or ''}"
+
+
+def files_dir(*sub: str) -> Path:
+    """Thư mục file gốc cạnh DB (data/files/…), quyền 700 — tạo nếu chưa có."""
+    path = DB_PATH.parent.joinpath("files", *sub)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(DB_PATH.parent / "files", 0o700)
+    return path
+
+
+def write_private(path: Path, data: bytes) -> None:
+    """Ghi file chứa dữ liệu sức khoẻ: quyền 600 ngay từ lúc tạo (không có khoảnh khắc nào người khác đọc được)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
 
 
 def _owner_clause(owner: str | None) -> tuple[str, list]:
@@ -206,8 +225,8 @@ def _owner_clause(owner: str | None) -> tuple[str, list]:
     return " AND substr(member_key, 1, ?) = ? ", [len(prefix), prefix]
 
 
-def parse_money(text: str | None) -> int | None:
-    """'1.250.000 đ' → 1250000. Tiền VN không có phần lẻ: mọi dấu . , là phân cách nghìn."""
+def parse_money(text: str | int | float | None) -> int | None:
+    """'1.250.000 đ' → 1250000; '80%' → 80. Số nguyên kiểu VN: mọi dấu . , là phân cách nghìn (tiền không có phần lẻ)."""
     if text is None:
         return None
     if isinstance(text, (int, float)):
@@ -216,20 +235,8 @@ def parse_money(text: str | None) -> int | None:
     return int(digits) if digits else None
 
 
-def vnd(amount: int | None) -> str:
-    return "—" if amount is None else f"{amount:,}".replace(",", ".") + " đ"
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-class DatabaseLocked(RuntimeError):
-    """DB mã hoá mà thiếu/sai khoá, hoặc có khoá mà thư viện SQLCipher chưa cài."""
-
-
 def _db_key() -> str:
-    return os.environ.get("HF_DB_KEY", "").strip()
+    return env("HF_DB_KEY")
 
 
 def _driver(key: str):
@@ -284,16 +291,6 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
 
 
 # ------------------------------------------------------------------ bảo hiểm
-def _is_day(text: str) -> bool:
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text or ""):
-        return False
-    try:
-        date.fromisoformat(text)
-    except ValueError:
-        return False
-    return True
-
-
 def upsert_coverage(conn: sqlite3.Connection, *, owner: str, member_name: str, birth_date: str | None, kind: str,
                     insurer: str,
                     card_number: str | None = None, benefit_percent: int | None = None,
@@ -304,9 +301,8 @@ def upsert_coverage(conn: sqlite3.Connection, *, owner: str, member_name: str, b
         raise ValueError("kind là 'bhyt' hoặc 'tu_nhan'")
     if not insurer or not insurer.strip():
         raise ValueError("Cần tên đơn vị bảo hiểm")
-    for label, d in (("Ngày hiệu lực", valid_from), ("Ngày hết hạn", valid_to)):
-        if d and not _is_day(d):   # ngày sai dạng làm phép so chuỗi (còn hiệu lực? còn hạn mức?) ra kết quả sai
-            raise ValueError(f"{label} không hợp lệ: '{d}' (cần dạng năm-tháng-ngày, vd 2026-01-01).")
+    check_day(valid_from, "Ngày hiệu lực")   # ngày sai dạng làm phép so chuỗi (còn hiệu lực? còn hạn mức?) ra kết quả sai
+    check_day(valid_to, "Ngày hết hạn")
     if valid_from and valid_to and valid_to < valid_from:
         raise ValueError("Ngày hết hạn trước ngày hiệu lực")
     key = member_key(member_name, birth_date, owner)
@@ -315,7 +311,7 @@ def upsert_coverage(conn: sqlite3.Connection, *, owner: str, member_name: str, b
     row = conn.execute("SELECT id FROM coverage WHERE member_key=? AND kind=? AND lower(insurer)=lower(?) "
                        "AND valid_from IS ?", (key, kind, insurer.strip(), valid_from)).fetchone()
     values = (member_name, card_number, benefit_percent, primary_facility, annual_limit, claim_deadline_days,
-              valid_from, valid_to, note, _now())
+              valid_from, valid_to, note, now_iso())
     if row:
         conn.execute("""UPDATE coverage SET member_name=?, card_number=?, benefit_percent=?, primary_facility=?,
                         annual_limit=?, claim_deadline_days=?, valid_from=?, valid_to=?, note=?, updated_at=?
@@ -325,6 +321,13 @@ def upsert_coverage(conn: sqlite3.Connection, *, owner: str, member_name: str, b
                           primary_facility, annual_limit, claim_deadline_days, valid_from, valid_to, note, updated_at)
                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", (key, kind, insurer.strip(), *values))
     return cur.lastrowid
+
+
+def delete_coverage(conn: sqlite3.Connection, coverage_id: int, key: str) -> bool:
+    """Xoá một thẻ của thành viên `key`. Thẻ đã gắn hồ sơ bồi thường thì giữ (hồ sơ cũ cần hợp đồng + hạn mức của kỳ đó)."""
+    cur = conn.execute("DELETE FROM coverage WHERE id=? AND member_key=? AND id NOT IN "
+                       "(SELECT coverage_id FROM claim WHERE coverage_id IS NOT NULL)", (coverage_id, key))
+    return cur.rowcount > 0
 
 
 def coverages(conn: sqlite3.Connection, key: str | None = None, *, owner: str | None = None) -> list[dict]:
@@ -360,7 +363,7 @@ def record_document(conn: sqlite3.Connection, *, draft_id: str, member: dict, do
     conn.execute("""INSERT OR REPLACE INTO document (draft_id, member_key, member_name, doc_date, kind, facility,
                     encounter_id, files, has_meds, has_labs, committed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                  (draft_id, key, member["name"], doc_date, kind, facility, encounter_id, "\n".join(files),
-                  int(has_meds), int(has_labs), _now()))
+                  int(has_meds), int(has_labs), now_iso()))
     out: dict = {"invoice_id": None, "claim_id": None}
     if not billing:
         return out
@@ -377,7 +380,7 @@ def record_document(conn: sqlite3.Connection, *, draft_id: str, member: dict, do
     cur = conn.execute("""INSERT INTO invoice (draft_id, member_key, member_name, visit_date, facility, invoice_number,
                           total_amount, insurance_paid, patient_paid, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
                        (draft_id, key, member["name"], visit_date, facility, billing.get("invoice_number"),
-                        total, ins, paid, _now()))
+                        total, ins, paid, now_iso()))
     out["invoice_id"] = cur.lastrowid
     cov = coverage_on(conn, key, visit_date)
     if cov is None or not paid:
@@ -389,16 +392,16 @@ def record_document(conn: sqlite3.Connection, *, draft_id: str, member: dict, do
                                AND facility IS ?""", (key, cov["insurer"], visit_date, facility)).fetchone()
     if existing:  # nhiều hoá đơn cùng một lần khám (khám + thuốc) → cộng dồn
         conn.execute("UPDATE claim SET amount_claimed=?, updated_at=? WHERE id=?",
-                     ((existing["amount_claimed"] or 0) + paid, _now(), existing["id"]))
+                     ((existing["amount_claimed"] or 0) + paid, now_iso(), existing["id"]))
         out["claim_id"] = existing["id"]
         return out
     cur = conn.execute("""INSERT INTO claim (member_key, member_name, coverage_id, insurer, visit_date, facility,
                           amount_claimed, status, deadline, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                        (key, member["name"], cov["id"], cov["insurer"], visit_date, facility, paid, "chua_nop",
-                        deadline, _now(), _now()))
+                        deadline, now_iso(), now_iso()))
     out["claim_id"] = cur.lastrowid
     conn.execute("INSERT INTO claim_event (claim_id, at, status, note) VALUES (?,?,?,?)",
-                 (cur.lastrowid, _now(), "chua_nop", "Tự tạo từ hoá đơn"))
+                 (cur.lastrowid, now_iso(), "chua_nop", "Tự tạo từ hoá đơn"))
     return out
 
 
@@ -413,8 +416,9 @@ def update_claim(conn: sqlite3.Connection, claim_id: int, *, owner: str | None =
         raise ValueError(f"Trạng thái là một trong: {', '.join(CLAIM_STATUS)}")
     if status == "da_tra" and amount_paid is None and row["amount_paid"] is None:
         raise ValueError("Đánh dấu 'đã chi trả' cần số tiền thực nhận (amount_paid).")
-    day = on or date.today().isoformat()
-    fields = {"updated_at": _now()}
+    check_day(on, "Ngày cập nhật")
+    day = on or today_iso()
+    fields = {"updated_at": now_iso()}
     if status:
         fields["status"] = status
         if status == "da_nop" and not row["submitted_at"]:
@@ -430,7 +434,7 @@ def update_claim(conn: sqlite3.Connection, claim_id: int, *, owner: str | None =
     conn.execute(f"UPDATE claim SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?", (*fields.values(), claim_id))
     if status or note:
         conn.execute("INSERT INTO claim_event (claim_id, at, status, note) VALUES (?,?,?,?)",
-                     (claim_id, _now(), status or row["status"], note))
+                     (claim_id, now_iso(), status or row["status"], note))
     return get_claim(conn, claim_id, owner=owner)
 
 
@@ -473,7 +477,7 @@ def get_claim(conn: sqlite3.Connection, claim_id: int, owner: str | None = None)
     c["history"] = [dict(e) for e in conn.execute(
         "SELECT at, status, note FROM claim_event WHERE claim_id=? ORDER BY id", (claim_id,))]
     if c["deadline"] and c["status"] == "chua_nop":
-        c["days_left"] = (date.fromisoformat(c["deadline"]) - date.today()).days
+        c["days_left"] = days_between(today_iso(), c["deadline"])
     return c
 
 
@@ -516,7 +520,7 @@ def money_summary(conn: sqlite3.Connection, year: int | None = None, key: str | 
 
 def private_limit_left(conn: sqlite3.Connection, key: str, on: str | None = None) -> list[dict]:
     """Hạn mức còn lại của hợp đồng tư nhân ĐANG hiệu lực (theo kỳ hợp đồng, không theo năm dương lịch)."""
-    on = on or date.today().isoformat()
+    on = on or today_iso()
     out = []
     for cov in conn.execute("SELECT * FROM coverage WHERE member_key=? AND kind='tu_nhan' AND annual_limit IS NOT NULL",
                             (key,)):

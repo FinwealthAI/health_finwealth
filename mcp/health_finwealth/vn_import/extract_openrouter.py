@@ -21,7 +21,9 @@ from pathlib import Path
 
 import httpx
 
-from .extract_gemini import PROMPT, ExtractionError
+from ..config import env, env_flag
+from ..errors import ExtractionError
+from .extract_gemini import PROMPT
 from .schema import ExtractedDocument
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -30,10 +32,6 @@ IMAGE_MIME = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_PAGES = 12
 MAX_PAYLOAD = 30 * 1024 * 1024
 PDF_DPI = 150
-
-
-def _flag(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def pdf_to_images(pdf: Path, out_dir: Path, dpi: int = PDF_DPI, max_pages: int = MAX_PAGES) -> list[Path]:
@@ -88,17 +86,29 @@ def build_content(files: list[Path], tmp: Path) -> list[dict]:
     return content
 
 
-def request_body(model: str, content: list[dict], allow_collection: bool) -> dict:
-    return {
+def request_body(model: str, content: list[dict], allow_collection: bool | None = None) -> dict:
+    """Thân request /chat/completions kiểu OpenAI — dùng chung cho OpenRouter và model trên máy (LM Studio).
+    allow_collection=None: không gửi khối `provider` (chỉ OpenRouter hiểu)."""
+    body = {
         "model": model,
         "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": content}],
         "temperature": 0,
         "max_tokens": 16384,
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "extracted_document", "strict": False, "schema": ExtractedDocument.model_json_schema()}},
-        # require_parameters: chỉ đi tới nhà cung cấp hỗ trợ ép JSON theo lược đồ
-        "provider": {"require_parameters": True, "data_collection": "allow" if allow_collection else "deny"},
     }
+    if allow_collection is not None:
+        # require_parameters: chỉ đi tới nhà cung cấp hỗ trợ ép JSON theo lược đồ
+        body["provider"] = {"require_parameters": True, "data_collection": "allow" if allow_collection else "deny"}
+    return body
+
+
+def usage_meta(data: dict, model: str, provider: str | None, started: float) -> dict:
+    """Thông tin chạy (model, thời gian, token) từ câu trả lời kiểu OpenAI."""
+    usage = data.get("usage") or {}
+    return {"model": data.get("model") or model, "provider": provider, "seconds": round(time.monotonic() - started, 1),
+            "input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"),
+            "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}
 
 
 def _error_text(resp: httpx.Response) -> str:
@@ -143,13 +153,13 @@ def parse_output(text: str) -> ExtractedDocument:
 
 def extract(files: list[Path], model: str | None = None, api_key: str | None = None,
             transport: httpx.BaseTransport | None = None) -> tuple[ExtractedDocument, dict]:
-    key = api_key or os.environ.get("OPENROUTER_API_KEY", "").strip()
+    key = api_key or env("OPENROUTER_API_KEY")
     if not key:
         raise ExtractionError("Thiếu OPENROUTER_API_KEY trong mcp/.env.")
-    model = model or os.environ.get("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL
+    model = model or env("OPENROUTER_MODEL") or DEFAULT_MODEL
     with tempfile.TemporaryDirectory(prefix="hf-pages-") as tmp:   # ảnh trang PDF: xoá ngay sau khi gửi
         os.chmod(tmp, 0o700)
-        body = request_body(model, build_content(files, Path(tmp)), _flag("OPENROUTER_ALLOW_DATA_COLLECTION"))
+        body = request_body(model, build_content(files, Path(tmp)), env_flag("OPENROUTER_ALLOW_DATA_COLLECTION"))
     started = time.monotonic()
     try:
         with httpx.Client(timeout=240, transport=transport) as client:
@@ -166,11 +176,5 @@ def extract(files: list[Path], model: str | None = None, api_key: str | None = N
     text = (choice.get("message") or {}).get("content") or ""
     if not text:
         raise ExtractionError(f"Model không trả nội dung (finish={choice.get('finish_reason')}).")
-    doc = parse_output(text)
-    usage = data.get("usage") or {}
-    meta = {"model": data.get("model") or model, "provider": data.get("provider"),
-            "seconds": round(time.monotonic() - started, 1),
-            "input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"),
-            "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}
-    return doc, meta
+    return parse_output(text), usage_meta(data, model, data.get("provider"), started)
 

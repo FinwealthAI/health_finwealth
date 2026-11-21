@@ -11,7 +11,8 @@ from health_finwealth.store import fhir_index, users
 from health_finwealth.store.local import LocalStore, StoreError
 from health_finwealth.vn_import import importer
 from health_finwealth.web import practitioners, reminders, watch
-from health_finwealth.web.health_view import is_flagged, number, parse_ref
+from health_finwealth.labvalues import number, parse_range
+from health_finwealth.web.health_view import is_flagged
 
 run = asyncio.run
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -62,13 +63,13 @@ def test_duplicate_invoice_is_not_claimed_twice(db):
                                          ("4,0–6,5", (4.0, 6.5)), ("< 5,2", (None, 5.2)), ("> 90", (90.0, None)),
                                          ("-2 - 2", (-2.0, 2.0)), ("Âm tính", (None, None))])
 def test_b2_hyphenated_reference_ranges(text, expect):
-    assert parse_ref(text) == expect
+    assert parse_range(text) == expect
 
 
 def test_b2_b3_status_and_flags_use_reference_range_without_interpretation():
     ok = {"value": {"value": 5.0, "unit": "mmol/L"}, "reference_range": "3.9-6.4"}
     high = {"value": {"value": 9.8, "unit": "mmol/L"}, "reference_range": "3,9 - 6,4"}
-    assert watch.assess("Đường huyết", ok, number(ok["value"]), ok["reference_range"], parse_ref)["status"] == "normal"
+    assert watch.assess("Đường huyết", ok, number(ok["value"]), ok["reference_range"])["status"] == "normal"
     assert not is_flagged(ok) and is_flagged(high)
     assert not is_flagged({**high, "interpretation": "N"})        # đánh giá trên phiếu vẫn được ưu tiên
     assert is_flagged({**ok, "interpretation": "H"})
@@ -124,7 +125,7 @@ def test_b6_import_only_accepts_real_images_and_pdfs(tmp_path):
     for bad in (env, fake, tmp_path / "x.txt"):
         if not bad.exists():
             bad.write_text("x")
-        with pytest.raises(importer.ImportError_):
+        with pytest.raises(importer.ImportFailed):
             importer.check_files([str(bad)])
     assert importer.check_files([str(good), str(pdf)]) == [good.resolve(), pdf.resolve()]
 
@@ -138,7 +139,8 @@ def test_b11_password_change_ends_sessions(db):
     with ledger.connect() as conn:
         users.set_password(conn, "nha_a", "mat-khau-moi")
     assert auth.session(sid) is None
-    assert auth.local_user_exists("nha_a") and not auth.local_user_exists("da_xoa")
+    with ledger.connect() as conn:
+        assert users.get(conn, "nha_a") and users.get(conn, "da_xoa") is None
 
 
 def test_b12_new_card_with_existing_name_is_refused(db):
@@ -251,10 +253,10 @@ def test_user_changes_own_password(db):
 
 def test_save_uploads_validates_before_writing(db):
     """File gửi kèm qua MCP: chỉ ảnh/PDF thật, tên file không thoát khỏi thư mục upload, quyền 600."""
-    with pytest.raises(importer.ImportError_, match="không phải ảnh"):
+    with pytest.raises(importer.ImportFailed, match="không phải ảnh"):
         importer.save_uploads([("ok.png", PNG), ("x.png", b"<script>alert(1)</script>")])
     assert not (db / "files").exists() or not any((db / "files").iterdir())     # lỗi ở file 2 → không ghi file nào
-    with pytest.raises(importer.ImportError_, match="Tối đa"):
+    with pytest.raises(importer.ImportFailed, match="Tối đa"):
         importer.save_uploads([("a.png", PNG)] * (importer.MAX_UPLOAD_FILES + 1))
     [p] = importer.save_uploads([("../../etc/phiếu 1.png", PNG)])
     assert p.parent.parent == db / "files" and p.name == "01-phiếu1.png"

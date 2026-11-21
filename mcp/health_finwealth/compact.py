@@ -232,6 +232,33 @@ RECORD_TYPES: dict[str, tuple[str, Callable[[dict], dict]]] = {
 }
 
 
+# ------------------------------------------------------------------ quy ước dùng chung cho MỌI trang và MCP
+# Bệnh "đang có": tình trạng lâm sàng active / tái phát và chưa ghi ngày khỏi. Chẩn đoán của từng lần khám (phiếu VN
+# không ghi tình trạng) KHÔNG tự coi là bệnh đang có.
+CONDITION_ACTIVE = {"active", "recurrence", "relapse"}
+# Thuốc còn dùng: đang dùng / tạm dừng / chưa rõ (đơn VN không ghi số ngày → "unknown")
+MEDICATION_CURRENT = {"active", "on-hold", "unknown"}
+# Dị ứng còn hiệu lực: active hoặc không ghi tình trạng
+ALLERGY_ACTIVE = {None, "active"}
+
+
+def condition_active(c: dict) -> bool:
+    """c: kết quả condition()."""
+    return c.get("clinical_status") in CONDITION_ACTIVE and not c.get("resolved")
+
+
+def medication_current(m: dict) -> bool:
+    """m: kết quả medication()."""
+    return m.get("status") in MEDICATION_CURRENT
+
+
+def visit_key(encounter_item: dict) -> tuple[str, str]:
+    """MỘT lần đi khám = (ngày, nơi khám đã bỏ dấu). Một lần khám thường có nhiều phiếu (xét nghiệm, phiếu khám, đơn
+    thuốc), mỗi phiếu một Encounter — mọi nơi (trang thành viên, tiền sử, danh bạ bác sĩ, MCP) gộp theo khoá này.
+    encounter_item: kết quả encounter() (hoặc dict có 'date' và 'facility')."""
+    return encounter_item.get("date") or "", fold(encounter_item.get("facility"))
+
+
 def matches_keyword(item: dict, keyword: str) -> bool:
     """So khớp không dấu trên mọi giá trị chuỗi của bản rút gọn."""
     needle = fold(keyword)

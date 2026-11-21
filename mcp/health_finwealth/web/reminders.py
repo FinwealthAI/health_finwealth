@@ -17,6 +17,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from .. import ledger
 from ..compact import fold
+from ..dates import check_day, days_between, is_day, now_iso, today_iso
+from ..fmt import short_name
 
 # Buổi uống — so trên chữ CÓ DẤU: bỏ dấu thì "tối" trùng "tới", "sáng" trùng "sang", "chiều" trùng "chiếu".
 # Chữ gõ không dấu ("sang 1 vien, toi 1 vien") vẫn nhận, vì không phân biệt được thì đó là cách hiểu hợp lý nhất.
@@ -149,28 +151,6 @@ def propose(visit: dict, today: date | None = None) -> list[dict]:
 
 
 # ------------------------------------------------------------------ sổ SQLite (bảng med_reminder / med_dose trong ledger.SCHEMA)
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def is_day(value: str | None) -> bool:
-    """Đúng dạng YYYY-MM-DD và là ngày có thật."""
-    if not isinstance(value, str) or not DAY_RE.fullmatch(value):
-        return False
-    try:
-        date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _check_day(value: str | None, label: str) -> None:
-    # ngày sai lọt vào sổ thì mọi trang đọc lịch (/nhac-thuoc, trang thành viên, file .ics) đều vỡ → chặn ngay từ đầu
-    if value is not None and not is_day(value):
-        raise ValueError(f"{label} không hợp lệ: '{value}' (cần dạng năm-tháng-ngày, vd 2026-11-18).")
 
 
 def create(conn: sqlite3.Connection, *, owner: str, member: dict, med_name: str, times: list[str], start: str,
@@ -180,8 +160,9 @@ def create(conn: sqlite3.Connection, *, owner: str, member: dict, med_name: str,
         raise ValueError("Thiếu tên thuốc.")
     if not times:
         raise ValueError(f"Chưa có giờ uống cho {med_name}.")
-    _check_day(start, f"Ngày bắt đầu của {med_name}")
-    _check_day(end, f"Ngày kết thúc của {med_name}")
+    # ngày sai lọt vào sổ thì mọi trang đọc lịch (/nhac-thuoc, trang thành viên, file .ics) đều vỡ → chặn ngay từ đầu
+    check_day(start, f"Ngày bắt đầu của {med_name}", required=True)
+    check_day(end, f"Ngày kết thúc của {med_name}")
     if end and end < start:
         raise ValueError(f"Ngày kết thúc của {med_name} trước ngày bắt đầu.")
     key = ledger.member_key(member["name"], member.get("birth_date"), owner)
@@ -193,7 +174,7 @@ def create(conn: sqlite3.Connection, *, owner: str, member: dict, med_name: str,
         "ON CONFLICT (owner, source_ref) DO UPDATE SET times=excluded.times, start_date=excluded.start_date, "
         "end_date=excluded.end_date, note=excluded.note, active=1 RETURNING id",
         (owner, key, member["name"], member.get("id"), med_name.strip(), dosage, json.dumps(sorted(set(times))),
-         start, end, visit_date, facility, conditions, source_ref, note, _now())).fetchone()
+         start, end, visit_date, facility, conditions, source_ref, note, now_iso())).fetchone()
     return row[0]
 
 
@@ -202,12 +183,12 @@ def _row(r: sqlite3.Row, today: str) -> dict:
     d["times"] = json.loads(d["times"])
     d["running"] = bool(d["active"]) and d["start_date"] <= today and (not d["end_date"] or d["end_date"] >= today)
     d["upcoming"] = bool(d["active"]) and d["start_date"] > today
-    d["days_left"] = (date.fromisoformat(d["end_date"]) - date.fromisoformat(today)).days if d["end_date"] else None
+    d["days_left"] = days_between(today, d["end_date"])
     return d
 
 
 def list_for(conn: sqlite3.Connection, owner: str, member_id: str | None = None, today: str | None = None) -> list[dict]:
-    today = today or date.today().isoformat()
+    today = today or today_iso()
     q = "SELECT * FROM med_reminder WHERE owner=?" + (" AND member_id=?" if member_id else "") + \
         " ORDER BY active DESC, COALESCE(end_date, '9999') DESC, member_name, med_name"
     return [_row(r, today) for r in conn.execute(q, (owner, member_id) if member_id else (owner,))]
@@ -217,7 +198,7 @@ def get(conn: sqlite3.Connection, rid: int, owner: str) -> dict:
     r = conn.execute("SELECT * FROM med_reminder WHERE id=? AND owner=?", (rid, owner)).fetchone()
     if not r:
         raise ValueError("Không tìm thấy lịch nhắc này.")
-    return _row(r, date.today().isoformat())
+    return _row(r, today_iso())
 
 
 def update(conn: sqlite3.Connection, rid: int, owner: str, *, times: list[str] | None = None,
@@ -230,7 +211,7 @@ def update(conn: sqlite3.Connection, rid: int, owner: str, *, times: list[str] |
         sets.append("times=?")
         args.append(json.dumps(sorted(set(times))))
     if end != "":
-        _check_day(end, "Ngày kết thúc")
+        check_day(end, "Ngày kết thúc")
         if end and end < cur["start_date"]:
             raise ValueError("Ngày kết thúc trước ngày bắt đầu.")
         sets.append("end_date=?")
@@ -253,10 +234,10 @@ def set_taken(conn: sqlite3.Connection, rid: int, owner: str, day: str, slot: st
     r = get(conn, rid, owner)  # chặn đánh dấu lịch của tài khoản khác
     if not is_day(day) or slot not in r["times"]:
         raise ValueError("Liều không hợp lệ.")
-    if day > date.today().isoformat() or day < r["start_date"] or (r["end_date"] and day > r["end_date"]):
+    if day > today_iso() or day < r["start_date"] or (r["end_date"] and day > r["end_date"]):
         raise ValueError("Ngày này nằm ngoài lịch uống thuốc (hoặc chưa tới).")
     if taken:
-        conn.execute("INSERT OR IGNORE INTO med_dose VALUES (?,?,?,?)", (rid, day, slot, _now()))
+        conn.execute("INSERT OR IGNORE INTO med_dose VALUES (?,?,?,?)", (rid, day, slot, now_iso()))
     else:
         conn.execute("DELETE FROM med_dose WHERE reminder_id=? AND day=? AND slot=?", (rid, day, slot))
 
@@ -266,7 +247,7 @@ def doses_for_day(conn: sqlite3.Connection, owner: str, day: str | None = None, 
     """Các liều của một ngày, gom theo giờ: {slots:[{time, period, items:[…]}], total, taken, late, next, pct}.
     'Trễ' / 'tiếp theo' so với giờ hiện tại chỉ khi xem HÔM NAY; ngày đã qua: liều chưa uống đều trễ, không còn liều
     tiếp theo; ngày tới: chưa liều nào trễ, liều tiếp theo là liều đầu tiên chưa uống."""
-    today = today or date.today().isoformat()
+    today = today or today_iso()
     day = day or today
     if day < today:
         now_hhmm = "24:00"
@@ -342,7 +323,7 @@ def ics(rows: list[dict], today: date | None = None) -> str:
             continue
         first = max(date.fromisoformat(r["start_date"]), today)
         count = (date.fromisoformat(r["end_date"]) - first).days + 1 if r["end_date"] else None
-        who = r["member_name"].split()[-1] if r["member_name"] else ""
+        who = short_name(r["member_name"])
         for t in r["times"]:
             hh, mm = t.split(":")
             start = f"{first:%Y%m%d}T{hh}{mm}00"

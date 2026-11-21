@@ -17,8 +17,8 @@ import sys
 import time
 
 from .. import ledger
-from ..errors import StoreError
-from ..config import _load_env_file
+from ..config import env, load_env
+from ..errors import USER_ERRORS, DatabaseLocked
 from . import users
 
 
@@ -50,7 +50,7 @@ def cmd_user(args) -> None:
 
 def cmd_stats(_args) -> None:
     with ledger.connect() as conn:
-        print(f"{ledger.DB_PATH}  ·  mã hoá: {'có' if os.environ.get('HF_DB_KEY') else 'KHÔNG'}")
+        print(f"{ledger.DB_PATH}  ·  mã hoá: {'có' if env('HF_DB_KEY') else 'KHÔNG'}")
         for r in conn.execute("SELECT s.owner, count(DISTINCT s.id) n_src, count(r.resource_id) n_res "
                               "FROM fhir_source s LEFT JOIN fhir_resource r ON r.source_id = s.id GROUP BY s.owner"):
             print(f"  {r['owner']:<24} {r['n_src']} nguồn, {r['n_res']} bản ghi")
@@ -59,7 +59,7 @@ def cmd_stats(_args) -> None:
 
 def cmd_encrypt_db(_args) -> None:
     """Mã hoá file DB chưa mã hoá (sqlcipher_export sang file mới rồi đổi chỗ). Dừng web trước khi chạy."""
-    key = os.environ.get("HF_DB_KEY", "").strip()
+    key = env("HF_DB_KEY")
     if not key:
         raise SystemExit("Đặt HF_DB_KEY (chuỗi ngẫu nhiên dài, vd `openssl rand -hex 32`) trong mcp/.env trước.")
     path = ledger.DB_PATH
@@ -70,7 +70,7 @@ def cmd_encrypt_db(_args) -> None:
         ledger.open_db(path).close()
         print("File DB đã được mã hoá bằng HF_DB_KEY — không cần làm gì.")
         return
-    except ledger.DatabaseLocked:
+    except DatabaseLocked:
         pass
     from sqlcipher3 import dbapi2  # type: ignore[import-not-found]  (open_db ở trên đã báo nếu thiếu)
     tmp = path.with_name(path.name + ".encrypting")
@@ -96,7 +96,7 @@ def cmd_encrypt_db(_args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    _load_env_file()
+    load_env()
     p = argparse.ArgumentParser(prog="python -m health_finwealth.store", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
             cmd_stats(args)
         elif args.cmd == "encrypt-db":
             cmd_encrypt_db(args)
-    except (ValueError, StoreError, ledger.DatabaseLocked) as exc:
+    except USER_ERRORS as exc:
         raise SystemExit(f"Lỗi: {exc}") from None
 
 

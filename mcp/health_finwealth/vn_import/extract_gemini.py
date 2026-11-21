@@ -7,11 +7,12 @@ dùng `gemini-3.5-flash-lite` + suy nghĩ `medium`, temperature 0, ép `response
 from __future__ import annotations
 
 import mimetypes
-import os
 import time
 import warnings
 from pathlib import Path
 
+from ..config import env
+from ..errors import ExtractionError
 from .schema import ExtractedDocument
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -33,10 +34,6 @@ Quy tắc bắt buộc:
 """
 
 
-class ExtractionError(RuntimeError):
-    pass
-
-
 def _thinking_config(model: str):
     from google.genai import types
 
@@ -52,10 +49,10 @@ def extract(files: list[Path], model: str | None = None, api_key: str | None = N
     from google import genai
     from google.genai import types
 
-    key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    key = api_key or env("GEMINI_API_KEY") or env("GOOGLE_API_KEY")
     if not key:
         raise ExtractionError("Thiếu GEMINI_API_KEY trong mcp/.env (mode API cần khoá Gemini).")
-    model = model or os.environ.get("VN_IMPORT_MODEL") or DEFAULT_MODEL
+    model = model or env("VN_IMPORT_MODEL") or DEFAULT_MODEL
     client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=180_000))
 
     parts, uploaded = [], []

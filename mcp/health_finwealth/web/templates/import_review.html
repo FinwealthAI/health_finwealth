@@ -83,8 +83,8 @@
 {% if draft.warnings %}
 <div class="card" style="margin-bottom:12px"><h3>Cần kiểm tra</h3>
   <ul class="warnings small" style="margin:6px 0 0;padding-left:18px">
-  {% for w in draft.warnings %}<li style="color:{{ 'var(--warn)' if w.level == 'nghiem_trong' else ('var(--amber)' if w.level == 'kiem_tra' else 'var(--muted)') }}">
-    {{ '⛔' if w.level == 'nghiem_trong' else ('⚠️' if w.level == 'kiem_tra' else 'ℹ️') }} {{ w.message }}</li>{% endfor %}
+  {% for w in draft.warnings %}{% set lv = WARN_LEVELS.get(w.level, WARN_LEVELS['thong_tin']) %}<li style="color:{{ lv[1] }}">
+    {{ lv[0] }} {{ w.message }}</li>{% endfor %}
   </ul></div>
 {% endif %}
 {% set ai_opts = ai_providers() if draft.files else [] %}

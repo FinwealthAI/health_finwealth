@@ -10,12 +10,14 @@ import json
 import secrets
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from .. import ledger
+from ..dates import now_iso
 from ..records import HealthRecords
 from . import charts, reminders, watch
-from .health_view import TYPE_LABEL, chart, lab_history, member_view, sparkline_points
+from .fhir_view import TYPE_LABEL
+from .health_view import chart, lab_history, member_view, sparkline_points
 from .panels import group_tiles
 
 
@@ -110,7 +112,7 @@ def load(conn, owner: str) -> list[dict]:
 def save(conn, owner: str, layout: list[dict]) -> None:
     conn.execute("INSERT INTO dashboard VALUES (?,?,?) ON CONFLICT (owner) DO UPDATE SET layout=excluded.layout, "
                  "updated_at=excluded.updated_at",
-                 (owner, json.dumps(sanitize(layout), ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+                 (owner, json.dumps(sanitize(layout), ensure_ascii=False), now_iso()))
 
 
 def reset(conn, owner: str) -> None:

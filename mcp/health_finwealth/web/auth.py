@@ -9,16 +9,17 @@ import asyncio
 import hashlib
 import secrets
 import time
-from datetime import datetime, timezone
 
 from .. import ledger
+from ..dates import now_iso
+from ..errors import LoginError
+from ..store import users
 
 COOKIE = "hf_session"
 SESSION_DAYS = 30
+SESSION_SECONDS = SESSION_DAYS * 86400
 
-
-class LoginError(Exception):
-    pass
+__all__ = ["COOKIE", "SESSION_SECONDS", "LoginError", "change_password", "login", "logout", "session"]
 
 
 def _hash(sid: str) -> str:
@@ -26,12 +27,11 @@ def _hash(sid: str) -> str:
 
 
 def _check(username: str, password: str) -> dict | None:
-    from ..store import users
     with ledger.connect() as conn:
         return users.authenticate(conn, username, password)
 
 
-async def login(settings, username: str, password: str) -> tuple[str, str]:
+async def login(username: str, password: str) -> tuple[str, str]:
     """→ (session_id cho cookie, username). Sai tài khoản → LoginError."""
     user = await asyncio.to_thread(_check, username, password)  # scrypt chậm có chủ đích — đừng chặn vòng sự kiện
     if not user:
@@ -44,14 +44,8 @@ def _new_session(username: str) -> tuple[str, str]:
     with ledger.connect() as conn:
         conn.execute("DELETE FROM web_session WHERE expires_at < ?", (int(time.time()),))
         conn.execute("INSERT INTO web_session (id_hash, username, created_at, expires_at) VALUES (?,?,?,?)",
-                     (_hash(sid), username, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                      int(time.time()) + SESSION_DAYS * 86400))
+                     (_hash(sid), username, now_iso(), int(time.time()) + SESSION_SECONDS))
     return sid, username
-
-
-def local_user_exists(username: str) -> bool:
-    with ledger.connect() as conn:
-        return conn.execute("SELECT 1 FROM app_user WHERE username=?", (username,)).fetchone() is not None
 
 
 def session(sid: str | None) -> dict | None:
@@ -66,7 +60,6 @@ def session(sid: str | None) -> dict | None:
 
 
 def _change(username: str, current: str, new: str) -> None:
-    from ..store import users
     with ledger.connect() as conn:
         if not users.authenticate(conn, username, current):
             raise LoginError("Mật khẩu hiện tại không đúng.")
@@ -85,7 +78,7 @@ async def change_password(username: str, current: str, new: str, confirm: str) -
     return sid
 
 
-async def logout(settings, sid: str | None) -> None:
+async def logout(sid: str | None) -> None:
     if sid:
         with ledger.connect() as conn:
             conn.execute("DELETE FROM web_session WHERE id_hash=?", (_hash(sid),))

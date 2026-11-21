@@ -8,8 +8,9 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from .. import analytes, labvalues
 from ..compact import fold
-from . import loinc_vn
+from ..dates import parse_day
 from .schema import ExtractedDocument
 from .validate import Normalized
 
@@ -32,7 +33,7 @@ KIND_LABEL = {
 }
 VISIT_CLASS = {"ngoai_tru": ("AMB", "Ngoại trú"), "noi_tru": ("IMP", "Nội trú"), "cap_cuu": ("EMER", "Cấp cứu"),
                "kham_suc_khoe": ("AMB", "Khám sức khoẻ"), "tu_xa": ("VR", "Khám từ xa")}
-INTERP_DISPLAY = {"H": "Cao", "L": "Thấp", "A": "Bất thường", "N": "Bình thường"}
+VISIT_LABEL = {k: label for k, (_, label) in VISIT_CLASS.items()}
 
 
 def member_patient_id(member: dict) -> str:
@@ -71,13 +72,6 @@ def _quantity(number: float, unit: str | None, comparator: str | None = None) ->
     if comparator:
         q["comparator"] = comparator
     return q
-
-
-def _num_or_none(text: str | None) -> float | None:
-    try:
-        return float(str(text).replace(",", ".").strip())
-    except (TypeError, ValueError):
-        return None
 
 
 def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: list[Path] | None = None,
@@ -173,7 +167,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
             obs["referenceRange"] = [rr]
         if n.interpretation:
             obs["interpretation"] = [{"coding": [{"system": INTERP, "code": n.interpretation,
-                                                  "display": INTERP_DISPLAY[n.interpretation]}]}]
+                                                  "display": labvalues.CODE_LABEL[n.interpretation]}]}]
         notes = [x for x in (n.note, f"Nhóm: {n.group}" if n.group else None,
                              "Mã LOINC do AI đề xuất, chưa đối chiếu" if n.loinc_source == "ai" else None) if x]
         if notes:
@@ -182,7 +176,8 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
 
     # --- Chỉ số sinh tồn
     for v in doc.vital_signs:
-        code, label, default_unit = loinc_vn.VITALS[v.kind]
+        vital = analytes.VITALS[v.kind]
+        code, label, default_unit = vital.code, vital.label, vital.unit
         obs = {
             "resourceType": "Observation", "status": "final", "subject": subject, "encounter": enc_ref,
             "category": [{"coding": [{"system": OBS_CAT, "code": "vital-signs", "display": "Chỉ số sinh tồn"}]}],
@@ -193,15 +188,15 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
         if v.kind == "huyet_ap" and "/" in v.value:
             sys_v, dia_v = (x.strip() for x in v.value.split("/", 1))
             comps = []
-            for (c, lab), val in ((loinc_vn.BP_SYSTOLIC, sys_v), (loinc_vn.BP_DIASTOLIC, dia_v)):
-                num = _to_float(val)
+            for (c, lab), val in ((analytes.BP_SYSTOLIC, sys_v), (analytes.BP_DIASTOLIC, dia_v)):
+                num = labvalues.to_number(val)
                 comp = {"code": _concept(lab, LOINC, c, lab)}
                 comp["valueQuantity" if num is not None else "valueString"] = (
                     _quantity(num, "mm[Hg]") if num is not None else val)
                 comps.append(comp)
             obs["component"] = comps
         else:
-            num = _to_float(v.value)
+            num = labvalues.to_number(v.value)
             if num is not None:
                 obs["valueQuantity"] = _quantity(num, v.unit or default_unit)
             else:
@@ -238,7 +233,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
         add(dr)
 
     # --- Đơn thuốc
-    doc_day = _date(when)
+    doc_day = parse_day(when)
     for med in doc.medications:
         status = "unknown"
         if doc_day and med.duration_days:
@@ -272,9 +267,9 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
             imm["lotNumber"] = v.lot
         if v.manufacturer:
             imm["manufacturer"] = {"display": v.manufacturer}
-        if v.dose_ml:
-            imm["doseQuantity"] = {"unit": "ml", "value": _num_or_none(v.dose_ml)} if _num_or_none(v.dose_ml) is not None \
-                else None
+        dose_ml = labvalues.to_number(v.dose_ml) if v.dose_ml else None
+        if dose_ml is not None:
+            imm["doseQuantity"] = {"unit": "ml", "value": dose_ml}
         proto = {k: x for k, x in {"doseNumberString": v.dose,
                                    "targetDisease": [{"text": v.disease}] if v.disease else None}.items() if x}
         if proto:
@@ -283,7 +278,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
             imm["performer"] = [{"actor": {**_ref(org_id), "display": doc.facility}}]
         notes = [x for x in (f"Đường/vị trí tiêm: {v.route_site}" if v.route_site else None,
                              f"Hẹn mũi kế tiếp: {v.next_due}" if v.next_due else None,
-                             f"Liều: {v.dose_ml} ml" if v.dose_ml and _num_or_none(v.dose_ml) is None else None, v.note) if x]
+                             f"Liều: {v.dose_ml} ml" if v.dose_ml and dose_ml is None else None, v.note) if x]
         if notes:
             imm["note"] = [{"text": n} for n in notes]
         add(imm)
@@ -314,17 +309,3 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
 
     return {"resourceType": "Bundle", "type": "transaction", "entry": entries}
 
-
-def _to_float(text: str) -> float | None:
-    t = (text or "").strip().replace(",", ".")
-    try:
-        return float(t)
-    except ValueError:
-        return None
-
-
-def _date(s: str | None) -> date | None:
-    try:
-        return date.fromisoformat(s[:10]) if s else None
-    except ValueError:
-        return None

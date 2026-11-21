@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from datetime import date
 
+from ..fmt import dmy_short
+
 # màu theo VAI TRÒ — giá trị thật nằm trong app.css (--s1…--s6), đã kiểm tra mù màu cho cả nền sáng và tối
 SERIES = ["s1", "s2", "s3", "s4", "s5", "s6"]
 MONTHS_VI = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"]
@@ -46,11 +48,6 @@ def num_label(v: float) -> str:
 
 def _ord(d: str) -> int:
     return date.fromisoformat(d[:10]).toordinal()
-
-
-def _short_date(d: str) -> str:
-    y, m, dd = d[:10].split("-")
-    return f"{dd}/{m}/{y[2:]}"
 
 
 def log_label(v: float) -> str:
@@ -122,7 +119,7 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
     for k in range(n_x):
         day = d0 + round(span_d * k / max(n_x - 1, 1))
         iso = date.fromordinal(day).isoformat()
-        xt.append({"x": round(x(day), 1), "label": _short_date(iso),
+        xt.append({"x": round(x(day), 1), "label": dmy_short(iso),
                    "anchor": "start" if k == 0 else ("end" if k == n_x - 1 else "middle")})
     last = coords[-1]
     return {"w": w, "h": h, "left": left, "right": left + pw, "top": top, "bottom": base,

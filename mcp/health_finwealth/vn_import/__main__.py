@@ -14,12 +14,12 @@ import asyncio
 import logging
 import sys
 
-from ..errors import StoreError
 from ..config import Settings
+from ..errors import USER_ERRORS
+from ..records import HealthRecords
 from ..store.local import LocalStore
-from ..records import HealthRecords, MemberNotFound
 from . import importer
-from .extract_ai import ExtractionError, extract, label
+from .extract_ai import extract, label
 
 
 def _new_member(raw: str | None) -> dict | None:
@@ -60,7 +60,7 @@ async def run(args) -> int:
             importer.discard_draft(args.draft_id, owner)
             print("Đã bỏ bản nháp.")
         return 0
-    except (importer.ImportError_, ExtractionError, StoreError, MemberNotFound) as exc:
+    except USER_ERRORS as exc:
         print(f"Lỗi: {exc}", file=sys.stderr)
         return 1
     finally:

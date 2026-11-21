@@ -63,7 +63,8 @@ def test_update_rejects_bad_end_date_and_ics_keeps_working(tmp_path):
         reminders.update(conn, rid, "a", end="2026-12-31")
         assert reminders.list_for(conn, "a")[0]["end_date"] == "2026-12-31"
         assert "BEGIN:VEVENT" in reminders.ics(reminders.list_for(conn, "a"))
-    assert reminders.is_day("2026-11-18") and not reminders.is_day("2026-13-01") and not reminders.is_day(None)
+    from health_finwealth.dates import is_day
+    assert is_day("2026-11-18") and not is_day("2026-13-01") and not is_day(None) and not is_day("2026-11-18T08:00")
 
 
 def test_create_returns_id_of_updated_row_on_same_prescription(tmp_path):
