@@ -8,6 +8,8 @@ Hồ sơ sức khoẻ gia đình cho người Việt, tự host trong mạng n�
 - Tiền sử theo từng bệnh, xét nghiệm có biểu đồ, dòng thời gian, tài liệu gốc, danh bạ bác sĩ.
 - Nhắc uống thuốc theo đơn, xuất file lịch `.ics`.
 - Sổ bảo hiểm y tế và bồi thường bảo hiểm tư nhân.
+- **Tài khoản chỉ xem** cho ông bà, con cái: mỗi tài khoản chỉ thấy hồ sơ những người được chọn.
+- **App trên điện thoại** (Android, iPhone): cài lên màn hình chính từ trình duyệt (xem `mcp/README.md`).
 - **MCP server** để Claude, Cursor… tra cứu hồ sơ và nhập phiếu.
 
 Dữ liệu lưu theo chuẩn FHIR R4 trong một file SQLite được mã hoá (SQLCipher), tách riêng theo tài khoản.

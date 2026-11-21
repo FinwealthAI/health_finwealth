@@ -222,3 +222,9 @@ document.addEventListener("submit", (ev) => {
     })
     .catch(() => form.submit());
 });
+
+// App cài lên màn hình chính: service worker (/sw.js) chỉ hiện trang "chưa kết nối" khi không tới được máy chủ,
+// không lưu hồ sơ vào máy. Trình duyệt chỉ cho đăng ký trên HTTPS (địa chỉ ….ts.net qua Tailscale).
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

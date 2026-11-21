@@ -161,7 +161,7 @@ def test_every_page_outside_viewer_pages_is_blocked(family):
     con = login(asgi, "con", "matkhau-xem1")
     checked = 0
     for r in asgi.routes:
-        if not isinstance(r, Route) or r.path in ("/dang-nhap", "/dang-xuat"):
+        if not isinstance(r, Route) or r.path in ("/dang-nhap", "/dang-xuat", "/sw.js"):   # trang công khai, không dữ liệu
             continue
         url = re.sub(r"\{(\w+)(:\w+)?\}", lambda m: "1" if m.group(2) == ":int" else "x", r.path)
         for method in sorted(r.methods - {"HEAD"}):

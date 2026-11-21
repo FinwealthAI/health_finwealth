@@ -938,9 +938,15 @@ def build(settings: Settings):
         return FileResponse(files[idx], media_type=kind or "application/octet-stream", headers=file_headers(kind or ""),
                             filename=os.path.basename(files[idx]), content_disposition_type="inline" if kind else "attachment")
 
+    async def service_worker(request: Request) -> Response:
+        """App cài lên màn hình chính: service worker phải nằm ở gốc để có phạm vi cả app. Không chứa dữ liệu nào."""
+        return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
     routes = [
         Route("/dang-nhap", login_page, methods=["GET", "POST"]),
         Route("/dang-xuat", logout_page, methods=["POST"]),
+        Route("/sw.js", service_worker, methods=["GET"]),
         Mount("/static", app=StaticFiles(directory=str(HERE / "static")), name="static"),
     ]
     for path, handler, methods in [

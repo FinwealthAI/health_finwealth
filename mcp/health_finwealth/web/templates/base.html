@@ -5,7 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
-<link rel="icon" href="data:,">
+{# App cài lên màn hình chính (Android: manifest; iPhone: apple-*). Màu thanh trạng thái = màu thanh trên cùng. #}
+<link rel="manifest" href="{{ static_url('manifest.json') }}">
+<link rel="icon" href="{{ static_url('icons/icon.svg') }}" type="image/svg+xml">
+<link rel="icon" href="{{ static_url('icons/icon-192.png') }}" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="{{ static_url('icons/apple-touch-icon.png') }}">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sức khoẻ nhà">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="{{ static_url('app.css') }}">
 <script src="{{ static_url('app.js') }}" defer></script>
 </head>

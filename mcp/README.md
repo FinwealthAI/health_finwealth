@@ -27,6 +27,22 @@ tài liệu, bản ghi gốc, thẻ bảo hiểm), không nhập hay sửa đư�
 đổi có hiệu lực từ lần mở trang kế tiếp. Quyền gắn với người trong hồ sơ (tên + ngày sinh): phiếu mới ghi khác tên hoặc
 ngày sinh thành "người" khác, tài khoản chỉ xem không thấy cho tới khi được tick.
 
+## Cài app lên điện thoại (Android / iPhone)
+
+App là trang web cài lên màn hình chính (PWA): có icon "Sức khoẻ nhà", mở toàn màn hình, tự cập nhật mỗi lần server
+deploy, không qua App Store / Google Play. Vẫn chỉ mở trong mạng Tailscale. Điện thoại chỉ cài được khi trang chạy
+HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gia hạn):
+
+1. Một lần: trang quản trị Tailscale → DNS → bật **HTTPS Certificates**; trên server chạy
+   `sudo tailscale serve --bg http://<MCP_HOST>:<MCP_PORT>` → app có địa chỉ `https://<tên máy>.<tailnet>.ts.net`.
+2. Mỗi điện thoại: cài app Tailscale và đăng nhập. Người nhà dùng tài khoản Tailscale riêng: trang quản trị →
+   Machines → máy chủ → **Share** → gửi lời mời (họ chỉ thấy đúng máy này).
+3. Mở địa chỉ `https://….ts.net` → Android (Chrome): ⋮ → **Cài đặt ứng dụng** / **Thêm vào màn hình chính**;
+   iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Đăng nhập một lần (phiên giữ 30 ngày).
+
+`/sw.js` (service worker) không lưu hồ sơ nào trên máy; chỉ hiện trang "Chưa kết nối được" khi không tới được server
+(chưa bật Tailscale, mất mạng). Icon trong `web/static/icons/` dựng từ `icon.svg`.
+
 ## Cấu trúc
 
 | Thư mục / file | Vai trò |
