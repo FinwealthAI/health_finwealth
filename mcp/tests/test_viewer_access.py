@@ -368,8 +368,9 @@ def test_failed_create_keeps_what_admin_typed_except_passwords(family):
 
 
 def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_customised(family):
-    """Tổng quan của tài khoản chỉ xem: Chỉ số chính của từng người được xem + các ô cả nhà dựng từ hồ sơ của họ. Không
-    có ô đọc sổ của chủ kho (lịch nhắc thuốc, bồi thường), không có chế độ tuỳ chỉnh."""
+    """Tổng quan của tài khoản chỉ xem: Chỉ số chính của từng người được xem + các ô cả nhà dựng từ hồ sơ của họ; ô
+    "Uống thuốc hôm nay" chỉ đếm liều của người được xem (không tên thuốc, không "quá giờ"); không có ô bồi thường,
+    không có chế độ tuỳ chỉnh."""
     from health_finwealth.web import dashboard, reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
@@ -377,14 +378,18 @@ def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_custo
     members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
     with ledger.connect() as conn:                                              # sổ của chủ kho, cho đúng người được xem
         reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="ThuocBiMatCuaChuKho",
-                         times=["08:00"], start="2026-01-01", end=None)
+                         times=["00:01"], start="2026-01-01", end=None)         # 00:01: luôn "quá giờ" nếu chưa đánh dấu
+        reminders.create(conn, owner="nha", member=members[family["ong_ngoai"]["id"]], med_name="ThuocNguoiKhac",
+                         times=["07:00", "12:00", "19:00"], start="2026-01-01", end=None)
     noi = login(asgi, "ongba_noi", "matkhau-xem1")
     for url in ("/", "/?sua=1"):
         page = noi.get(url).text
         sections = re.findall(r'<section class="w [^"]*" id="w-([^"]+)"[^>]*aria-label="([^"]+)"', page)
         titles = [t for _, t in sections]
         assert titles.count("Chỉ số chính") == 2                               # mỗi người được xem một ô
-        assert "Uống thuốc hôm nay" not in page and "Bồi thường" not in page and "ThuocBiMatCuaChuKho" not in page
+        assert re.search(r'Uống thuốc hôm nay</div>\s*<div class="val">1<span class="muted" style="font-size:16px"> liều', page)
+        assert "Bồi thường" not in page and "ThuocBiMatCuaChuKho" not in page and "ThuocNguoiKhac" not in page
+        assert "quá giờ chưa uống" not in page                                  # đánh dấu là việc của chủ kho
         assert "Tuỳ chỉnh bảng" not in page and "/bang-dieu-khien" not in page and "wtools" not in page
         for name in ("Trần Văn Nội", "Lê Thị Nội"):
             assert name in page
@@ -451,3 +456,24 @@ def test_every_sub_page_has_a_clear_back_button(family):
     make_viewer(admin, "con", family["be"])                                     # xem đúng một người: hồ sơ người đó là
     con = login(asgi, "con", "matkhau-xem1")                                    # trang chính → quay lại Tổng quan
     assert backbtn.search(con.get(f"/thanh-vien/{family['be']['id']}").text).group(1) == "/"
+
+
+def test_calendar_download_opens_inline_and_explains_when_there_is_nothing_to_add(family):
+    """iPhone (app cài màn hình chính) báo "Safari không thể tải tệp này về" với file lịch rỗng / tải dạng attachment:
+    không có lịch nhắc đang chạy → không hiện nút, mở link thì có trang giải thích; có lịch → file mở tại chỗ (inline)."""
+    from datetime import date
+    from health_finwealth.web import reminders
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    page = admin.get("/nhac-thuoc").text
+    assert "Thêm lịch nhắc vào điện thoại" not in page and "Chưa có lịch nhắc nào đang chạy" in page
+    r = admin.get("/nhac-thuoc/lich.ics")
+    assert r.status_code == 404 and "Chưa có lịch nhắc nào đang chạy để tải về" in r.text and "text/html" in r.headers["content-type"]
+    members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
+    with ledger.connect() as conn:
+        reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="Amlodipin 5mg",
+                         times=["07:00"], start=date.today().isoformat(), end=None)
+    assert "Thêm lịch nhắc vào điện thoại" in admin.get("/nhac-thuoc").text
+    r = admin.get("/nhac-thuoc/lich.ics")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
+    assert r.headers["content-disposition"].startswith("inline") and r.text.count("BEGIN:VEVENT") == 1

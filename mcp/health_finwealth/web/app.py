@@ -378,7 +378,8 @@ def build(settings: Settings):
     async def home(request: Request, ctx: Ctx) -> Response:
         members = await ctx.members()
         if ctx.viewer:   # bảng cố định dựng từ hồ sơ người được xem; không tuỳ chỉnh, không đọc sổ của chủ kho
-            widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(members), ctx.user, members)
+            widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(members), ctx.user, members,
+                                            meds=await ctx.meds_scope(), schedule_only=True)
             return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=[], drafts=[],
                           edit=False)
         with ledger.connect() as conn:
@@ -920,7 +921,9 @@ def build(settings: Settings):
             who, cutoff = None, (date.fromisoformat(today_iso()) - timedelta(days=MEDS_RECENT_DAYS)).isoformat()
             shown = [c for c in past if (c["date"] or "") >= cutoff] or past[:6]
         running = [r for r in rows if r["running"] or r["upcoming"]]
+        ics_ids = {r["member_id"] for r in running}
         return render(request, "meds.html", ctx, doses=doses, members=members, running=running,
+                      ics_people=[m for m in members if m["id"] in ics_ids],
                       ended=[r for r in rows if not (r["running"] or r["upcoming"])][:20],
                       current=current, shown=shown, people=people, who=who, older=len(past) - len(shown))
 
@@ -994,10 +997,15 @@ def build(settings: Settings):
         mid = request.query_params.get("member")
         owner, only = await ctx.meds_scope()
         with ledger.connect() as conn:
-            rows = reminders.list_for(conn, owner, member_id=mid or None, member_ids=only)
+            rows = [r for r in reminders.list_for(conn, owner, member_id=mid or None, member_ids=only)
+                    if r["running"] or r["upcoming"]]
+        if not rows:   # file lịch rỗng: iPhone chỉ báo "Safari không thể tải tệp này về" → nói rõ lý do
+            return render(request, "error.html", ctx, status=404, message="Chưa có lịch nhắc nào đang chạy để tải về. " + (
+                "Nhờ người quản trị lập lịch nhắc từ đơn thuốc." if ctx.viewer else "Lập lịch nhắc từ đơn thuốc trước (nút «Lập lịch nhắc»)."))
         name = f"nhac-uong-thuoc-{mid}.ics" if mid else "nhac-uong-thuoc.ics"
+        # inline: iPhone mở thẳng bảng "Thêm vào Lịch"; tải dạng attachment trong app cài màn hình chính hay bị từ chối
         return Response(reminders.ics(rows), media_type="text/calendar; charset=utf-8",
-                        headers={"Content-Disposition": content_disposition("attachment", name), "Cache-Control": "no-store"})
+                        headers={"Content-Disposition": content_disposition("inline", name), "Cache-Control": "no-store"})
 
     def _serve(files: list[str], idx: int) -> Response:
         """Chỉ phục vụ file nằm trong danh sách của bản nháp/hồ sơ — không nhận đường dẫn tự do. Loại file theo NỘI DUNG;

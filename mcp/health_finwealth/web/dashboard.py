@@ -198,7 +198,10 @@ def visits_columns(members: list[dict], views: dict[str, dict], today: date | No
 
 
 async def build(records: HealthRecords, layout: list[dict], owner: str, members: list[dict],
-                today: date | None = None) -> list[dict]:
+                today: date | None = None, meds: tuple[str, set[str] | None] | None = None,
+                schedule_only: bool = False) -> list[dict]:
+    """meds: (chủ sổ nhắc thuốc, giới hạn người) — tài khoản chỉ xem đọc lịch của chủ kho, chỉ người được xem.
+    schedule_only: chỉ dùng lịch (số liều, giờ tiếp theo), không xét "quá giờ chưa uống" — việc đánh dấu do chủ kho làm."""
     today = today or date.today()
     by_id = {m["id"]: m for m in members}
     kinds = {w["kind"] for w in layout}
@@ -216,13 +219,16 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
             claims = ledger.claims(conn, owner=owner, open_only=True)
             money = ledger.money_summary(conn, owner=owner)
         if kinds & {"meds_today", "stats", "members"}:
-            doses = reminders.doses_for_day(conn, owner, today.isoformat(), today=today.isoformat())
+            meds_owner, meds_only = meds or (owner, None)
+            doses = reminders.doses_for_day(conn, meds_owner, today.isoformat(), today=today.isoformat(),
+                                            member_ids=meds_only)
 
     soon = (today + timedelta(days=30)).isoformat()
     family = [views[m["id"]] for m in members if m["id"] in views]
     # trạng thái từng người; màu nhận diện theo THỨ TỰ thành viên (cố định theo người), không theo mức độ
     slots = {m["id"]: charts.SERIES[i] if i < len(charts.SERIES) else "other" for i, m in enumerate(members)}
-    watches = {v["member"]["id"]: watch.member_status(v, doses, today) for v in family} if kinds & {"members", "stats"} else {}
+    watches = {v["member"]["id"]: watch.member_status(v, None if schedule_only else doses, today)
+               for v in family} if kinds & {"members", "stats"} else {}
     out = []
     for w in layout:
         k = WIDGETS[w["kind"]]

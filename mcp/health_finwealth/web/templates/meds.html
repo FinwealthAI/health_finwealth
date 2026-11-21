@@ -4,7 +4,7 @@
 {% block main %}
 <div class="page-h"><h1>Uống thuốc</h1>
   <div class="toolbar">
-    <a class="btn sm ghost" href="/nhac-thuoc/lich.ics">{{ icon('calendar') }} Tải lịch về điện thoại (.ics)</a>
+    {% if running %}<a class="btn sm ghost" href="/nhac-thuoc/lich.ics">{{ icon('calendar') }} Thêm lịch nhắc vào điện thoại</a>{% endif %}
     {% if not readonly %}<a class="btn sm" href="/nhac-thuoc/tao">{{ icon('plus') }} Thêm thuốc</a>{% endif %}
   </div>
 </div>
@@ -102,10 +102,17 @@
 
 <details class="card ics-help" style="margin-top:20px">
   <summary class="card-h"><span class="chip-ic info">{{ icon('phone') }}</span><h3>Báo giờ uống trên điện thoại</h3></summary>
-  <p class="small" style="margin:0">Tải file <a href="/nhac-thuoc/lich.ics">lịch .ics</a> rồi mở trên điện thoại (iPhone: Lịch; Android: Google Calendar → Nhập).
-    Mỗi giờ uống là một sự kiện lặp hằng ngày tới hết đợt thuốc, có chuông báo đúng giờ. Đổi lịch ở đây thì tải lại file và nhập lại.
-    Theo từng người: {% for m in members %}<a href="/nhac-thuoc/lich.ics?member={{ m.id }}">{{ m.name|short_name }}</a>{{ ' · ' if not loop.last }}{% endfor %}.</p>
-  <p class="small muted" style="margin:6px 0 0">Lịch điện thoại thường đồng bộ lên Google / iCloud — tên thuốc sẽ nằm ở đó. App chạy http trong mạng nội bộ
-    nên trình duyệt không cho gửi thông báo đẩy trực tiếp.</p>
+  {% if running %}
+  <p class="small" style="margin:0">Bấm <a href="/nhac-thuoc/lich.ics">Thêm lịch nhắc vào điện thoại</a> → iPhone hiện bảng
+    <b>Thêm tất cả</b> vào ứng dụng Lịch; Android: mở file bằng Google Calendar → Nhập. Mỗi giờ uống là một sự kiện lặp hằng
+    ngày tới hết đợt thuốc, có chuông báo đúng giờ. Lịch nhắc đổi thì thêm lại.
+    {% if ics_people|length > 1 %}Riêng từng người: {% for m in ics_people %}<a href="/nhac-thuoc/lich.ics?member={{ m.id }}">{{ m.name|short_name }}</a>{{ ' · ' if not loop.last }}{% endfor %}.{% endif %}</p>
+  {% else %}
+  <p class="small" style="margin:0">Chưa có lịch nhắc nào đang chạy nên chưa có gì để thêm vào điện thoại.
+    {% if readonly %}Nhờ người quản trị lập lịch nhắc từ đơn thuốc{% else %}Bấm <b>Lập lịch nhắc</b> trên một đơn thuốc{% endif %},
+    rồi quay lại đây để thêm vào ứng dụng Lịch (có chuông báo đúng giờ).</p>
+  {% endif %}
+  <p class="small muted" style="margin:6px 0 0">Lịch điện thoại thường đồng bộ lên Google / iCloud — tên thuốc sẽ nằm ở đó.
+    App chưa tự gửi thông báo, nên chuông báo đi qua ứng dụng Lịch.</p>
 </details>
 {% endblock %}

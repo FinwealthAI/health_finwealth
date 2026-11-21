@@ -186,7 +186,13 @@
       {% if d.attention %}<div class="status bad">{{ icon('alert') }} Có chỉ số ngoài ngưỡng</div>
       {% elif d.watching %}<div class="status warn">{{ icon('activity') }} {{ d.watching }} người nên theo dõi</div>
       {% else %}<div class="status good">{{ icon('check') }} Không ai cần chú ý</div>{% endif %}</div></a>
-    {% if not readonly %}{# lịch nhắc thuốc + bồi thường là sổ của chủ kho — tài khoản chỉ xem không có #}
+    {% if readonly %}{# tài khoản chỉ xem: số liều hôm nay của người được xem (lịch của chủ kho), không có ô bồi thường #}
+    <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
+      <div class="lbl">Uống thuốc hôm nay</div>
+      {% if d.doses and d.doses.total %}<div class="val">{{ d.doses.total }}<span class="muted" style="font-size:16px"> liều</span></div>
+      <div class="sub">{% if d.doses.next %}tiếp theo lúc {{ d.doses.next.time }}{% else %}xem lịch trong ngày{% endif %}</div>
+      {% else %}<div class="val">—</div><div class="sub">Chưa có lịch nhắc</div>{% endif %}</div></a>
+    {% else %}
     <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
       <div class="lbl">Uống thuốc hôm nay</div>
       {% if d.doses and d.doses.total %}<div class="val">{{ d.doses.taken }}<span class="muted" style="font-size:16px">/{{ d.doses.total }}</span></div>
