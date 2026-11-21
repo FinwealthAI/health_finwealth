@@ -584,3 +584,18 @@ nav.watch-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
 .backbtn .ic{width:20px;height:20px;stroke-width:2.3}
 .backbtn:active{filter:brightness(.95)}
 @media (max-width:1039px){.topbar.has-back .brand{display:none}}
+
+/* Trang một người: ảnh + tên một hàng, chỉ số cơ bản lưới đều, 4 nút đều nhau */
+.mhead{margin:4px 0 12px}
+.mhead-who{display:flex;align-items:center;gap:14px}
+.mhead-who h1{margin:0;line-height:1.2}
+.mhead .basics{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:12px}
+.mhead .basic{min-width:0}
+nav.watch-go.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:620px){
+  .mhead .avatar.lg{width:52px;height:52px;font-size:20px}
+  .mhead .basics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* số ô lẻ (3, 5…) → ô cuối kéo hết hàng, khỏi một ô đứng lẻ loi */
+  .mhead .basics>:last-child:nth-child(odd),.kpis>:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media (max-width:620px){nav.watch-go.four a{font-size:12.5px;padding:9px 2px 8px}nav.watch-go.four a span{white-space:nowrap}}

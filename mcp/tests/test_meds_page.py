@@ -183,3 +183,14 @@ def test_viewer_cards_never_link_to_admin_pages_and_single_person_goes_straight_
     one.post("/dang-nhap", data={"username": "con", "password": "matkhau-xem1", "remember": "1"})
     r = one.get("/theo-doi", follow_redirects=False)                            # chỉ một người: bỏ bước danh sách
     assert r.status_code == 303 and r.headers["location"] == f"/thanh-vien/{ids['Lê Thị Mẹ']}"
+
+
+def test_person_page_header_is_balanced_with_four_equal_buttons(client):
+    """Trang một người: không còn dòng "‹ Theo dõi từng người" (đã có nút Quay lại), 4 nút đều nhau giống thẻ Hồ sơ."""
+    page = client.get("/theo-doi").text
+    mid = re.search(r'<a class="watch-h" href="/thanh-vien/([0-9a-f]{8})">', page).group(1)
+    html = client.get(f"/thanh-vien/{mid}").text
+    assert 'class="crumb"' not in html and 'class="backbtn" href="/theo-doi"' in html
+    nav = re.search(r'<nav class="watch-go four".*?</nav>', html, re.S).group(0)
+    assert re.findall(r'href="([^"]+)"', nav) == [f"/thanh-vien/{mid}/{p}" for p in ("xet-nghiem", "dong-thoi-gian", "tien-su", "tai-lieu")]
+    assert '<div class="mhead">' in html and f'href="/nhap-phieu?member={mid}"' in html     # quản trị: nút nhập phiếu
