@@ -14,8 +14,16 @@
   <button class="btn ghost">{{ icon('search') }} Tìm</button>
 </form>
 
+{% if sections|length > 1 %}
+<nav class="hosp-jump" aria-label="Chọn bệnh viện">{% for sec in sections %}
+  <a href="#{{ sec.anchor }}">{{ sec.name }} <span class="muted">{{ sec['items']|length }}</span></a>{% endfor %}
+</nav>{% endif %}
+
+{% for sec in sections %}
+<section class="hosp" id="{{ sec.anchor }}">
+<h2 class="hosp-h">{{ icon('hospital') }} {{ sec.name }} <span class="small muted">{{ sec['items']|length }} người{% if sec.last %} · khám gần nhất {{ sec.last|dmy }}{% endif %}</span></h2>
 <div class="grid">
-{% for g in groups %}
+{% for g in sec['items'] %}
   {% set i = g.info %}
   <div class="card">
     <div class="pcard">
@@ -27,7 +35,7 @@
             <input type="hidden" name="back" value="/bac-si{{ '?q=' ~ (q|urlq) if q }}">
             <button class="star-btn{{ ' on' if g.favorite }}" title="{{ 'Bỏ yêu thích' if g.favorite else 'Đánh dấu yêu thích' }}" aria-pressed="{{ 'true' if g.favorite else 'false' }}">{{ icon('star') }}</button></form>
         </div>
-        <div class="small muted">{{ [i.specialty, g.facility]|select|join(' · ') or 'Chưa rõ chuyên khoa' }}</div>
+        <div class="small muted">{{ i.specialty or 'Chưa rõ chuyên khoa' }}</div>
         <div class="contact">
           {% for p in i.phones or [] %}<a href="tel:{{ p }}">{{ icon('phone') }}{{ p }}</a>{% endfor %}
           {% for e in i.emails or [] %}<a href="mailto:{{ e }}">{{ icon('mail') }}{{ e }}</a>{% endfor %}
@@ -40,10 +48,12 @@
       </div>
     </div>
   </div>
-{% else %}
-  <div class="card empty">{{ icon('stethoscope') }}{% if q %}Không có ai khớp «{{ q }}».{% else %}Chưa có bác sĩ nào. Phiếu khám có tên bác sĩ sẽ tự hiện ở đây.{% endif %}</div>
 {% endfor %}
 </div>
+</section>
+{% else %}
+<div class="grid"><div class="card empty">{{ icon('stethoscope') }}{% if q %}Không có ai khớp «{{ q }}».{% else %}Chưa có bác sĩ nào. Phiếu khám có tên bác sĩ sẽ tự hiện ở đây.{% endif %}</div></div>
+{% endfor %}
 
 <h2 style="display:flex;align-items:center;gap:8px">{{ icon('plus') }} Thêm vào danh bạ</h2>
 <details class="card" {{ 'open' if prefill }}>

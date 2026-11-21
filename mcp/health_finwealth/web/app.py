@@ -687,7 +687,8 @@ def build(settings: Settings):
         if q:
             groups = [g for g in groups if q in compact.fold(" ".join(filter(None, [
                 g["name"], g["info"].get("specialty"), g["facility"], *g["members"], *g["display_names"]])))]
-        return render(request, "practitioners.html", ctx, groups=groups, q=request.query_params.get("q") or "",
+        return render(request, "practitioners.html", ctx, groups=groups, sections=practitioners.by_hospital(groups),
+                      q=request.query_params.get("q") or "",
                       prefill=request.query_params.get("ten") or "")
 
     async def practitioner_page(request: Request, ctx: Ctx) -> Response:

@@ -379,3 +379,18 @@ def test_member_header_basics():
     assert b["BMI"]["value"] == "23,2" and "note" in b["BMI"]
     assert b["Nhóm máu"]["value"] == "B Rh+"
     assert "BMI" not in {x["label"] for x in hv.basics(obs, 1)}   # trẻ em: không tự tính BMI người lớn
+
+
+def test_practitioners_grouped_by_hospital():
+    from health_finwealth.web import practitioners as P
+    assert P.hospital_name("Bệnh viện Hùng Vương (128 Hồng Bàng, P.12, Q.5, TP.HCM)") == "Bệnh viện Hùng Vương"
+    assert P.hospital_name("CarePlus Vietnam — Phòng khám Quận 7 (Crescent Plaza)") == "CarePlus Vietnam"
+    assert P.hospital_key("BV Hùng Vương") == P.hospital_key("Bệnh viện Hùng Vương (128 Hồng Bàng)")
+    assert P.hospital_key("Bệnh viện Đa khoa Phương Nam — Q.7") == P.hospital_key("BV Phương Nam")
+
+    def g(name, fac, last, fav=False):
+        return {"name": name, "facility": fac, "last_visit": last, "favorite": fav}
+    secs = P.by_hospital([g("A", "Bệnh viện Hùng Vương (128 Hồng Bàng)", "2024-07-12"), g("B", None, "2026-01-01"),
+                          g("C", "BV Hùng Vương", "2022-11-26"), g("D", "Bệnh viện Nhi Đồng 1", "2026-11-07")])
+    assert [s["name"] for s in secs] == ["Bệnh viện Nhi Đồng 1", "Bệnh viện Hùng Vương", "Chưa rõ nơi làm việc"]
+    assert [x["name"] for x in secs[1]["items"]] == ["A", "C"]

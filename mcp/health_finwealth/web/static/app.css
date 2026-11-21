@@ -460,3 +460,9 @@ svg.sparkb{display:block;margin:3px 0 2px;overflow:visible}
 .basic{display:flex;flex-direction:column;gap:1px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-width:84px}
 .basic b{font-size:15.5px;line-height:1.25;white-space:nowrap}
 .basic .small{font-size:11.5px;line-height:1.2}
+.hosp-jump{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.hosp-jump a{padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);text-decoration:none;color:var(--ink);font-size:13.5px}
+.hosp-jump a:hover{border-color:var(--brand);color:var(--brand)}
+.hosp{scroll-margin-top:72px}
+.hosp-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hosp-h .small{font-weight:400}

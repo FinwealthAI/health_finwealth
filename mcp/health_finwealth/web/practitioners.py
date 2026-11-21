@@ -208,6 +208,48 @@ def build_directory(prac_rows: list[dict], cards: dict[str, dict],
     return out
 
 
+def hospital_name(facility: str | None) -> str | None:
+    """'Bệnh viện Hùng Vương (128 Hồng Bàng, P.12, Q.5, TP.HCM)' / 'CarePlus Vietnam — Phòng khám Q.7 (…)' → phần tên,
+    bỏ địa chỉ trong ngoặc và phần sau gạch ngang."""
+    if not facility:
+        return None
+    n = re.split(r"\s+[—–-]\s+|\s*\(", facility, maxsplit=1)[0].strip(" ,.;")
+    return n or facility.strip()
+
+
+def hospital_key(facility: str | None) -> str | None:
+    n = hospital_name(facility)
+    if not n:
+        return None
+    k = compact.fold(n)
+    k = re.sub(r"^(bv|benh vien)\s+(da khoa\s+|dk\s+)?", "bv ", k)
+    k = re.sub(r"^(pk|phong kham)\s+(da khoa\s+|dk\s+)?", "pk ", k)
+    return " ".join(re.sub(r"[.,;:]", " ", k).split())
+
+
+def by_hospital(groups: list[dict]) -> list[dict]:
+    """Danh bạ chia theo nơi làm việc chính (nơi khám nhiều nhất nếu chưa nhập). Nhóm có lần khám gần nhất lên trước,
+    'Chưa rõ nơi làm việc' cuối; trong nhóm giữ thứ tự sẵn có (yêu thích → khám gần nhất)."""
+    sections: dict[str, dict] = {}
+    for g in groups:
+        k = hospital_key(g.get("facility")) or ""
+        sec = sections.setdefault(k, {"key": k, "names": Counter(), "items": [], "last": ""})
+        if k:
+            sec["names"][hospital_name(g["facility"])] += 1
+        sec["items"].append(g)
+        sec["last"] = max(sec["last"], g.get("last_visit") or "")
+    out = []
+    for sec in sections.values():
+        sec["name"] = (max(sec["names"].most_common(), key=lambda x: (not compact.fold(x[0]).startswith(("bv ", "pk ")), x[1], len(x[0])))[0]
+                       if sec["names"] else "Chưa rõ nơi làm việc")
+        sec["anchor"] = "bv-" + group_id(sec["key"] or "-")
+        sec["favorites"] = sum(1 for g in sec["items"] if g["favorite"])
+        out.append(sec)
+    out.sort(key=lambda s: s["last"], reverse=True)
+    out.sort(key=lambda s: not s["key"])
+    return out
+
+
 def find_group(groups: list[dict], gid: str | None = None, sid: str | None = None, rid: str | None = None) -> dict | None:
     for g in groups:
         if gid and g["id"] == gid:
