@@ -141,9 +141,52 @@ def test_prefix_percent_and_hash_names_join_their_series():
 
 def test_vaginal_smear_cells_are_not_blood_or_urine_counts():
     smear = ob("Bạch cầu (soi tươi)", "+++", note="Nhóm: Soi tươi dịch âm đạo")
-    assert A.identify(smear) is None
-    assert A.identify(ob("Bạch cầu", "+++", note="Nhóm: Sản phụ khoa - Soi tươi")) is None
+    assert A.key(smear) == "vag-wbc"
+    assert A.key(ob("Bạch cầu", "+++", note="Nhóm: Sản phụ khoa - Soi tươi")) == "vag-wbc"
     assert A.key(ob("WBC", 6.21, "K/µL")) == "wbc"
     assert A.key(ob("Leukocytes", "75 Leu/µl", note="Nhóm: Nước tiểu")) == "u-leu"
     # bản ghi cũ đã mang nhầm mã WBC
-    assert A.identify(ob("Bạch cầu (soi tươi)", "+++", code="6690-2", note="Nhóm: Soi tươi dịch âm đạo")) is None
+    assert A.key(ob("Bạch cầu (soi tươi)", "+++", code="6690-2", note="Nhóm: Soi tươi dịch âm đạo")) == "vag-wbc"
+
+
+@pytest.mark.parametrize("names,expected", [
+    (["PT", "Thời gian prothrombin (PT)"], "pt"),
+    (["APTT", "Thời gian thromboplastin từng phần hoạt hóa (APTT)"], "aptt"),
+    (["APTT (bn)/APTT (chứng)", "Tỷ lệ APTT bệnh / APTT chứng"], "aptt-ratio"),
+    (["Tỷ lệ Prothrombin (PT)"], "pt-pct"),
+    (["PT chứng"], "pt-ctrl"),
+    (["Nhóm máu ABO", "Nhóm máu hệ ABO (Gelcard)"], "abo"),
+    (["Nhóm máu Rh(D)", "Nhóm máu RhD (Gelcard)"], "rhd"),
+    (["HIV Ag/Ab", "HIV Ag/Ab COMBO - Abbott", "HIV Ag/Ab miễn dịch tự động"], "hiv"),
+    (["Syphilis", "Syphilis (giang mai) test nhanh", "Treponema pallidum miễn dịch tự động"], "syphilis"),
+    (["AFB trực tiếp nhuộm Ziehl", "AFB trực tiếp nhuộm Ziehl (đàm lần 2, 16:14)"], "afb"),
+    (["Vòng đầu", "Vòng đầu lúc sinh"], "head-circ"),
+    (["Calci ion hoá"], "ca-ion"),
+])
+def test_more_report_names_share_one_key(names, expected):
+    assert {A.key(ob(n, "x")) for n in names} == {expected}
+
+
+def test_calcium_ionized_is_not_total_calcium():
+    assert A.key(ob("Calci ion hoá", 1.36, "mmol/L")) == "ca-ion"
+    assert A.key(ob("Calci toàn phần (máu)", 2.3, "mmol/L")) == "ca"
+
+
+@pytest.mark.parametrize("names,expected", [
+    (["Bạch cầu (soi tươi)", "Soi dịch âm đạo – Bạch cầu"], "vag-wbc"),
+    (["Tế bào (soi tươi)", "Soi dịch âm đạo – Tế bào", "Soi dịch âm đạo – Tế bào biểu mô âm đạo"], "vag-epi"),
+    (["Nấm men", "Soi dịch âm đạo – Nấm", "Soi dịch âm đạo – Nấm men"], "vag-yeast"),
+    (["Tạp trùng", "Soi dịch âm đạo – Tạp trùng"], "vag-mixed"),
+    (["Hồng cầu (soi tươi)", "Soi dịch âm đạo – Hồng cầu"], "vag-rbc"),
+    (["Pap smear (tế bào học cổ tử cung, Bethesda 2014)", "Tế bào học cổ tử cung (ThinPrep/Pap)",
+      "Pap smear Liqui-Prep (Bethesda 2014)"], "pap"),
+])
+def test_vaginal_smear_names_unify_but_never_become_blood_counts(names, expected):
+    assert {A.key(ob(n, "+++", note="Nhóm: Soi tươi dịch âm đạo")) for n in names} == {expected}
+    # bản ghi cũ mang nhầm mã WBC / RBC máu
+    assert A.key(ob("Bạch cầu (soi tươi)", "+++", code="6690-2", note="Nhóm: Soi tươi dịch âm đạo")) == "vag-wbc"
+
+
+def test_semen_and_smear_parts_stay_unrecognized():
+    assert A.identify(ob("Tinh dịch đồ – Bạch cầu", 0.0, "triệu/mL")) is None
+    assert A.identify(ob("Phết máu ngoại vi – Lympho", 35.0, "%")) is None

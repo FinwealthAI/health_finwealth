@@ -21,10 +21,15 @@ PANELS = [
     ("mo-mau", "Mỡ máu", ["chol", "ldl", "hdl", "non-hdl", "tg"]),
     ("chuc-nang-than", "Chức năng thận", ["creat", "egfr", "urea", "uric"]),
     ("chuc-nang-gan", "Chức năng gan", ["ast", "alt", "ggt"]),
-    ("dien-giai", "Điện giải", ["na", "k", "cl", "ca"]),
+    ("dien-giai", "Điện giải", ["na", "k", "cl", "ca", "ca-ion"]),
+    ("dong-mau", "Đông máu", ["pt", "pt-ctrl", "pt-pct", "pt-ratio", "inr", "aptt", "aptt-ctrl", "aptt-ratio", "fibrinogen"]),
+    ("nhom-mau", "Nhóm máu", ["abo", "rhd"]),
+    ("hiv-giang-mai", "HIV, giang mai", ["hiv", "syphilis"]),
+    ("soi-tuoi", "Soi tươi dịch âm đạo", ["vag-wbc", "vag-epi", "vag-rbc", "vag-yeast", "vag-tricho", "vag-mixed", "vag-clue",
+                                          "vag-lacto", "vag-gpr", "vag-gnr", "vag-gpc", "vag-gnd"]),
     ("tuyen-giap", "Tuyến giáp", ["tsh", "ft4", "ft3"]),
     ("viem-gan", "Viêm gan virus", ["hbsag", "hbsab", "hbeag", "hbv-dna", "hcv-ab"]),
-    ("nuoc-tieu", "Tổng phân tích nước tiểu", ["u-sg", "u-ph", "u-pro", "u-glu", "u-ket", "u-bil", "u-blood", "u-nit",
+    ("nuoc-tieu", "Tổng phân tích nước tiểu", ["u-color", "u-clarity", "u-sg", "u-ph", "u-pro", "u-glu", "u-ket", "u-bil", "u-blood", "u-nit",
                                                 "u-leu", "u-ubg", "u-asc"]),
 ]
 PANEL_OF = {aid: (k, name, i) for k, name, ids in PANELS for i, aid in enumerate(ids)}

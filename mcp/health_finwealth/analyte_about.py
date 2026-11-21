@@ -139,6 +139,52 @@ ABOUT: dict[str, str] = {
              "tan máu.",
     "u-asc": "Vitamin C trong nước tiểu. Không phải chỉ số bệnh; nhiều vitamin C có thể làm que thử glucose, máu, "
              "nitrit âm tính giả.",
+    "u-color": "Màu nước tiểu (vàng nhạt đến vàng là bình thường). Sẫm màu khi uống ít nước; đỏ, nâu cần kiểm tra thêm.",
+    "u-clarity": "Độ trong của nước tiểu. Bình thường trong; đục có thể do nhiễm khuẩn, tinh thể hoặc chất nhầy.",
+    "ca-ion": "Calci ion hoá — phần calci tự do, có tác dụng sinh học trong máu (khác calci toàn phần). Liên quan "
+              "tuyến cận giáp, xương, thần kinh – cơ.",
+    "pt": "Thời gian đông máu theo đường ngoại sinh (PT, giây), so với mẫu chứng. Kéo dài khi bệnh gan, thiếu "
+          "vitamin K hoặc dùng thuốc chống đông.",
+    "pt-ctrl": "Giá trị của mẫu chứng (mẫu chuẩn của phòng xét nghiệm) để so sánh — không phải kết quả của người "
+               "được xét nghiệm.",
+    "pt-pct": "Tỷ lệ prothrombin (%) — hoạt tính yếu tố đông máu đường ngoại sinh so với người bình thường. Thấp khi "
+              "bệnh gan hoặc dùng thuốc kháng vitamin K.",
+    "pt-ratio": "Tỷ số PT của người bệnh so với mẫu chứng. Gần 1 là đông máu bình thường; tăng là máu đông chậm hơn.",
+    "inr": "Chỉ số chuẩn hoá quốc tế của thời gian prothrombin (PT). Người không dùng thuốc chống đông thường "
+           "khoảng 0,8–1,2; người dùng thuốc kháng vitamin K có mục tiêu riêng.",
+    "aptt": "Thời gian đông máu theo đường nội sinh (APTT, giây). Kéo dài khi thiếu yếu tố đông máu hoặc đang dùng "
+            "heparin; thường làm trước phẫu thuật, thủ thuật.",
+    "aptt-ctrl": "Giá trị của mẫu chứng (mẫu chuẩn của phòng xét nghiệm) để so sánh — không phải kết quả của người "
+                 "được xét nghiệm.",
+    "aptt-ratio": "Tỷ số APTT của người bệnh so với mẫu chứng. Gần 1 là bình thường; tăng là đông máu đường nội sinh "
+                  "chậm hơn.",
+    "fibrinogen": "Yếu tố đông máu do gan sản xuất. Thấp dễ chảy máu; tăng khi viêm, nhiễm trùng và khi mang thai.",
+    "abo": "Nhóm máu hệ ABO (A, B, AB, O) — cần biết khi truyền máu, phẫu thuật, mang thai. Không thay đổi suốt đời.",
+    "rhd": "Nhóm máu Rh(D): dương hay âm. Mẹ Rh âm mang thai con Rh dương cần được theo dõi và tiêm dự phòng.",
+    "hiv": "Xét nghiệm sàng lọc HIV (tìm cả kháng nguyên và kháng thể). Âm tính là không phát hiện nhiễm; kết quả "
+           "dương tính cần xét nghiệm khẳng định.",
+    "syphilis": "Sàng lọc giang mai (kháng thể Treponema pallidum) — bệnh lây qua đường tình dục và từ mẹ sang con. "
+                "Dương tính cần làm thêm xét nghiệm khẳng định.",
+    "afb": "Soi đờm tìm vi khuẩn lao (trực khuẩn kháng acid, nhuộm Ziehl-Neelsen). Âm tính là không thấy vi khuẩn "
+           "trong mẫu soi, chưa loại trừ hoàn toàn lao.",
+    "head-circ": "Vòng đầu (chu vi vòng đầu) của trẻ — theo dõi sự phát triển của não, so với biểu đồ tăng trưởng "
+                 "theo tuổi và giới.",
+    "vag-wbc": "Bạch cầu trong dịch âm đạo khi soi tươi. Nhiều (++, +++) gợi ý viêm âm đạo – cổ tử cung.",
+    "vag-epi": "Tế bào biểu mô âm đạo bong ra — có trong mẫu là bình thường; dùng để đánh giá chất lượng mẫu soi.",
+    "vag-rbc": "Hồng cầu trong dịch âm đạo khi soi tươi. Có thể do đang hành kinh, viêm hoặc tổn thương niêm mạc.",
+    "vag-yeast": "Nấm (Candida) trong dịch âm đạo khi soi tươi. Có là gợi ý viêm âm đạo do nấm.",
+    "vag-tricho": "Trùng roi Trichomonas vaginalis — tác nhân viêm âm đạo lây qua đường tình dục. Âm tính là không thấy.",
+    "vag-mixed": "Tạp trùng — vi khuẩn hỗn hợp trong dịch âm đạo. Nhiều (+++) gợi ý mất cân bằng hệ vi sinh, viêm "
+                 "âm đạo do vi khuẩn.",
+    "vag-clue": "Tế bào \"clue\" (tế bào biểu mô phủ vi khuẩn) — có thì gợi ý viêm âm đạo do vi khuẩn.",
+    "vag-lacto": "Lactobacillus — vi khuẩn có lợi giữ môi trường âm đạo acid. Giảm hoặc mất gợi ý mất cân bằng hệ "
+                 "vi sinh âm đạo.",
+    "vag-gpr": "Trực khuẩn Gram dương khi nhuộm soi dịch âm đạo — phần lớn là Lactobacillus có lợi.",
+    "vag-gnr": "Trực khuẩn Gram âm khi nhuộm soi dịch âm đạo — nhiều có thể gợi ý viêm âm đạo do vi khuẩn.",
+    "vag-gpc": "Cầu khuẩn Gram dương khi nhuộm soi dịch âm đạo — nhiều có thể gợi ý viêm nhiễm do vi khuẩn.",
+    "vag-gnd": "Song cầu Gram âm khi nhuộm soi dịch âm đạo — gợi ý lậu cầu; cần xét nghiệm khẳng định.",
+    "pap": "Xét nghiệm tế bào cổ tử cung tầm soát ung thư cổ tử cung, trả lời theo hệ Bethesda. \"Không có tổn thương "
+           "trong biểu mô hoặc ác tính\" (NILM) là bình thường.",
 }
 for _k, (_cell, _txt) in _CELLS.items():
     ABOUT[f"{_k}-pct"] = f"Tỷ lệ {_cell} trong tổng số bạch cầu — {_txt}"
@@ -267,8 +313,8 @@ _PATTERNS = [(re.compile(p), t) for p, t in PATTERNS]
 def about(o: dict) -> str | None:
     """Giải thích ngắn cho một bản ghi đã rút gọn (compact.observation), hoặc None nếu không có."""
     a = analytes.identify(o)
-    if a:
-        return ABOUT.get(a.id)
+    if a and a.id in ABOUT:
+        return ABOUT[a.id]
     name = fold(o.get("name"))
     code = o.get("code")
     if code in VITALS:

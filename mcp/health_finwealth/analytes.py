@@ -114,6 +114,9 @@ ANALYTES: list[Analyte] = [
     A("k", "Kali", {"2823-3"}, ("kali", "k", "k+", "potassium", "ion kali")),
     A("cl", "Clo", {"2075-0"}, ("clo", "cl", "cl-", "chloride", "ion clorua")),
     A("ca", "Calci toàn phần", {"2000-8", "17861-6"}, ("canxi", "calci", "calcium", "calci toan phan", "canxi toan phan")),
+    # calci ion hoá (1,1–1,3 mmol/L) KHÁC calci toàn phần (2,1–2,6 mmol/L) — không vẽ chung
+    A("ca-ion", "Calci ion hoá", {"1994-3", "17863-2"}, ("calci ion hoa", "canxi ion hoa", "calci ion", "canxi ion",
+                                                        "ion calci", "ion canxi", "ca++", "ica", "ionized calcium")),
     A("tsh", "TSH", {"3016-3"}, ("tsh",)),
     A("ft4", "FT4", {"14920-3", "3024-7"}, ("ft4", "free t4", "t4 tu do")),
     A("ft3", "FT3", {"14928-6", "3051-0"}, ("ft3", "free t3", "t3 tu do")),
@@ -141,8 +144,51 @@ ANALYTES: list[Analyte] = [
     A("u-blood", "Hồng cầu / máu niệu", (), ("blood", "ery", "hong cau", "erythrocytes"), "urine"),
     A("u-nit", "Nitrit niệu", (), ("nitrite", "nitrit", "nit"), "urine"),
     A("u-leu", "Bạch cầu niệu", (), ("leukocytes", "leu", "leuk est", "bach cau", "leukocyte esterase"), "urine"),
-    A("u-ubg", "Urobilinogen niệu", (), ("urobilinogen", "ubg"), "urine"),
+    A("u-ubg", "Urobilinogen niệu", (), ("urobilinogen", "ubg", "uro"), "urine"),
     A("u-asc", "Ascorbic acid niệu", (), ("ascorbic acid", "vitamin c"), "urine"),
+    A("u-color", "Màu nước tiểu", (), ("color", "colour", "mau sac"), "urine"),
+    A("u-clarity", "Độ trong nước tiểu", (), ("clarity", "do trong", "do duc"), "urine"),
+    # ---- đông máu (tên đầy đủ trước: "tỷ lệ prothrombin (pt)" là %, không phải giây)
+    A("pt", "PT (thời gian prothrombin)", {"5902-2"}, ("pt", "pt (giay)", "thoi gian prothrombin", "thoi gian prothrombin (pt)",
+                                                      "prothrombin time", "tq", "pt-s")),
+    A("pt-ctrl", "PT chứng", (), ("pt chung", "pt (chung)", "pt control")),
+    A("pt-pct", "Tỷ lệ prothrombin (%)", {"5894-1"}, ("ty le prothrombin (pt)", "ty le prothrombin", "pt%", "pt %",
+                                                      "prothrombin activity", "ty le pt")),
+    A("pt-ratio", "PT bệnh / PT chứng", (), ("ty le pt benh/pt chung", "pt (bn)/pt (chung)", "pt benh/pt chung", "pt ratio")),
+    A("inr", "INR", {"6301-6", "34714-6"}, ("inr", "pt-inr", "pt inr")),
+    A("aptt", "APTT", {"3173-2", "14979-9"}, ("aptt", "aptt (giay)", "tck", "thoi gian thromboplastin tung phan hoat hoa (aptt)",
+                                            "thoi gian thromboplastin mot phan hoat hoa (aptt)",
+                                            "thoi gian thromboplastin tung phan hoat hoa", "activated partial thromboplastin time")),
+    A("aptt-ctrl", "APTT chứng", (), ("aptt chung", "aptt (chung)", "aptt control")),
+    A("aptt-ratio", "APTT bệnh / APTT chứng", (), ("aptt (bn)/aptt (chung)", "ty le aptt benh/aptt chung", "aptt benh/aptt chung",
+                                                     "aptt ratio", "aptt bn/chung")),
+    A("fibrinogen", "Fibrinogen", {"3255-7"}, ("fibrinogen",)),
+    # ---- nhóm máu
+    A("abo", "Nhóm máu ABO", {"883-9"}, ("nhom mau abo", "nhom mau he abo", "abo", "nhom mau")),
+    A("rhd", "Nhóm máu Rh(D)", {"10331-7"}, ("nhom mau rh", "nhom mau rhd", "nhom mau rh (d)", "rh (d)", "rhd", "rh")),
+    # ---- bệnh lây truyền
+    A("hiv", "HIV Ag/Ab", (), ("hiv ag/ab", "hiv ag/ab combo", "hiv ag/ab mien dich tu dong", "hiv", "hiv 1/2", "hiv ab",
+                               "hiv combo")),
+    A("syphilis", "Giang mai (kháng thể Treponema)", (), ("syphilis", "giang mai", "treponema pallidum",
+                                                           "treponema pallidum mien dich tu dong", "syphilis test nhanh", "tpha")),
+    # ---- khác
+    A("afb", "Soi đờm tìm AFB (nhuộm Ziehl)", (), ("afb truc tiep nhuom ziehl", "afb", "afb dam", "soi dam afb")),
+    A("head-circ", "Vòng đầu", (), ("vong dau", "vong dau luc sinh", "head circumference")),
+    # ---- mẫu sinh dục (chỉ nhận khi tên / nhóm có dấu hiệu soi tươi, dịch âm đạo, cổ tử cung — xem identify)
+    A("vag-wbc", "Bạch cầu (soi tươi)", (), ("bach cau",), "genital"),
+    A("vag-epi", "Tế bào biểu mô (soi tươi)", (), ("te bao", "te bao bieu mo", "te bao bieu mo am dao"), "genital"),
+    A("vag-rbc", "Hồng cầu (soi tươi)", (), ("hong cau",), "genital"),
+    A("vag-yeast", "Nấm (soi tươi)", (), ("nam", "nam men", "candida"), "genital"),
+    A("vag-tricho", "Trichomonas vaginalis", (), ("trichomonas vaginalis", "trichomonas"), "genital"),
+    A("vag-mixed", "Tạp trùng (soi tươi)", (), ("tap trung",), "genital"),
+    A("vag-clue", "Clue cells", (), ("clue cells", "clue cell", "te bao clue"), "genital"),
+    A("vag-lacto", "Lactobacillus (soi tươi)", (), ("lactobacillus",), "genital"),
+    A("vag-gpr", "Trực khuẩn Gram (+)", (), ("truc khuan gram duong",), "genital"),
+    A("vag-gnr", "Trực khuẩn Gram (−)", (), ("truc khuan gram am",), "genital"),
+    A("vag-gpc", "Cầu khuẩn Gram (+)", (), ("cau khuan gram duong",), "genital"),
+    A("vag-gnd", "Song cầu Gram (−)", (), ("song cau gram am",), "genital"),
+    A("pap", "Pap smear (tế bào học cổ tử cung)", (), ("pap smear", "pap", "te bao hoc co tu cung", "thinprep",
+                                                      "pap smear liqui-prep", "liqui-prep"), "genital"),
 ]
 
 BY_ID = {a.id: a for a in ANALYTES}
@@ -160,7 +206,7 @@ _PCT_OR_ABS = {"neutrophil": ("neut-pct", "neut-abs"), "neutrophils": ("neut-pct
                "basophil": ("baso-pct", "baso-abs"), "basophils": ("baso-pct", "baso-abs"),
                "immature granulocytes": ("ig-pct", "ig-abs"), "neu": ("neut-pct", "neut-abs"),
                "lym": ("lymph-pct", "lymph-abs"), "mono": ("mono-pct", "mono-abs"), "eos": ("eos-pct", "eos-abs"),
-               "baso": ("baso-pct", "baso-abs")}
+               "baso": ("baso-pct", "baso-abs"), "nrbc": ("nrbc-pct", "nrbc-abs")}
 
 URINE_HINT = re.compile(r"(-ua\b|\bnieu\b|nuoc tieu|\burine\b|urinalysis)")
 # mẫu không phải máu/nước tiểu (soi tươi dịch âm đạo, Pap…): "Bạch cầu +++", "Hồng cầu -" ở đây KHÔNG phải WBC/RBC
@@ -229,9 +275,10 @@ def identify(o: dict) -> Analyte | None:
     n = norm(o.get("name"))
     unit = norm_unit((o.get("value") or {}).get("unit") if isinstance(o.get("value"), dict) else None)
     code = o.get("code")
-    # trước cả mã: phiếu đã nhập trước đây có thể mang nhầm mã máu (vd "Bạch cầu" soi tươi → 6690-2)
+    # trước cả mã: phiếu đã nhập trước đây có thể mang nhầm mã máu (vd "Bạch cầu" soi tươi → 6690-2). Mẫu sinh dục
+    # chỉ nhận chỉ số sinh dục (soi tươi, Pap), không bao giờ là bạch cầu / hồng cầu máu.
     if OTHER_SPECIMEN_HINT.search(fold(o.get("name"))) or OTHER_SPECIMEN_HINT.search(fold(o.get("note"))):
-        return None
+        return _genital(o.get("name"))
     if code and code in _BY_CODE:
         a = _BY_CODE[code]
         # dữ liệu cũ: RDW-SD (fL) từng bị gán nhầm mã RDW-CV 788-0
@@ -255,6 +302,23 @@ def identify(o: dict) -> Analyte | None:
             return _ALIAS[("urine", c)]
         if ("blood", c) in _ALIAS:
             return _ALIAS[("blood", c)]
+    return None
+
+
+def _genital_core(name: str | None) -> str:
+    """'Soi dịch âm đạo – Bạch cầu' / 'Bạch cầu (soi tươi)' → 'bach cau'; 'Trực khuẩn Gram (+)' → 'truc khuan gram duong'."""
+    f = norm(name)
+    f = re.sub(r"\(\s*\+\s*\)", " duong", f)
+    f = re.sub(r"\(\s*-\s*\)", " am", f)
+    f = re.sub(r"soi (dich am dao|tuoi)( dich am dao)?|xet nghiem dich am dao", " ", f)
+    f = re.sub(r"[()–—:\-]", " ", f)
+    return " ".join(f.split())
+
+
+def _genital(name: str | None) -> Analyte | None:
+    for c in [*_candidates(norm(name)), _genital_core(name)]:
+        if ("genital", c) in _ALIAS:
+            return _ALIAS[("genital", c)]
     return None
 
 
