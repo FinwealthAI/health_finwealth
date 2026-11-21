@@ -7,6 +7,7 @@ khoá để mọi truy vấn tự giới hạn trong kho của người đăng n
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sqlite3
@@ -17,6 +18,7 @@ from typing import Iterator
 
 from .compact import fold
 from .config import env
+from .lite import lite_json
 from .dates import check_day, days_between, now_iso, today_iso
 from .errors import DatabaseLocked
 
@@ -199,6 +201,20 @@ CREATE TABLE IF NOT EXISTS fhir_resource (
 );
 CREATE INDEX IF NOT EXISTS fhir_resource_by_type ON fhir_resource (resource_type, source_id, sort_date);
 CREATE INDEX IF NOT EXISTS fhir_resource_by_id ON fhir_resource (source_id, resource_id);
+-- Bản nhẹ (lite.py) của bản ghi có tệp nhúng lớn: cùng JSON, nội dung tệp thay bằng dấu. Truy vấn danh sách đọc bản này
+-- (không giải mã hàng chục MB ảnh mỗi trang); xem / tải tệp đọc bản đầy đủ. Chỉ có dòng cho bản ghi có tệp nhúng lớn.
+CREATE TABLE IF NOT EXISTS fhir_resource_lite (
+    source_id TEXT NOT NULL REFERENCES fhir_source(id) ON DELETE CASCADE,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    raw TEXT NOT NULL,
+    PRIMARY KEY (source_id, resource_type, resource_id)
+);
+-- Đánh dấu việc chuyển đổi một lần đã làm (vd. lite_v1: đã tạo bản nhẹ cho dữ liệu có từ trước).
+CREATE TABLE IF NOT EXISTS ledger_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -260,6 +276,41 @@ def _driver(key: str):
 
 _schema_ready: set[str] = set()
 
+# SQLCipher dẫn xuất khoá mã hoá từ HF_DB_KEY bằng PBKDF2 (256.000 vòng, ~190ms) MỖI lần mở DB — một trang mở 3–4 lần.
+# Dẫn xuất MỘT lần / tiến trình rồi mở bằng khoá thô x'<khoá><salt>' (đúng khoá đó, salt = 16 byte đầu file): file và
+# cách mã hoá giữ nguyên, chỉ bỏ việc tính lại. Khoá thô không mở được (file bị thay, đã đổi khoá) → tự mở lại bằng
+# HF_DB_KEY và tính lại. "" = không dùng được khoá thô cho file này (vd. có header không mã hoá) — khỏi thử lại.
+_raw_keys: dict[tuple[str, str], str] = {}
+_KDF_HASH = {"PBKDF2_HMAC_SHA512": "sha512", "PBKDF2_HMAC_SHA256": "sha256", "PBKDF2_HMAC_SHA1": "sha1"}
+
+
+def _derive_raw_key(conn, path: Path, key: str, drv) -> str:
+    """Khoá thô tương đương HF_DB_KEY cho file `path` (conn: đã mở bằng HF_DB_KEY), đã thử mở được; "" nếu không dùng được."""
+    try:
+        alg = str(conn.execute("PRAGMA cipher_kdf_algorithm").fetchone()[0])
+        rounds = int(conn.execute("PRAGMA kdf_iter").fetchone()[0])
+        if int(conn.execute("PRAGMA cipher_plaintext_header_size").fetchone()[0] or 0):
+            return ""   # có header không mã hoá → salt không nằm ở 16 byte đầu
+        with open(path, "rb") as f:
+            salt = f.read(16)
+        if len(salt) != 16 or alg not in _KDF_HASH:
+            return ""
+        raw = "x'" + hashlib.pbkdf2_hmac(_KDF_HASH[alg], key.encode(), salt, rounds, 32).hex() + salt.hex() + "'"
+        test = drv.connect(path)
+        try:
+            test.execute(f'PRAGMA key = "{raw}"')
+            test.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            test.close()
+        return raw
+    except (drv.DatabaseError, OSError, TypeError, ValueError):
+        return ""
+
+
+def _unlock(conn, key: str, raw: str | None) -> None:
+    conn.execute(f'PRAGMA key = "{raw}"' if raw else "PRAGMA key = '" + key.replace("'", "''") + "'")
+    conn.execute("SELECT count(*) FROM sqlite_master").fetchone()   # sai khoá / file chưa mã hoá → lỗi ngay đây
+
 # Cột thêm vào bảng ĐÃ CÓ trong DB đang chạy (CREATE TABLE IF NOT EXISTS không thêm cột vào bảng cũ). Cột mới phải có
 # cả trong SCHEMA (DB tạo mới) lẫn ở đây (DB tạo trước khi có cột).
 ADDED_COLUMNS = [
@@ -268,6 +319,21 @@ ADDED_COLUMNS = [
     ("app_user", "locked_at", "TEXT"),
     ("web_session", "persistent", "INTEGER NOT NULL DEFAULT 1"),
 ]
+
+
+def _backfill_lite(conn) -> None:
+    """MỘT lần cho DB có từ trước bản nhẹ: đọc qua mọi bản ghi, tạo bản nhẹ cho bản ghi có tệp nhúng lớn (vài giây).
+    Bản ghi mới có bản nhẹ ngay khi nhập (LocalStore.upload_bundle)."""
+    if conn.execute("SELECT 1 FROM ledger_meta WHERE key='lite_v1'").fetchone():
+        return
+    rows = []
+    for sid, rtype, rid, raw in conn.execute("SELECT source_id, resource_type, resource_id, raw FROM fhir_resource"):
+        lite = lite_json(raw)
+        if lite:
+            rows.append((sid, rtype, rid, lite))
+    conn.executemany("INSERT OR REPLACE INTO fhir_resource_lite VALUES (?,?,?,?)", rows)
+    conn.execute("INSERT OR REPLACE INTO ledger_meta VALUES ('lite_v1', ?)", (now_iso(),))
+    conn.commit()
 
 
 def _add_columns(conn, drv) -> None:
@@ -291,20 +357,35 @@ def open_db(path: Path | None = None) -> sqlite3.Connection:
     conn = drv.connect(path)
     if fresh:
         os.chmod(path, 0o600)
+    cached = (str(path.resolve()), key)
+    raw = _raw_keys.get(cached) if key and not fresh else None
     try:
-        if key:
-            conn.execute("PRAGMA key = '" + key.replace("'", "''") + "'")
-        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()   # sai khoá / file chưa mã hoá → lỗi ngay đây
+        if not key:
+            conn.execute("SELECT count(*) FROM sqlite_master").fetchone()   # file đã mã hoá mà thiếu khoá → lỗi ở đây
+        else:
+            try:
+                _unlock(conn, key, raw)
+            except drv.DatabaseError:
+                if not raw:
+                    raise
+                _raw_keys.pop(cached, None)      # khoá thô cũ không còn đúng → mở lại bằng HF_DB_KEY
+                conn.close()
+                conn = drv.connect(path)
+                raw = None
+                _unlock(conn, key, None)
     except drv.DatabaseError as exc:
         conn.close()
         hint = ("sai HF_DB_KEY" if key else "file đã mã hoá — đặt HF_DB_KEY") if not fresh else str(exc)
         raise DatabaseLocked(f"Không mở được {path.name}: {hint}. File cũ chưa mã hoá thì chạy: "
                              "python -m health_finwealth.store encrypt-db") from exc
+    if key and not fresh and cached not in _raw_keys:
+        _raw_keys[cached] = _derive_raw_key(conn, path, key, drv)
     conn.row_factory = drv.Row
     conn.execute("PRAGMA foreign_keys = ON")
     if str(path) not in _schema_ready or fresh:
         conn.executescript(SCHEMA)
         _add_columns(conn, drv)
+        _backfill_lite(conn)
         _schema_ready.add(str(path))
     return conn
 

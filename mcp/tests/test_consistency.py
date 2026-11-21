@@ -103,7 +103,9 @@ class _Store:
         self.data = rows
 
     async def query_all(self, resource_type, where=None, max_rows=2000):
-        return [r for r in self.data.get(resource_type, []) if not where or r["source_id"] == where.get("source_id")]
+        sid = (where or {}).get("source_id")
+        ids = set(sid) if isinstance(sid, (list, tuple, set)) else {sid}   # như LocalStore: một hoặc nhiều lần nhập
+        return [r for r in self.data.get(resource_type, []) if not where or r["source_id"] in ids]
 
 
 def _row(rtype, raw, day):

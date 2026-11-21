@@ -13,6 +13,7 @@ from typing import Any
 from .. import ledger
 from ..dates import now_iso
 from ..errors import StoreError
+from ..lite import lite_json
 from . import users
 from .fhir_index import parse_bundle
 
@@ -127,6 +128,9 @@ class LocalStore:
                 "VALUES (?,?,?,?,?,?,?)",
                 [(sid, it["type"], it["id"], it["sort_date"], it["sort_title"], json.dumps(it["raw"], ensure_ascii=False),
                   now) for it in items])
+            # bản nhẹ cho bản ghi có tệp nhúng lớn (ảnh / PDF phiếu): trang danh sách khỏi giải mã cả tệp (lite.py)
+            conn.executemany("INSERT OR REPLACE INTO fhir_resource_lite VALUES (?,?,?,?)",
+                             [(sid, it["type"], it["id"], lite) for it in items if (lite := lite_json(it["raw"]))])
             conn.commit()
         except Exception:
             conn.rollback()
@@ -142,13 +146,19 @@ class LocalStore:
         return _row(r) if r else {}
 
     def _select(self, resource_type: str, where: dict | None) -> tuple[str, list[Any]]:
-        sql = ["SELECT r.* FROM fhir_resource r JOIN fhir_source s ON s.id = r.source_id "
+        # Danh sách đọc BẢN NHẸ khi có (tệp nhúng thay bằng dấu — lite.py); COALESCE không đọc tới cột raw lớn khi đã có
+        # bản nhẹ. Xem / tải tệp dùng get_resource (bản đầy đủ).
+        sql = ["SELECT r.source_id, r.resource_type, r.resource_id, r.sort_date, r.sort_title, COALESCE(l.raw, r.raw) AS raw "
+               "FROM fhir_resource r JOIN fhir_source s ON s.id = r.source_id "
+               "LEFT JOIN fhir_resource_lite l ON l.source_id = r.source_id AND l.resource_type = r.resource_type "
+               "AND l.resource_id = r.resource_id "
                "WHERE s.owner = ? AND r.resource_type = ?"]
         args: list[Any] = [self.owner, resource_type]
         for key, value in (where or {}).items():
-            if key == "source_id":
-                sql.append("AND r.source_id = ?")
-                args.append(value)
+            if key == "source_id":   # một lần nhập, hoặc danh sách (records.rows: mọi lần nhập của một người, 1 truy vấn)
+                ids = list(value) if isinstance(value, (list, tuple, set)) else [value]
+                sql.append(f"AND r.source_id IN ({','.join('?' * len(ids))})" if ids else "AND 0")
+                args.extend(ids)
             elif key == "date":
                 for v in value if isinstance(value, list) else [value]:
                     clause, day = date_clause(str(v))

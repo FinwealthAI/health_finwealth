@@ -115,12 +115,13 @@ class HealthRecords:
         return [resolve_member(members, member)]
 
     async def rows(self, m: dict, resource_type: str, where: dict | None = None, max_rows: int = 2000) -> list[dict]:
-        """Bản ghi một loại của thành viên (gộp mọi nguồn), mới → cũ."""
-        batches = await asyncio.gather(*[
-            self.client.query_all(resource_type, {**(where or {}), "source_id": sid}, max_rows=max_rows)
-            for sid in m["source_ids"]
-        ])
-        rows = [r for batch in batches for r in batch]
+        """Bản ghi một loại của thành viên (gộp mọi nguồn), mới → cũ. MỘT truy vấn cho mọi lần nhập của người đó
+        (trước đây mỗi lần nhập một truy vấn: trang Uống thuốc chạy ~1.400 truy vấn trên DB mã hoá)."""
+        sids = list(m["source_ids"])
+        if not sids:
+            return []
+        rows = await self.client.query_all(resource_type, {**(where or {}), "source_id": sids},
+                                           max_rows=max_rows * len(sids))
         rows.sort(key=lambda r: r.get("sort_date") or "", reverse=True)
         return rows
 

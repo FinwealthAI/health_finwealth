@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from .. import compact, fmt, labvalues, names
+from ..lite import STRIPPED
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,8 @@ def file_entries(raw: dict, sid: str, rid: str) -> list[dict]:
         src, kind = attachment_source(att), view_kind(att)
         out.append({"i": i, "title": att.get("title") or f"Tệp {i + 1}", "type": media_type(att), "kind": kind, "src": src,
                     "url": f"/ban-ghi/{sid}/{rid}/tep/{i}",
-                    "text": decode_text(att["data"]) if kind == "text" and src == "data" else None,
+                    # bản nhẹ (danh sách): nội dung đã thay bằng dấu → chỉ có nút "Mở" (tải bản đầy đủ), không hiện tại chỗ
+                    "text": decode_text(att["data"]) if kind == "text" and src == "data" and att["data"] != STRIPPED else None,
                     "external": att.get("url") if src == "external" else None, "size": att.get("size")})
     return out
 

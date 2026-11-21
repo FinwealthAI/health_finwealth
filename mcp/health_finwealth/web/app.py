@@ -24,6 +24,7 @@ from urllib.parse import quote, urlencode
 from starlette.requests import Request
 from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
@@ -54,6 +55,18 @@ PAGE_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-
             "frame-src 'self'; object-src 'self'")
 # file trong hồ sơ là dữ liệu nhập từ ngoài: mọi loại trừ PDF trả kèm sandbox — HTML/SVG không chạy được script trên app
 SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+
+
+class VersionedStatic(StaticFiles):
+    """/static/…?v=<phiên bản> (static_url): nội dung không bao giờ đổi dưới cùng URL → điện thoại giữ hẳn 1 năm, chuyển
+    trang không phải hỏi lại server (qua Tailscale mỗi lần hỏi ~100–250ms). Đổi file là đổi ?v=, tự tải bản mới.
+    Không có ?v= (icon trong manifest…) → như cũ."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200 and b"v=" in (scope.get("query_string") or b""):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
 
 
 def static_url(name: str) -> str:
@@ -1030,7 +1043,7 @@ def build(settings: Settings):
         Route("/dang-nhap", login_page, methods=["GET", "POST"]),
         Route("/dang-xuat", logout_page, methods=["POST"]),
         Route("/sw.js", service_worker, methods=["GET"]),
-        Mount("/static", app=StaticFiles(directory=str(HERE / "static")), name="static"),
+        Mount("/static", app=VersionedStatic(directory=str(HERE / "static")), name="static"),
     ]
     for path, handler, methods in [
         ("/", home, ("GET",)),
@@ -1077,6 +1090,9 @@ def build(settings: Settings):
     app.router.routes.extend(routes)
 
     token = settings.mcp_auth_token
+    # Nén trang web (HTML có biểu đồ SVG tới ~300KB → ~30KB). /mcp đi riêng, không qua lớp nén; Starlette cũng không
+    # nén luồng text/event-stream.
+    web = GZipMiddleware(app, minimum_size=1000)
 
     async def asgi(scope, receive, send):
         if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
@@ -1084,7 +1100,7 @@ def build(settings: Settings):
                 await _plain(send, 503, b"MCP chua bat: dat MCP_AUTH_TOKEN")
                 return
             return await BearerAuth(app, token)(scope, receive, send)
-        return await app(scope, receive, send)
+        return await web(scope, receive, send)
 
     async def _plain(send, status, body):
         await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"text/plain")]})
