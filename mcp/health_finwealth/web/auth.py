@@ -1,7 +1,8 @@
 """Đăng nhập Health Finwealth bằng tài khoản trong kho (bảng app_user, mật khẩu scrypt — store/users.py).
 
 Trình duyệt chỉ giữ id phiên ngẫu nhiên (HttpOnly, SameSite=Strict); DB chỉ lưu SHA-256 của id phiên.
-Đổi mật khẩu → mọi phiên của tài khoản bị huỷ (users.set_password). Đăng xuất = xoá phiên.
+Đổi / đặt lại mật khẩu hay bị khoá → mọi phiên của tài khoản bị huỷ (users.set_password, users.set_locked); phiên của
+tài khoản bị khoá cũng không còn được nhận. Đăng xuất = xoá phiên.
 """
 from __future__ import annotations
 
@@ -49,14 +50,15 @@ def _new_session(username: str) -> tuple[str, str]:
 
 
 def session(sid: str | None) -> dict | None:
-    """Phiên còn hạn VÀ tài khoản còn tồn tại."""
+    """Tài khoản của phiên (users.public) — khi phiên còn hạn VÀ tài khoản còn tồn tại, không bị khoá. Đọc lại mỗi
+    request, nên quyền xem vừa sửa hay khoá vừa đặt có hiệu lực ngay."""
     if not sid:
         return None
     with ledger.connect() as conn:
-        row = conn.execute("SELECT s.* FROM web_session s JOIN app_user u ON u.username = s.username "
-                           "WHERE s.id_hash=? AND s.expires_at>=?",
+        row = conn.execute("SELECT u.* FROM web_session s JOIN app_user u ON u.username = s.username "
+                           "WHERE s.id_hash=? AND s.expires_at>=? AND u.locked_at IS NULL",
                            (_hash(sid), int(time.time()))).fetchone()
-    return dict(row) if row else None
+    return users.public(row) if row else None
 
 
 def _change(username: str, current: str, new: str) -> None:

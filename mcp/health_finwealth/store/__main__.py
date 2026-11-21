@@ -2,7 +2,7 @@
 
   python -m health_finwealth.store user add <tên> [--admin] [--name "Họ tên"]     tạo tài khoản (hỏi mật khẩu)
   python -m health_finwealth.store user passwd <tên>                                đặt lại mật khẩu
-  python -m health_finwealth.store user list
+  python -m health_finwealth.store user list                                        loại tài khoản, khoá hay không
   python -m health_finwealth.store stats                                            số nguồn / bản ghi theo tài khoản
   python -m health_finwealth.store encrypt-db                                       mã hoá file DB cũ bằng HF_DB_KEY
 
@@ -35,7 +35,8 @@ def cmd_user(args) -> None:
     with ledger.connect() as conn:
         if args.action == "list":
             for u in users.list_all(conn):
-                print(f"{u['username']:<24} {u['role']:<6} {u['full_name']}")
+                kind = f"chỉ xem kho {u['vault']} ({len(u['member_ids'])} người)" if u["vault"] else u["role"]
+                print(f"{u['username']:<24} {kind:<34} {'ĐÃ KHOÁ ' if u['locked'] else ''}{u['full_name']}")
             return
         if not args.username:
             raise SystemExit("Thiếu tên đăng nhập.")

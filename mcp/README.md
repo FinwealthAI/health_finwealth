@@ -20,6 +20,13 @@ cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY
 Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
 hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
 
+**Tài khoản chỉ xem** (cho ông bà, con cái…): quản trị viên tạo ở trang Người dùng, tick những người tài khoản đó được
+xem trong kho của mình. Tài khoản chỉ xem thấy đúng hồ sơ những người đó (tổng quan, xét nghiệm, dòng thời gian, tiền sử,
+tài liệu, bản ghi gốc, thẻ bảo hiểm), không nhập hay sửa được gì; mọi trang khác bị chặn, kể cả trang thêm sau này
+(`web/app.VIEWER_PAGES`). Quản trị viên đổi người được xem, đặt lại mật khẩu, khoá / mở khoá ngay trên trang đó; thay
+đổi có hiệu lực từ lần mở trang kế tiếp. Quyền gắn với người trong hồ sơ (tên + ngày sinh): phiếu mới ghi khác tên hoặc
+ngày sinh thành "người" khác, tài khoản chỉ xem không thấy cho tới khi được tick.
+
 ## Cấu trúc
 
 | Thư mục / file | Vai trò |
@@ -52,6 +59,7 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | Mức cảnh báo bản nháp (⛔ / ⚠️ / ℹ️) | `vn_import/validate.py` (`BLOCKING`, `CHECK`, `INFO`, `LEVELS`) |
 | Lỗi báo cho người dùng | `errors.py` — web, MCP, dòng lệnh cùng bắt `USER_ERRORS` |
 | Khoá thành viên trong sổ | `HealthRecords.ledger_key()` (web: `ctx.key(m)`) |
+| Tài khoản chỉ xem thấy ai, vào được trang nào | `records.visible_members()` (web: `ctx.members()`) · `web/app.VIEWER_PAGES` |
 
 ## Giao diện web
 
@@ -61,7 +69,7 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | `/thanh-vien/<id>` | Dị ứng, khối Theo dõi, thuốc & nhắc uống, tiêm chủng, lần khám, bảo hiểm |
 | `…/tien-su` · `…/xet-nghiem` · `…/dong-thoi-gian` · `…/tai-lieu` | Tiền sử theo bệnh, xét nghiệm + biểu đồ, dòng thời gian, tài liệu gốc |
 | `/nhap-phieu` Nhập hồ sơ | Một chỗ cho nhập, xem, sửa, xoá: ảnh/PDF → AI đọc → tự nhận người bệnh theo tên + năm sinh trên phiếu (chịu được AI sót dấu; khớp 1 người thì chọn, không khớp thì gợi ý người mới, mơ hồ thì hỏi) → soát cạnh ảnh gốc → ghi; file FHIR (JSON/XML) → ghi thẳng. Dưới đó là phiếu chưa lưu (sửa/xoá) và các lần đã lưu (xem/xoá) |
-| `/nhac-thuoc` · `/bac-si` · `/boi-thuong` · `/nguoi-dung` | Nhắc uống thuốc (`.ics`), danh bạ bác sĩ, bồi thường, tài khoản |
+| `/nhac-thuoc` · `/bac-si` · `/boi-thuong` · `/nguoi-dung` | Nhắc uống thuốc (`.ics`), danh bạ bác sĩ, bồi thường, tài khoản (tạo, chọn người được xem, đặt lại mật khẩu, khoá) |
 
 **Ngưỡng của chỉ số** lấy theo thứ tự: đánh giá ghi trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng tham khảo
 chung cho người lớn (huyết áp dưới 140/90; BMI theo chuẩn châu Á; HbA1c; mỡ máu; đường huyết lúc đói). Giao diện
@@ -113,4 +121,6 @@ lên nhà cung cấp model mà client đang dùng. claude.ai web/mobile không v
 
 Dịch vụ chỉ gắn IP Tailscale. POST kiểm tra Origin; cookie đặt SameSite=Strict và HttpOnly; CSP chỉ cho chạy script
 từ chính trang; file đính kèm được phục vụ kèm CSP sandbox và nosniff. Dữ liệu tách theo tài khoản ở mọi truy vấn.
+Tài khoản chỉ xem: chặn mặc định mọi trang ngoài `VIEWER_PAGES`, chỉ GET (trừ đổi mật khẩu), trang bản ghi kiểm lần nhập
+thuộc người được xem (lần nhập lẫn hồ sơ người khác bị giấu cả). Tài khoản bị khoá: không đăng nhập được, phiên bị huỷ.
 DB được mã hoá cả file. Thư mục `data/` và `drafts/` cùng file `.env` có quyền 700/600 và đã gitignore.

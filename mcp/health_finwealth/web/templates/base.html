@@ -22,6 +22,9 @@
   ('/boi-thuong', 'receipt', 'Bồi thường', path.startswith('/boi-thuong')),
   ('/bac-si', 'stethoscope', 'Bác sĩ', path.startswith('/bac-si')),
   ('/khac', 'menu', 'Khác', on_more),
+] if not readonly else [
+  ('/theo-doi', 'users', 'Hồ sơ', on_track or path.startswith('/ban-ghi')),
+  ('/khac', 'menu', 'Khác', on_more or path.startswith('/doi-mat-khau')),
 ] %}
 <header class="topbar">
   <a class="brand" href="/"><span class="logo">{{ icon('heart') }}</span><span class="brand-t">Health <b>Finwealth</b></span></a>

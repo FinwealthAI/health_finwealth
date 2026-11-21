@@ -1,29 +1,74 @@
 {% extends "base.html" %}
 {% block title %}Người dùng · {{ APP_NAME }}{% endblock %}
+{% macro pick_members(selected) %}
+<div class="picks">{% for m in members %}
+  <label class="pick"><input type="checkbox" name="member_ids" value="{{ m.id }}" {{ 'checked' if m.id in selected }}>
+    <span>{{ m.name }}{% if m.birth_date %} <span class="small muted">· {{ m.birth_date[:4] }}</span>{% endif %}</span></label>
+{% else %}<p class="small muted">Kho của bạn chưa có thành viên nào.</p>{% endfor %}</div>
+{% endmacro %}
 {% block main %}
 <a class="crumb" href="/khac">{{ icon('back') }} Khác</a>
 <div class="page-h"><h1>Người dùng</h1></div>
+{% if done %}<div class="alert ok">{{ done }}</div>{% endif %}
+{% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
 <div class="card">
   <ul class="plain">
-    {% for u in users %}<li><b>{{ u.full_name or u.username }}</b> <span class="small muted">@{{ u.username }}</span>
-      <span class="badge {{ 'info' if u.role == 'admin' }}">{{ 'Quản trị' if u.role == 'admin' else 'Thành viên' }}</span>
-      {% if u.username == me.username %}<span class="small muted">(bạn)</span>{% endif %}</li>{% endfor %}
+    {% for u in users %}<li id="u-{{ u.username }}">
+      <div class="row"><span><b>{{ u.full_name or u.username }}</b> <span class="small muted">@{{ u.username }}</span>
+        {% if u.username == me.username %}<span class="small muted">(bạn)</span>{% endif %}</span>
+        <span>{% if u.locked %}<span class="badge warn">Đã khoá</span> {% endif %}<span class="badge {{ 'info' if u.role == 'admin' else 'ok' if u.vault }}">{{ 'Quản trị' if u.role == 'admin' else 'Chỉ xem' if u.vault else 'Kho riêng' }}</span></span></div>
+      {% if u.vault %}<div class="small muted">{% if u.vault == me.username %}Được xem hồ sơ của:
+        {% for i in u.member_ids %}{{ names.get(i, 'một người không còn trong kho') }}{{ ', ' if not loop.last }}{% else %}chưa được xem ai{% endfor %}
+        {% else %}Xem hồ sơ trong kho của @{{ u.vault }}{% endif %}</div>{% endif %}
+      {% if is_admin and u.username != me.username %}
+      <details class="manage"><summary>Quản lý</summary>
+        {% if u.vault == me.username %}
+        <form method="post" class="sub">
+          <input type="hidden" name="action" value="access"><input type="hidden" name="username" value="{{ u.username }}">
+          <label>Được xem hồ sơ của</label>{{ pick_members(u.member_ids) }}
+          <button class="btn sm">Lưu quyền xem</button>
+        </form>
+        {% endif %}
+        <form method="post" class="sub fields">
+          <input type="hidden" name="action" value="password"><input type="hidden" name="username" value="{{ u.username }}">
+          <div><label>Mật khẩu mới (≥ 8 ký tự)</label><input type="password" name="password" autocomplete="new-password" required></div>
+          <div><label>Nhập lại</label><input type="password" name="password2" autocomplete="new-password" required></div>
+          <div class="wide"><button class="btn sm ghost">Đặt lại mật khẩu</button>
+            <span class="small muted">Tài khoản này sẽ bị đăng xuất khỏi mọi thiết bị.</span></div>
+        </form>
+        <form method="post" class="sub">
+          <input type="hidden" name="username" value="{{ u.username }}">
+          {% if u.locked %}<button class="btn sm ghost" name="action" value="unlock">Mở khoá</button>
+          <span class="small muted">Khoá từ {{ u.locked_at|dmy }}.</span>
+          {% else %}<button class="btn sm danger" name="action" value="lock"
+            data-confirm="Khoá @{{ u.username }}? Tài khoản bị đăng xuất ngay và không đăng nhập được cho tới khi mở khoá.">Khoá tài khoản</button>{% endif %}
+        </form>
+      </details>
+      {% endif %}
+    </li>{% endfor %}
   </ul>
 </div>
 {% if is_admin %}
 <h2>Tạo tài khoản</h2>
-<p class="small muted">Mỗi tài khoản có kho hồ sơ RIÊNG — người dùng này không thấy hồ sơ trong tài khoản của bạn và ngược lại.
-  Cả nhà dùng chung một kho thì chỉ cần dùng chung một tài khoản.</p>
-{% if error %}<div class="alert warn">{{ error }}</div>{% endif %}
+<p class="small muted"><b>Chỉ xem</b>: thấy đúng hồ sơ của những người bạn chọn trong kho của bạn, không nhập hay sửa được gì;
+  bạn đổi người được xem bất cứ lúc nào ở mục Quản lý. <b>Kho riêng</b> / <b>Quản trị</b>: tài khoản có kho hồ sơ riêng
+  (trống), không thấy hồ sơ của bạn.</p>
 <form class="card fields" method="post">
+  <input type="hidden" name="action" value="create">
   <div><label>Họ tên</label><input name="full_name" required></div>
   <div><label>Tên đăng nhập</label><input name="username" autocapitalize="none" spellcheck="false" required></div>
   <div><label>Mật khẩu (≥ 8 ký tự)</label><input type="password" name="password" autocomplete="new-password" required></div>
   <div><label>Nhập lại mật khẩu</label><input type="password" name="password2" autocomplete="new-password" required></div>
-  <div><label>Vai trò</label><select name="role"><option value="user">Thành viên</option><option value="admin">Quản trị</option></select></div>
+  <div class="wide"><label>Loại tài khoản</label>
+    <div class="picks">
+      <label class="pick"><input type="radio" name="kind" value="viewer" checked><span>Chỉ xem</span></label>
+      <label class="pick"><input type="radio" name="kind" value="user"><span>Kho riêng</span></label>
+      <label class="pick"><input type="radio" name="kind" value="admin"><span>Quản trị</span></label>
+    </div></div>
+  <div class="wide"><label>Được xem hồ sơ của <span class="small">(tài khoản chỉ xem)</span></label>{{ pick_members([]) }}</div>
   <div class="wide"><button class="btn">Tạo</button></div>
 </form>
 {% else %}
-<p class="small muted">Chỉ quản trị viên mới tạo được tài khoản.</p>
+<p class="small muted">Chỉ quản trị viên mới tạo và quản lý được tài khoản.</p>
 {% endif %}
 {% endblock %}

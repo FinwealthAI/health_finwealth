@@ -9,7 +9,7 @@
 {% block main %}
 <div class="toolbar" style="margin-bottom:4px">
   {% if member %}<a class="crumb" href="/thanh-vien/{{ member.id }}">{{ icon('back') }} {{ member.name }}</a>{% endif %}
-  <a class="crumb" href="/nguon/{{ sid }}?loai={{ rtype }}">{{ icon('folder') }} Lần nhập chứa bản ghi này</a>
+  {% if not readonly %}<a class="crumb" href="/nguon/{{ sid }}?loai={{ rtype }}">{{ icon('folder') }} Lần nhập chứa bản ghi này</a>{% endif %}
 </div>
 <div class="page-h">
   <span class="chip-ic {{ 'warn' if rtype == 'AllergyIntolerance' }}" style="width:42px;height:42px">{{ icon(TYPE_ICON.get(rtype, 'file')) }}</span>
@@ -17,7 +17,7 @@
     <h1 style="margin:0">{{ title }}</h1>
     <span class="muted">{{ TYPE_LABEL.get(rtype, rtype) }}{% if row.sort_date %} · {{ row.sort_date|dmy }}{% endif %}</span>
   </div>
-  {% if rtype == 'Practitioner' %}<a class="btn ghost sm" href="/bac-si/ban-ghi/{{ sid }}/{{ rid }}">{{ icon('stethoscope') }} Xem trong danh bạ bác sĩ</a>{% endif %}
+  {% if rtype == 'Practitioner' and not readonly %}<a class="btn ghost sm" href="/bac-si/ban-ghi/{{ sid }}/{{ rid }}">{{ icon('stethoscope') }} Xem trong danh bạ bác sĩ</a>{% endif %}
 </div>
 
 {% if rows %}

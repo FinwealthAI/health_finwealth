@@ -494,3 +494,9 @@ svg.sparkb{display:block;margin:3px 0 2px;overflow:visible}
 .mt-rows li.lv-borderline b{color:var(--amber)}
 .panel-chip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;padding:2px 4px;border:1px dashed var(--line);border-radius:10px}
 .panel-chip > a:first-child{font-weight:600;display:inline-flex;align-items:center;gap:4px}
+/* trang Người dùng: chọn người được xem, khung quản lý từng tài khoản */
+.picks{display:flex;flex-wrap:wrap;gap:6px 18px;margin:4px 0 8px}
+label.pick{display:flex;align-items:center;gap:8px;margin:0;font-size:14.5px;color:var(--ink);cursor:pointer}
+label.pick input{width:18px;height:18px;flex:none;accent-color:var(--brand)}
+details.manage form.sub{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+details.manage form.sub:first-of-type{border-top:0;padding-top:0}

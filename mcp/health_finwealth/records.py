@@ -60,6 +60,18 @@ def build_members(patient_rows: list[dict], today: date | None = None) -> list[d
     return sorted(groups.values(), key=lambda m: m["birth_date"] or "")
 
 
+def visible_members(members: list[dict], allowed_ids: list[str]) -> list[dict]:
+    """Thành viên một tài khoản CHỈ XEM được thấy: đúng các id được cấp. Mỗi người chỉ giữ những lần nhập KHÔNG chứa
+    người ngoài danh sách — lần nhập lẫn hồ sơ của người khác thì giấu cả lần nhập (mọi trang đọc hồ sơ theo lần nhập)."""
+    allowed = set(allowed_ids)
+    holders: dict[str, set[str]] = {}
+    for m in members:
+        for sid in m["source_ids"]:
+            holders.setdefault(sid, set()).add(m["id"])
+    return [{**m, "source_ids": [sid for sid in m["source_ids"] if holders[sid] <= allowed]}
+            for m in members if m["id"] in allowed]
+
+
 def resolve_member(members: list[dict], member: str) -> dict:
     """Nhận id 8 ký tự hoặc một phần tên (không phân biệt dấu)."""
     needle = compact.fold(member)

@@ -8,7 +8,7 @@
     {% if v.reasons %}<span class="small muted">· {{ v.reasons|join(', ') }}</span>{% endif %}
     {% if v.key in sugg_keys %}<a class="badge amber" href="/nhac-thuoc/tao?{{ {'member': m.id, 'ngay': v.date, 'noi': v.key[1]}|qs }}">{{ icon('pill') }} Tạo lịch nhắc thuốc</a>{% endif %}
   </div>
-  {% if v.doctors %}<div class="vrow">{{ icon('stethoscope') }}<span class="pill-list">{% for d in v.doctors %}<a href="/bac-si?q={{ d|urlq }}">{{ d }}</a>{% endfor %}</span></div>{% endif %}
+  {% if v.doctors %}<div class="vrow">{{ icon('stethoscope') }}<span class="pill-list">{% for d in v.doctors %}{% if readonly %}<span>{{ d }}</span>{% else %}<a href="/bac-si?q={{ d|urlq }}">{{ d }}</a>{% endif %}{% endfor %}</span></div>{% endif %}
   {% if v.diagnoses|length > 1 %}<div class="vrow">{{ icon('clipboard') }}<span class="small">{{ v.diagnoses|join(' · ') }}</span></div>{% endif %}
   {% if v.meds %}<div class="vrow">{{ icon('pill') }}<span class="pill-list">{% for x in v.meds %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}" title="{{ x.dosage or '' }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}
   {% if v.procedures %}<div class="vrow">{{ icon('activity') }}<span class="pill-list">{% for x in v.procedures %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.text }}</a>{% endfor %}</span></div>{% endif %}

@@ -32,7 +32,7 @@ class ExtractionError(AppError):
 
 
 class LoginError(AppError):
-    """Sai tên đăng nhập / mật khẩu."""
+    """Sai tên đăng nhập / mật khẩu, hoặc tài khoản đang bị khoá."""
 
 
 # ValueError: kiểm tra dữ liệu nhập ở các module nghiệp vụ (ngày sai dạng, thiếu trường…) cũng là lỗi người dùng.

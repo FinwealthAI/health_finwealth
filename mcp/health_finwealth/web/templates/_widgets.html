@@ -100,7 +100,7 @@
   <div class="allergy-line{{ ' high' if high }}">{{ icon('alert') }} Dị ứng: {{ v.active_allergies|map(attribute='name')|join(', ') }}</div>{% endif %}
   {{ reasons_list(w, m) }}
   {% if w.tiles %}<div class="mtiles">{% for x in w.tiles[:4] %}{{ metric_tile(x, m) }}{% endfor %}</div>
-  {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số. <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a></div>{% endif %}
+  {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số.{% if not readonly %} <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a>{% endif %}</div>{% endif %}
   <footer class="watch-f">
     <span class="small muted">{% if v.chronic %}{{ icon('clipboard') }} {{ v.chronic|map(attribute='name')|join(' · ') }}{% endif %}</span>
     <span class="links small"><a href="/thanh-vien/{{ m.id }}">Chi tiết</a> · <a href="/thanh-vien/{{ m.id }}/tien-su">Tiền sử</a> ·
@@ -214,7 +214,8 @@
     {% if d.counts %}<div class="watch-sum">{% for c in d.counts %}<span class="status-pill st-{{ c.level }}">{{ icon(c.icon) }}{{ c.n }} {{ c.label|lower }}</span>{% endfor %}</div>{% endif %}</div>
   <div class="watch-grid">
     {% for c in d.cards %}{{ member_card(c) }}
-    {% else %}<div class="card"><p>Chưa có thành viên nào. <a href="/nhap-phieu">Nhập phiếu khám đầu tiên</a> để bắt đầu.</p></div>{% endfor %}
+    {% else %}<div class="card"><p>{% if readonly %}Tài khoản này chưa được xem hồ sơ của ai — nhờ người quản trị cấp quyền.
+      {% else %}Chưa có thành viên nào. <a href="/nhap-phieu">Nhập phiếu khám đầu tiên</a> để bắt đầu.{% endif %}</p></div>{% endfor %}
   </div>
 
   {% elif k == 'metrics' %}

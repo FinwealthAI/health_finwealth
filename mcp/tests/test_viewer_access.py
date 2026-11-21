@@ -1,0 +1,291 @@
+"""Tài khoản CHỈ XEM: mỗi tài khoản chỉ thấy đúng những người được cấp trong kho của quản trị viên (ông bà nội không
+thấy ông bà ngoại, con chỉ thấy con), không sửa được gì, mọi trang ngoài VIEWER_PAGES bị chặn; quản trị viên sửa quyền
+xem, đặt lại mật khẩu, khoá / mở khoá; DB cũ được thêm cột."""
+import asyncio
+import base64
+import json
+import re
+import sqlite3
+
+import pytest
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from health_finwealth import errors, ledger
+from health_finwealth.records import HealthRecords, visible_members
+from health_finwealth.store import users
+from health_finwealth.store.local import LocalStore
+
+run = asyncio.run
+FAMILY = {   # khoá → (tên, ngày sinh)
+    "ong_noi": ("Trần Văn Nội", "1958-02-01"), "ba_noi": ("Lê Thị Nội", "1960-03-02"),
+    "ong_ngoai": ("Phạm Văn Ngoại", "1957-04-03"), "ba_ngoai": ("Đỗ Thị Ngoại", "1962-05-04"),
+    "bo": ("Trần Văn Bố", "1990-06-05"), "be": ("Trần Bé Con", "2024-07-06"),
+}
+
+
+def bundle(*resources) -> bytes:
+    return json.dumps({"resourceType": "Bundle", "type": "transaction", "entry": [
+        {"fullUrl": f"urn:uuid:{r['id']}", "resource": r} for r in resources]}, ensure_ascii=False).encode()
+
+
+def person_bundle(key: str) -> bytes:
+    name, birth = FAMILY[key]
+    ref = {"reference": f"urn:uuid:{key}"}
+    return bundle(
+        {"resourceType": "Patient", "id": key, "name": [{"text": name}], "birthDate": birth},
+        {"resourceType": "Observation", "id": f"{key}-o", "code": {"text": "Glucose", "coding": [{"code": "14749-6"}]},
+         "valueQuantity": {"value": 6.1, "unit": "mmol/L"}, "effectiveDateTime": "2026-11-01", "subject": ref},
+        {"resourceType": "DocumentReference", "id": f"{key}-d", "subject": ref, "content": [{"attachment": {
+            "contentType": "text/plain", "title": "phieu.txt", "data": base64.b64encode(b"noi dung phieu").decode()}}]})
+
+
+@pytest.fixture
+def family(tmp_path, monkeypatch):
+    """Kho của quản trị viên 'nha' có cả nhà, mỗi người một lần nhập. → {khoá: {id, sid, name}}"""
+    monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
+    monkeypatch.delenv("HF_DB_KEY", raising=False)
+    with ledger.connect() as conn:
+        users.create(conn, "nha", "matkhau-nha1", role="admin", full_name="Quản trị")
+        users.create(conn, "rieng", "matkhau-rieng1", full_name="Kho riêng")
+    sids = {k: run(LocalStore("nha").upload_bundle(person_bundle(k)))["source_id"] for k in FAMILY}
+    members = run(HealthRecords(LocalStore("nha")).members())
+    by_name = {m["name"]: m for m in members}
+    return {k: {"id": by_name[name]["id"], "sid": sids[k], "name": name} for k, (name, _) in FAMILY.items()}
+
+
+def app():
+    from health_finwealth.config import Settings
+    from health_finwealth.web import app as appmod
+    return appmod.build(Settings(http_host="testserver", http_port=80, mcp_auth_token="tok",
+                                 allowed_hosts=["testserver"], mcp_owner="nha"))
+
+
+def login(asgi, username, password) -> TestClient:
+    c = TestClient(asgi, base_url="http://testserver")
+    r = c.post("/dang-nhap", data={"username": username, "password": password}, follow_redirects=False)
+    assert r.status_code == 303, r.text[:300]
+    return c
+
+
+def make_viewer(admin: TestClient, username: str, *people: dict, password="matkhau-xem1"):
+    r = admin.post("/nguoi-dung", follow_redirects=False, data={
+        "action": "create", "kind": "viewer", "username": username, "full_name": username, "password": password,
+        "password2": password, "member_ids": [p["id"] for p in people]})
+    assert r.status_code == 303, r.text[:400]
+
+
+# ------------------------------------------------------------------ quy tắc ai thấy ai
+def test_visible_members_keeps_granted_people_and_hides_shared_imports():
+    members = [{"id": "aaaaaaaa", "name": "A", "source_ids": ["s1", "s_chung"]},
+               {"id": "bbbbbbbb", "name": "B", "source_ids": ["s2", "s_chung"]},
+               {"id": "cccccccc", "name": "C", "source_ids": ["s3"]}]
+    seen = visible_members(members, ["aaaaaaaa", "cccccccc"])
+    assert [(m["id"], m["source_ids"]) for m in seen] == [("aaaaaaaa", ["s1"]), ("cccccccc", ["s3"])]
+    both = visible_members(members, ["aaaaaaaa", "bbbbbbbb"])   # cả hai người được xem → lần nhập chung hiện lại
+    assert [m["source_ids"] for m in both] == [["s1", "s_chung"], ["s2", "s_chung"]]
+    assert visible_members(members, []) == []
+
+
+def test_access_rules_in_store(family):
+    with ledger.connect() as conn:
+        with pytest.raises(ValueError, match="quản trị"):
+            users.set_access(conn, "nha", "rieng", [])                          # quản trị viên không thể chỉ xem
+        with pytest.raises(ValueError, match="kho riêng"):
+            users.set_access(conn, "rieng", "rieng", [])                        # không tự xem kho của mình
+        with pytest.raises(ValueError, match="kho riêng"):
+            users.set_access(conn, "rieng", "khong_co", [])
+        with pytest.raises(ValueError, match="không hợp lệ"):
+            users.set_access(conn, "rieng", "nha", ["'; DROP"])
+        users.set_access(conn, "rieng", "nha", [family["be"]["id"], family["be"]["id"]])
+        u = users.get(conn, "rieng")
+        assert u["vault"] == "nha" and u["member_ids"] == [family["be"]["id"]] and not u["locked"]
+        users.create(conn, "xem2", "matkhau-xem2")
+        with pytest.raises(ValueError, match="kho riêng"):
+            users.set_access(conn, "xem2", "rieng", [])                         # kho được xem không được là tài khoản chỉ xem
+        users.set_role(conn, "rieng", "admin")                                  # lên quản trị → bỏ quyền chỉ xem
+        assert users.get(conn, "rieng")["vault"] is None
+
+
+# ------------------------------------------------------------------ ông bà nội chỉ thấy ông bà nội
+def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
+    noi = login(asgi, "ongba_noi", "matkhau-xem1")
+
+    r = noi.get("/", follow_redirects=False)                                    # không có bảng điều khiển
+    assert r.status_code == 303 and r.headers["location"] == "/theo-doi"
+    track = noi.get("/theo-doi").text
+    assert "Trần Văn Nội" in track and "Lê Thị Nội" in track
+    for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
+        assert other not in track
+    assert 'href="/nhap-phieu' not in track and 'href="/boi-thuong' not in track   # menu chỉ còn Hồ sơ, Khác
+
+    mine, other = family["ong_noi"], family["ong_ngoai"]
+    for sub in ("", "/tien-su", "/xet-nghiem", "/xet-nghiem/14749-6", "/dong-thoi-gian", "/tai-lieu"):
+        assert noi.get(f"/thanh-vien/{mine['id']}{sub}").status_code == 200, sub
+        r = noi.get(f"/thanh-vien/{other['id']}{sub}")
+        assert r.status_code == 400 and "Ngoại" not in r.text, sub              # báo lỗi không lộ tên người khác
+    assert noi.get("/thanh-vien/Ngoại").status_code == 400                      # tìm theo tên cũng chỉ trong người được xem
+    page = noi.get(f"/thanh-vien/{mine['id']}").text
+    assert "Nhập phiếu cho" not in page and "Thêm thẻ" not in page and "Tạo lịch" not in page
+
+    assert noi.get(f"/ban-ghi/{mine['sid']}/ong_noi-o").status_code == 200
+    assert noi.get(f"/ban-ghi/{mine['sid']}/ong_noi-d/tep/0").content == b"noi dung phieu"
+    assert noi.get(f"/ban-ghi/{other['sid']}/ong_ngoai-o").status_code == 404
+    assert noi.get(f"/ban-ghi/{other['sid']}/ong_ngoai-d/tep/0").status_code == 404
+
+    for url in ("/nhap-phieu", "/boi-thuong", "/bac-si", "/nhac-thuoc", "/nhac-thuoc/lich.ics", "/nguoi-dung",
+                f"/nguon/{mine['sid']}"):
+        assert noi.get(url).status_code == 403, url
+    for url, data in [(f"/thanh-vien/{mine['id']}/bao-hiem", {"kind": "bhyt", "insurer": "BHYT"}),
+                      (f"/nguon/{mine['sid']}/xoa", {}), ("/bang-dieu-khien", {"action": "reset"}),
+                      ("/nguoi-dung", {"action": "create", "kind": "admin", "username": "chiem", "password": "12345678",
+                                       "password2": "12345678"})]:
+        assert noi.post(url, data=data).status_code == 403, url
+    with ledger.connect() as conn:
+        assert users.get(conn, "chiem") is None and ledger.coverages(conn, owner="nha") == []
+    assert len(run(LocalStore("nha").list_sources())) == len(FAMILY)
+
+    more = noi.get("/khac").text                                                # tài khoản của CHÍNH mình, không phải chủ kho
+    assert "@ongba_noi" in more and "@nha" not in more and "Hồ sơ bạn được xem" in more and "MCP" not in more
+    assert noi.get("/doi-mat-khau").status_code == 200
+
+
+def test_every_page_outside_viewer_pages_is_blocked(family):
+    """Chặn mặc định: trang nào chưa ghi vào VIEWER_PAGES (kể cả trang thêm sau này) đều trả 403 cho tài khoản chỉ xem."""
+    from health_finwealth.web.app import VIEWER_PAGES
+    asgi = app()
+    make_viewer(login(asgi, "nha", "matkhau-nha1"), "con", family["be"])
+    con = login(asgi, "con", "matkhau-xem1")
+    checked = 0
+    for r in asgi.routes:
+        if not isinstance(r, Route) or r.path in ("/dang-nhap", "/dang-xuat"):
+            continue
+        url = re.sub(r"\{(\w+)(:\w+)?\}", lambda m: "1" if m.group(2) == ":int" else "x", r.path)
+        for method in sorted(r.methods - {"HEAD"}):
+            if method in VIEWER_PAGES.get(r.path, ()):
+                continue
+            assert con.request(method, url, follow_redirects=False).status_code == 403, (method, r.path)
+            checked += 1
+    assert checked >= 25
+
+
+# ------------------------------------------------------------------ quản trị viên quản lý tài khoản
+def test_admin_widens_access_later_and_it_applies_immediately(family):
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "con", family["be"])
+    con = login(asgi, "con", "matkhau-xem1")
+    r = con.get("/", follow_redirects=False)                                    # chỉ một người → vào thẳng hồ sơ
+    assert r.headers["location"] == f"/thanh-vien/{family['be']['id']}"
+    assert con.get(f"/thanh-vien/{family['bo']['id']}").status_code == 400
+
+    r = admin.post("/nguoi-dung", follow_redirects=False, data={
+        "action": "access", "username": "con", "member_ids": [family["be"]["id"], family["bo"]["id"]]})
+    assert r.status_code == 303
+    assert "Được xem hồ sơ của" in admin.get("/nguoi-dung").text
+    assert con.get(f"/thanh-vien/{family['bo']['id']}").status_code == 200       # cùng phiên, không cần đăng nhập lại
+    assert con.get(f"/ban-ghi/{family['bo']['sid']}/bo-o").status_code == 200
+
+    admin.post("/nguoi-dung", data={"action": "access", "username": "con", "member_ids": [family["be"]["id"]]})
+    assert con.get(f"/thanh-vien/{family['bo']['id']}").status_code == 400      # thu hồi cũng có hiệu lực ngay
+    r = admin.post("/nguoi-dung", data={"action": "access", "username": "rieng", "member_ids": [family["be"]["id"]]})
+    assert r.status_code == 400 and "chỉ xem kho của bạn" in r.text             # tài khoản kho riêng: không đổi qua đây
+
+
+def test_create_viewer_needs_people_from_admins_own_store(family):
+    admin = login(app(), "nha", "matkhau-nha1")
+    base = {"action": "create", "kind": "viewer", "username": "xem", "password": "matkhau-xem1", "password2": "matkhau-xem1"}
+    r = admin.post("/nguoi-dung", data=base)
+    assert r.status_code == 400 and "Chọn ít nhất một người" in r.text
+    r = admin.post("/nguoi-dung", data={**base, "member_ids": ["deadbeef"]})    # id không có trong kho → bị bỏ
+    assert r.status_code == 400
+    r = admin.post("/nguoi-dung", data={**base, "password2": "khac-nhau-1", "member_ids": [family["be"]["id"]]})
+    assert r.status_code == 400 and "không khớp" in r.text
+    with ledger.connect() as conn:
+        assert users.get(conn, "xem") is None                                    # lỗi → không tạo dở dang
+
+
+def test_admin_resets_password_and_locks_account(family):
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ongba_ngoai", family["ong_ngoai"], family["ba_ngoai"])
+    ngoai = login(asgi, "ongba_ngoai", "matkhau-xem1")
+
+    r = admin.post("/nguoi-dung", data={"action": "password", "username": "ongba_ngoai",
+                                        "password": "matkhau-moi1", "password2": "matkhau-moi2"})
+    assert r.status_code == 400 and "không khớp" in r.text
+    r = admin.post("/nguoi-dung", follow_redirects=False, data={
+        "action": "password", "username": "ongba_ngoai", "password": "matkhau-moi1", "password2": "matkhau-moi1"})
+    assert r.status_code == 303
+    assert ngoai.get("/theo-doi", follow_redirects=False).status_code == 303    # thiết bị cũ bị đăng xuất
+    login(asgi, "ongba_ngoai", "matkhau-moi1")
+
+    ngoai = login(asgi, "ongba_ngoai", "matkhau-moi1")
+    assert admin.post("/nguoi-dung", data={"action": "lock", "username": "ongba_ngoai"}).status_code == 200
+    assert ngoai.get("/theo-doi", follow_redirects=False).status_code == 303    # bị khoá → hết phiên ngay
+    c = TestClient(asgi, base_url="http://testserver")
+    r = c.post("/dang-nhap", data={"username": "ongba_ngoai", "password": "matkhau-moi1"}, follow_redirects=False)
+    assert r.status_code == 200 and "đang bị khoá" in r.text
+    r = c.post("/dang-nhap", data={"username": "ongba_ngoai", "password": "sai-mat-khau"}, follow_redirects=False)
+    assert "đang bị khoá" not in r.text and "Sai tên đăng nhập" in r.text      # sai mật khẩu: không lộ chuyện bị khoá
+    assert "Đã khoá" in admin.get("/nguoi-dung").text
+
+    admin.post("/nguoi-dung", data={"action": "unlock", "username": "ongba_ngoai"})
+    login(asgi, "ongba_ngoai", "matkhau-moi1")
+
+    r = admin.post("/nguoi-dung", data={"action": "lock", "username": "nha"})
+    assert r.status_code == 400 and "chính mình" in r.text                      # không tự khoá mình
+    rieng = login(asgi, "rieng", "matkhau-rieng1")                              # tài khoản thường không quản lý được ai
+    r = rieng.post("/nguoi-dung", data={"action": "lock", "username": "ongba_ngoai"})
+    assert r.status_code == 400 and "Chỉ quản trị viên" in r.text
+    with ledger.connect() as conn:
+        assert not users.get(conn, "ongba_ngoai")["locked"]
+
+
+def test_session_of_locked_account_is_refused_even_if_not_deleted(family):
+    """Lớp thứ hai: khoá đặt thẳng trong DB (không qua set_locked, phiên còn nguyên) thì phiên cũng không còn được nhận."""
+    asgi = app()
+    make_viewer(login(asgi, "nha", "matkhau-nha1"), "con", family["be"])
+    con = login(asgi, "con", "matkhau-xem1")
+    assert con.get("/theo-doi", follow_redirects=False).status_code == 200
+    with ledger.connect() as conn:
+        conn.execute("UPDATE app_user SET locked_at='2026-11-21T08:00:00+07:00' WHERE username='con'")
+        assert conn.execute("SELECT count(*) FROM web_session WHERE username='con'").fetchone()[0] == 1
+    assert con.get("/theo-doi", follow_redirects=False).status_code == 303
+
+
+def test_locked_account_cannot_authenticate():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(ledger.SCHEMA)
+    users.create(conn, "a1", "matkhau-a1")
+    users.set_locked(conn, "a1", True)
+    assert users.authenticate(conn, "a1", "sai-mat-khau") is None
+    with pytest.raises(errors.LoginError, match="khoá"):
+        users.authenticate(conn, "a1", "matkhau-a1")
+    users.set_locked(conn, "a1", False)
+    assert users.authenticate(conn, "a1", "matkhau-a1")["username"] == "a1"
+
+
+# ------------------------------------------------------------------ DB đang chạy (tạo trước khi có cột mới)
+def test_old_database_gets_new_account_columns(tmp_path, monkeypatch):
+    monkeypatch.delenv("HF_DB_KEY", raising=False)
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE app_user (username TEXT PRIMARY KEY, full_name TEXT NOT NULL DEFAULT '', email TEXT NOT "
+                "NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')), password_hash "
+                "TEXT NOT NULL, created_at TEXT NOT NULL)")
+    old.execute("INSERT INTO app_user VALUES ('cu', '', '', 'admin', ?, '2026-01-01')", (users.hash_password("matkhau-cu1"),))
+    old.commit()
+    old.close()
+    with ledger.connect(path) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(app_user)")}
+        assert {"vault", "member_ids", "locked_at"} <= cols
+        u = users.authenticate(conn, "cu", "matkhau-cu1")
+        assert u["role"] == "admin" and u["vault"] is None and u["member_ids"] == [] and not u["locked"]
+    ledger._schema_ready.discard(str(path))
+    with ledger.connect(path):                                                  # mở lại: không thêm cột lần nữa
+        pass

@@ -3,6 +3,6 @@
 <div class="card">
   <div class="card-h"><span class="chip-ic warn">{{ icon('alert') }}</span><h1 style="margin:0">Chưa làm được</h1></div>
   <div class="alert warn">{{ message }}</div>
-  <a class="btn ghost" href="/">{{ icon('back') }} Về tổng quan</a>
+  <a class="btn ghost" href="/">{{ icon('back') }} {{ 'Về hồ sơ' if readonly else 'Về tổng quan' }}</a>
 </div>
 {% endblock %}

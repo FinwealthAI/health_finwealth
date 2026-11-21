@@ -4,8 +4,8 @@
 
 Web: đăng nhập bằng tài khoản trong kho (xem auth.py). MCP: Bearer MCP_AUTH_TOKEN, đọc/ghi theo MCP_OWNER.
 
-Quy ước của mọi trang (bọc bởi `page()`): bắt buộc đăng nhập, POST phải cùng nguồn, lỗi người dùng (errors.USER_ERRORS)
-→ trang lỗi 400 tiếng Việt, lỗi khác → 500 + ghi log. Thành viên lấy qua `ctx.member(...)`, khoá sổ qua `ctx.key(m)`,
+Quy ước của mọi trang (bọc bởi `page()`): bắt buộc đăng nhập, POST phải cùng nguồn, tài khoản chỉ xem chỉ vào được
+các trang trong VIEWER_PAGES, lỗi người dùng (errors.USER_ERRORS) → trang lỗi 400 tiếng Việt, lỗi khác → 500 + ghi log. Thành viên lấy qua `ctx.member(...)`, khoá sổ qua `ctx.key(m)`,
 chuyển hướng theo tham số `back`/`next` qua `safe_path()`.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ from ..config import Settings
 from ..dates import days_between, is_day, today_iso
 from ..errors import USER_ERRORS, ExtractionError, ImportFailed
 from ..names import best_name
-from ..records import HealthRecords, member_id, resolve_member
+from ..records import HealthRecords, member_id, resolve_member, visible_members
 from ..store import users
 from ..store.local import LocalStore
 from ..vn_import import extract_ai, importer
@@ -145,18 +145,29 @@ def redact_base64(value):
 
 
 class Ctx:
-    """Phiên đăng nhập + kho dữ liệu CỦA NGƯỜI DÙNG (mọi truy vấn giới hạn theo tài khoản). Sống trong MỘT request."""
+    """Phiên đăng nhập + kho dữ liệu người dùng được mở (mọi truy vấn giới hạn theo kho). Sống trong MỘT request.
 
-    def __init__(self, sess: dict):
-        self.user = sess["username"]
-        self.client = LocalStore(self.user)
+    Tài khoản CHỈ XEM (`viewer`): mở kho của tài khoản `vault`, chỉ thấy các thành viên được cấp (records.visible_members),
+    và page() chỉ cho vào các trang trong VIEWER_PAGES. Sổ bảo hiểm / nhắc thuốc / danh bạ vẫn tra theo `ctx.user` nên
+    tài khoản chỉ xem không có gì ở đó."""
+
+    def __init__(self, account: dict):
+        self.account = account
+        self.user = account["username"]
+        self.viewer = bool(account.get("vault"))
+        self.client = LocalStore(account["vault"] if self.viewer else self.user)
         self.records = HealthRecords(self.client)
         self._members: list[dict] | None = None
 
     async def members(self) -> list[dict]:
         if self._members is None:
-            self._members = await self.records.members()
+            members = await self.records.members()
+            self._members = visible_members(members, self.account["member_ids"]) if self.viewer else members
         return self._members
+
+    async def sources(self) -> set[str]:
+        """Các lần nhập mở được: của mọi thành viên tài khoản này thấy."""
+        return {sid for m in await self.members() for sid in m["source_ids"]}
 
     async def member(self, ref: str) -> dict:
         return resolve_member(await self.members(), ref)
@@ -171,6 +182,7 @@ class Ctx:
 
 def render(request: Request, name: str, ctx: Ctx | None = None, status: int = 200, **kw) -> Response:
     kw.setdefault("user", ctx.user if ctx else None)
+    kw.setdefault("readonly", bool(ctx and ctx.viewer))   # template ẩn nút nhập / sửa / xoá với tài khoản chỉ xem
     kw.setdefault("path", request.url.path)
     resp = templates.TemplateResponse(request, name, kw, status_code=status)
     resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": PAGE_CSP})
@@ -187,20 +199,104 @@ async def form_of(request: Request):
     return await request.form(max_files=importer.MAX_UPLOAD_FILES, max_fields=4000, max_part_size=MAX_UPLOAD)
 
 
+# ------------------------------------------------------------------ tài khoản chỉ xem & quản lý tài khoản
+# Tài khoản CHỈ XEM vào được ĐÚNG các trang này, với đúng các phương thức này. Trang khác — kể cả trang thêm sau này —
+# bị chặn cho tới khi được ghi vào đây. Trang có {sid} còn phải thuộc lần nhập của người được xem (page()).
+VIEWER_PAGES: dict[str, tuple[str, ...]] = {
+    "/": ("GET",),                                   # chuyển thẳng tới hồ sơ được xem
+    "/theo-doi": ("GET",),
+    "/thanh-vien/{mid}": ("GET",),
+    "/thanh-vien/{mid}/tien-su": ("GET",),
+    "/thanh-vien/{mid}/xet-nghiem": ("GET",),
+    "/thanh-vien/{mid}/xet-nghiem/{key:path}": ("GET",),
+    "/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}": ("GET",),
+    "/thanh-vien/{mid}/dong-thoi-gian": ("GET",),
+    "/thanh-vien/{mid}/tai-lieu": ("GET",),
+    "/ban-ghi/{sid}/{rid}": ("GET",),
+    "/ban-ghi/{sid}/{rid}/tep/{idx:int}": ("GET",),
+    "/khac": ("GET",),
+    "/doi-mat-khau": ("GET", "POST"),
+}
+VIEWER_BLOCKED = "Tài khoản chỉ xem không mở được trang này — tài khoản chỉ dùng để xem hồ sơ được chia sẻ."
+
+# Kết quả thao tác trên trang Người dùng (?xong=…)
+ACCOUNT_DONE = {
+    "tao": "Đã tạo tài khoản",
+    "quyen": "Đã lưu quyền xem (có hiệu lực ngay)",
+    "matkhau": "Đã đặt lại mật khẩu — tài khoản bị đăng xuất khỏi mọi thiết bị",
+    "khoa": "Đã khoá — tài khoản bị đăng xuất khỏi mọi thiết bị",
+    "mokhoa": "Đã mở khoá",
+}
+
+
+def manage_account(form, admin: str, members: list[dict]) -> tuple[str, str]:
+    """Một thao tác của quản trị viên `admin` trên trang Người dùng → (mã kết quả ACCOUNT_DONE, tên tài khoản).
+    `members`: thành viên trong kho của `admin` — chỉ cấp được quyền xem những người này. Nhập sai → ValueError."""
+    action = str(form.get("action") or "create")
+    known = {m["id"] for m in members}
+    picked = [i for i in (str(x) for x in form.getlist("member_ids")) if i in known]
+
+    def new_password() -> str:
+        pw = str(form.get("password") or "")
+        if pw != str(form.get("password2") or ""):
+            raise ValueError("Hai lần nhập mật khẩu không khớp.")
+        return pw
+
+    with ledger.connect() as conn:   # lỗi giữa chừng → không ghi gì (không commit)
+        if action == "create":
+            name = text_of(form, "username") or ""
+            # form cũ chỉ có ô "role" (thành viên / quản trị) → tài khoản kho riêng như trước
+            kind = str(form.get("kind") or ("admin" if form.get("role") == "admin" else "user"))
+            if kind not in ("viewer", "user", "admin"):
+                raise ValueError("Loại tài khoản không hợp lệ.")
+            if kind == "viewer" and not picked:
+                raise ValueError("Chọn ít nhất một người mà tài khoản chỉ xem này được xem hồ sơ.")
+            users.create(conn, name, new_password(), full_name=text_of(form, "full_name") or "",
+                         role="admin" if kind == "admin" else "user")
+            if kind == "viewer":
+                users.set_access(conn, name, admin, picked)
+            return "tao", name
+        name = str(form.get("username") or "")
+        target = users.get(conn, name)
+        if not target:
+            raise ValueError(f"Không có tài khoản '{name}'.")
+        if name == admin:
+            raise ValueError("Không tự khoá hay đặt lại mật khẩu cho chính mình ở đây — đổi mật khẩu ở trang Đổi mật khẩu.")
+        if action == "access":
+            if target["vault"] != admin:
+                raise ValueError("Chỉ sửa được quyền xem của tài khoản chỉ xem kho của bạn.")
+            users.set_access(conn, name, admin, picked)
+            return "quyen", name
+        if action == "password":
+            users.set_password(conn, name, new_password())   # kiểm độ dài + huỷ mọi phiên của tài khoản đó
+            return "matkhau", name
+        if action in ("lock", "unlock"):
+            users.set_locked(conn, name, action == "lock")
+            return ("khoa" if action == "lock" else "mokhoa"), name
+    raise ValueError("Thao tác không hợp lệ.")
+
+
 # ------------------------------------------------------------------ ứng dụng
 def build(settings: Settings):
     from ..server import BearerAuth, http_app
 
-    def page(handler):
-        """Bọc handler: bắt buộc đăng nhập, mở/đóng client dữ liệu, đổi lỗi thành trang lỗi tiếng Việt."""
+    def page(handler, viewer_methods: tuple[str, ...] = ()):
+        """Bọc handler: bắt buộc đăng nhập, mở/đóng client dữ liệu, đổi lỗi thành trang lỗi tiếng Việt.
+        Tài khoản chỉ xem: chỉ các phương thức `viewer_methods` (VIEWER_PAGES) và chỉ lần nhập của người được xem."""
         async def wrapped(request: Request) -> Response:
-            sess = auth.session(request.cookies.get(auth.COOKIE))
-            if not sess:  # hết hạn hoặc tài khoản không còn
+            account = auth.session(request.cookies.get(auth.COOKIE))
+            if not account:  # hết hạn, tài khoản không còn hoặc bị khoá
                 return RedirectResponse(f"/dang-nhap?next={quote(request.url.path)}", status_code=303)
             if request.method == "POST" and not same_origin(request):
                 return Response("Yêu cầu không hợp lệ", status_code=403)
-            ctx = Ctx(sess)
+            ctx = Ctx(account)
             try:
+                if ctx.viewer:
+                    if request.method not in viewer_methods:
+                        return render(request, "error.html", ctx, status=403, message=VIEWER_BLOCKED)
+                    sid = request.path_params.get("sid")
+                    if sid is not None and sid not in await ctx.sources():
+                        return render(request, "error.html", ctx, status=404, message="Không tìm thấy bản ghi.")
                 return await handler(request, ctx)
             except USER_ERRORS as exc:
                 return render(request, "error.html", ctx, status=400, message=str(exc))
@@ -235,6 +331,9 @@ def build(settings: Settings):
     # ---------------------------------------------------------- tổng quan
     async def home(request: Request, ctx: Ctx) -> Response:
         members = await ctx.members()
+        if ctx.viewer:   # tài khoản chỉ xem không có bảng điều khiển: vào thẳng hồ sơ được xem
+            target = f"/thanh-vien/{members[0]['id']}" if len(members) == 1 else "/theo-doi"
+            return RedirectResponse(target, status_code=303)
         with ledger.connect() as conn:
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
@@ -279,7 +378,8 @@ def build(settings: Settings):
             claims = ledger.claims(conn, owner=ctx.user, key=key)
             money = ledger.money_summary(conn, key=key, owner=ctx.user)
             meds_plan = [r for r in reminders.list_for(conn, ctx.user, member_id=m["id"]) if r["running"] or r["upcoming"]]
-            sugg = reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
+            # gợi ý "tạo lịch nhắc" là việc của người quản lý hồ sơ — tài khoản chỉ xem không lập lịch được
+            sugg = [] if ctx.viewer else reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
             doses = reminders.doses_for_day(conn, ctx.user)
         return render(request, "member.html", ctx, v=view, m=m, covs=covs, limits=limits, claims=claims, money=money,
                       meds_plan=meds_plan, sugg=sugg, problems=[p for p in hist["problems"] if p["active"]],
@@ -288,8 +388,10 @@ def build(settings: Settings):
     async def member_history(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
         hist = await history.medical_history(ctx.records, m)
-        with ledger.connect() as conn:
-            sugg = reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
+        sugg = []
+        if not ctx.viewer:
+            with ledger.connect() as conn:
+                sugg = reminders.suggestions(hist, reminders.covered_refs(conn, ctx.user))
         return render(request, "history.html", ctx, m=m, h=hist, sugg_keys={s["key"] for s in sugg})
 
     async def member_labs(request: Request, ctx: Ctx) -> Response:
@@ -577,8 +679,14 @@ def build(settings: Settings):
         member = None
         if rtype not in ("Practitioner", "Organization", "Location"):
             member = next((m for m in await ctx.members() if sid in m["source_ids"]), None)
+        rows = fhir_view.describe(raw, sid, labels)
+        if ctx.viewer:   # danh bạ bác sĩ không mở cho tài khoản chỉ xem → tên bác sĩ hiện như chữ thường
+            for r in rows:
+                for p in r["parts"]:
+                    if str(p.get("href") or "").startswith("/bac-si"):
+                        p.pop("href")
         return render(request, "record.html", ctx, row=row, raw=raw, rtype=rtype, sid=sid, rid=rid,
-                      title=fhir_view.title_of(raw, row), rows=fhir_view.describe(raw, sid, labels),
+                      title=fhir_view.title_of(raw, row), rows=rows,
                       results=results, related=related, files=files, member=member,
                       raw_json=json.dumps(redact_base64(raw), ensure_ascii=False, indent=2))
 
@@ -632,26 +740,28 @@ def build(settings: Settings):
         return RedirectResponse("/nhap-phieu#da-luu", status_code=303)
 
     async def users_page(request: Request, ctx: Ctx) -> Response:
-        me = await ctx.client.me()
-        is_admin = me.get("role") == "admin"
+        me = ctx.account   # tài khoản ĐĂNG NHẬP (ctx.client.me() là chủ kho đang mở — với tài khoản chỉ xem là người khác)
+        is_admin = me["role"] == "admin"
+        members = await ctx.members() if is_admin else []
         error = None
         if request.method == "POST":
             if not is_admin:
-                raise ValueError("Chỉ quản trị viên mới tạo được tài khoản.")
-            f = await request.form()
-            pw = str(f.get("password") or "")
+                raise ValueError("Chỉ quản trị viên mới tạo và quản lý được tài khoản.")
             try:
-                users.check_password(pw)
-                if pw != str(f.get("password2") or ""):
-                    raise ValueError("Hai lần nhập mật khẩu không khớp.")
-                await ctx.client.create_user(username=text_of(f, "username") or "", password=pw,
-                                             full_name=text_of(f, "full_name") or "",
-                                             role="admin" if f.get("role") == "admin" else "user")
-                return RedirectResponse("/nguoi-dung", status_code=303)
+                done, who = manage_account(await request.form(), me["username"], members)
             except USER_ERRORS as exc:
                 error = str(exc)
-        accounts = await ctx.client.list_users() if is_admin else [me]
-        return render(request, "users.html", ctx, users=accounts, me=me, is_admin=is_admin, error=error)
+            else:
+                return RedirectResponse(f"/nguoi-dung?{urlencode({'xong': done, 'u': who})}", status_code=303)
+        if is_admin:
+            with ledger.connect() as conn:
+                accounts = users.list_all(conn)
+        else:
+            accounts = [me]
+        q = request.query_params
+        done = f"{ACCOUNT_DONE[q['xong']]}: @{q.get('u', '')}" if q.get("xong") in ACCOUNT_DONE else None
+        return render(request, "users.html", ctx, status=400 if error else 200, users=accounts, me=me, is_admin=is_admin,
+                      members=members, names={m["id"]: m["name"] for m in members}, error=error, done=done)
 
     async def password_page(request: Request, ctx: Ctx) -> Response:
         if request.method == "POST":
@@ -665,8 +775,7 @@ def build(settings: Settings):
         return render(request, "password.html", ctx, done=request.query_params.get("xong") == "1")
 
     async def more_page(request: Request, ctx: Ctx) -> Response:
-        me = await ctx.client.me()
-        return render(request, "more.html", ctx, me=me,
+        return render(request, "more.html", ctx, me=ctx.account, shared=await ctx.members() if ctx.viewer else [],
                       mcp_url=f"http://{settings.http_host}:{settings.http_port}/mcp")
 
     # ---------------------------------------------------------- bác sĩ / nhân viên y tế
@@ -869,7 +978,10 @@ def build(settings: Settings):
         ("/doi-mat-khau", password_page, ("GET", "POST")),
         ("/khac", more_page, ("GET",)),
     ]:
-        routes.append(Route(path, page(handler), methods=list(methods)))
+        routes.append(Route(path, page(handler, VIEWER_PAGES.get(path, ())), methods=list(methods)))
+    unknown = set(VIEWER_PAGES) - {r.path for r in routes}
+    if unknown:   # gõ sai đường dẫn = lặng lẽ chặn nhầm cả trang với tài khoản chỉ xem
+        raise RuntimeError(f"VIEWER_PAGES có trang không tồn tại: {sorted(unknown)}")
 
     # ---------------------------------------------------------- MCP cùng tiến trình, cùng cổng
     app = http_app(settings)
@@ -889,6 +1001,7 @@ def build(settings: Settings):
         await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"text/plain")]})
         await send({"type": "http.response.body", "body": body})
 
+    asgi.routes = routes   # test duyệt mọi trang: trang nào ngoài VIEWER_PAGES cũng phải chặn tài khoản chỉ xem
     return asgi
 
 

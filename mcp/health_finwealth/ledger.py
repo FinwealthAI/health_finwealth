@@ -161,13 +161,18 @@ CREATE TABLE IF NOT EXISTS med_dose (
 );
 -- ================= Kho hồ sơ (store/) =================
 -- Tài khoản đăng nhập. password_hash: scrypt (store/users.py)
+-- vault: tài khoản CHỈ XEM — mở kho của tài khoản này, chỉ thấy các thành viên trong member_ids (JSON); NULL = kho riêng.
+-- locked_at: bị khoá lúc nào (NULL = dùng được). Ba cột này có sau: DB cũ được thêm cột ở ADDED_COLUMNS.
 CREATE TABLE IF NOT EXISTS app_user (
     username TEXT PRIMARY KEY,
     full_name TEXT NOT NULL DEFAULT '',
     email TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    vault TEXT,
+    member_ids TEXT,
+    locked_at TEXT
 );
 -- Một NGUỒN = một lần tải bundle / một phiếu nhập.
 CREATE TABLE IF NOT EXISTS fhir_source (
@@ -252,6 +257,25 @@ def _driver(key: str):
 
 _schema_ready: set[str] = set()
 
+# Cột thêm vào bảng ĐÃ CÓ trong DB đang chạy (CREATE TABLE IF NOT EXISTS không thêm cột vào bảng cũ). Cột mới phải có
+# cả trong SCHEMA (DB tạo mới) lẫn ở đây (DB tạo trước khi có cột).
+ADDED_COLUMNS = [
+    ("app_user", "vault", "TEXT"),
+    ("app_user", "member_ids", "TEXT"),
+    ("app_user", "locked_at", "TEXT"),
+]
+
+
+def _add_columns(conn, drv) -> None:
+    for table, column, decl in ADDED_COLUMNS:
+        if column in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        except drv.OperationalError as exc:   # tiến trình khác vừa thêm đúng cột này
+            if "duplicate column" not in str(exc):
+                raise
+
 
 def open_db(path: Path | None = None) -> sqlite3.Connection:
     """Mở DB (tạo nếu chưa có, quyền 600), áp khoá SQLCipher nếu có, bật khoá ngoại, tạo bảng còn thiếu."""
@@ -276,6 +300,7 @@ def open_db(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     if str(path) not in _schema_ready or fresh:
         conn.executescript(SCHEMA)
+        _add_columns(conn, drv)
         _schema_ready.add(str(path))
     return conn
 

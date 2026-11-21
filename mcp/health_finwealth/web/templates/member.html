@@ -14,7 +14,7 @@
     </div>{% endif %}</div>
 </div>
 <div class="actions" style="margin-top:0">
-  <a class="btn" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>
+  {% if not readonly %}<a class="btn" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>{% endif %}
   <a class="btn ghost" href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }} Tiền sử bệnh</a>
   <a class="btn ghost" href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('history') }} Dòng thời gian</a>
   <a class="btn ghost" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }} Xét nghiệm & chỉ số</a>
@@ -48,7 +48,7 @@
   {% if w.tiles %}<div class="mtiles">{% for x in w.tiles %}{{ wd.metric_tile(x, m) }}{% endfor %}</div>
   <p class="small muted" style="margin:10px 0 0">{{ icon('info') }} Ngưỡng ưu tiên lấy từ phiếu; không có thì dùng ngưỡng tham khảo chung cho người lớn
     (di chuột vào ô để xem). Người có bệnh nền có mục tiêu riêng do bác sĩ đặt. <a href="/thanh-vien/{{ m.id }}/xet-nghiem">Tất cả xét nghiệm & chỉ số</a></p>
-  {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số nào. <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a></div>{% endif %}
+  {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số nào.{% if not readonly %} <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a>{% endif %}</div>{% endif %}
 </section>
 
 {% for s in sugg[:2] %}
@@ -59,8 +59,8 @@
 
 <div class="grid" style="margin-top:14px">
   <div class="card">
-    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc &amp; nhắc uống</h3>
-      <a class="more" href="/nhac-thuoc">Lịch nhắc {{ icon('chevron') }}</a></div>
+    <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc{% if not readonly %} &amp; nhắc uống{% endif %}</h3>
+      {% if not readonly %}<a class="more" href="/nhac-thuoc">Lịch nhắc {{ icon('chevron') }}</a>{% endif %}</div>
     {% if meds_plan %}
     <ul class="plain">{% for r in meds_plan %}<li class="row"><span><b>{{ r.med_name }}</b>
       <span class="small muted">· {{ r.times|join(', ') }}{% if r.note %} · {{ r.note }}{% endif %}</span></span>
@@ -68,7 +68,7 @@
     {% elif v.meds %}
     <ul class="plain">{% for x in v.meds %}<li>{{ x.name }}{% if x.dosage %} <span class="small muted">— {{ x.dosage }}</span>{% endif %}
       {% if x.date %}<span class="small muted">({{ x.date|dmy }})</span>{% endif %}</li>{% endfor %}</ul>
-    <div class="small muted" style="margin-top:6px">Chưa có lịch nhắc. <a href="/nhac-thuoc/tao?member={{ m.id }}">Tạo lịch</a></div>
+    {% if not readonly %}<div class="small muted" style="margin-top:6px">Chưa có lịch nhắc. <a href="/nhac-thuoc/tao?member={{ m.id }}">Tạo lịch</a></div>{% endif %}
     {% else %}<div class="empty">{{ icon('pill') }}Không có thuốc đang dùng.</div>{% endif %}
     <div class="sec"><h4>{{ icon('clipboard') }} Bệnh đang theo dõi</h4>
       {% if problems %}<ul>{% for p in problems %}<li>{{ p.name }}{% if p.code %} <span class="small muted">{{ p.code }}</span>{% endif %}</li>{% endfor %}</ul>
@@ -111,12 +111,14 @@
       {% if c.claim_deadline_days %}Nộp hồ sơ trong {{ c.claim_deadline_days }} ngày sau khám<br>{% endif %}
       {% if c.annual_limit %}Hạn mức: {{ c.annual_limit|vnd }}{% if limits.get(c.id) %} · còn <b>{{ limits[c.id].left|vnd }}</b>{% endif %}{% endif %}
     </div>
-    <form method="post" action="/thanh-vien/{{ m.id }}/bao-hiem" style="margin-top:8px">
+    {% if not readonly %}<form method="post" action="/thanh-vien/{{ m.id }}/bao-hiem" style="margin-top:8px">
       <input type="hidden" name="delete_id" value="{{ c.id }}">
       <button class="linkbtn" data-confirm="Xoá thẻ/hợp đồng này? (Không xoá được nếu đã có hồ sơ bồi thường gắn với nó)">Xoá</button>
-    </form>
+    </form>{% endif %}
   </div>
   {% endfor %}
+  {% if readonly %}{% if not covs %}<div class="card empty">{{ icon('shield') }}Chưa có thông tin bảo hiểm.</div>{% endif %}
+  {% else %}
   <details class="card" {{ 'open' if not covs }}>
     <summary style="margin:0;font-weight:600">Thêm thẻ / kỳ hợp đồng</summary>
     <p class="small muted">Mỗi năm hợp đồng là một mục riêng — gia hạn hay đổi công ty thì thêm mục mới, hồ sơ cũ vẫn giữ kỳ cũ.</p>
@@ -133,6 +135,7 @@
       <div class="wide"><button class="btn">Lưu</button></div>
     </form>
   </details>
+  {% endif %}
 </div>
 
 {% if claims %}

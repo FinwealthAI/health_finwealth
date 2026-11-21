@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_widgets.html" import render_widget %}
+{% from "_widgets.html" import render_widget with context %}{# with context: khối dùng chung biết `readonly` #}
 {% block title %}Theo dõi từng người · {{ APP_NAME }}{% endblock %}
 {% block main %}
 <div class="dash">

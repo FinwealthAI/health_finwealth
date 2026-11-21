@@ -3,9 +3,17 @@
 {% block main %}
 <div class="page-h"><h1>Khác</h1></div>
 <div class="grid">
+  {% if readonly %}
+  <div class="card">
+    <div class="card-h"><span class="chip-ic">{{ icon('users') }}</span><h3>Hồ sơ bạn được xem</h3></div>
+    <ul class="plain">{% for m in shared %}<li><a href="/thanh-vien/{{ m.id }}">{{ m.name }}</a></li>
+      {% else %}<li class="muted">Chưa được xem hồ sơ của ai.</li>{% endfor %}</ul>
+    <p class="small muted">Tài khoản chỉ xem: không nhập hay sửa được hồ sơ. Cần xem thêm ai thì nhờ người quản trị.</p>
+  </div>
+  {% else %}
   <a class="card" href="/bac-si"><div class="card-h"><span class="chip-ic">{{ icon('stethoscope') }}</span><h3>Bác sĩ &amp; nhân viên y tế</h3></div><p class="small muted">Danh bạ gộp từ phiếu khám, lịch sử khám với từng người, yêu thích.</p></a>
   <a class="card" href="/nhac-thuoc"><div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Nhắc uống thuốc</h3></div><p class="small muted">Lịch uống theo đơn, đánh dấu đã uống, tải lịch về điện thoại.</p></a>
-  <a class="card" href="/nguoi-dung"><div class="card-h"><span class="chip-ic">{{ icon('users') }}</span><h3>Người dùng</h3></div><p class="small muted">Tài khoản đăng nhập{{ ' — tạo tài khoản mới' if me.role == 'admin' }}.</p></a>
+  <a class="card" href="/nguoi-dung"><div class="card-h"><span class="chip-ic">{{ icon('users') }}</span><h3>Người dùng</h3></div><p class="small muted">Tài khoản đăng nhập{{ ' — tạo tài khoản, chọn ai được xem hồ sơ của ai, đặt lại mật khẩu, khoá' if me.role == 'admin' }}.</p></a>
   <div class="card">
     <div class="card-h"><span class="chip-ic info">{{ icon('sparkles') }}</span><h3>Kết nối AI (Claude, Cursor…)</h3></div>
     <p class="small">Địa chỉ MCP: <code>{{ mcp_url }}</code></p>
@@ -13,9 +21,10 @@
       <code>Authorization: Bearer …</code>. Chỉ dùng được từ máy trong mạng Tailscale (Claude Code, Cursor, cấu hình MCP cục bộ
       của Claude Desktop) — claude.ai trên web không vào được mạng nội bộ.</p>
   </div>
+  {% endif %}
   <div class="card">
     <div class="card-h"><span class="chip-ic">{{ icon('user') }}</span><h3>Tài khoản</h3></div>
-    <p class="small">{{ me.full_name or me.username }} · @{{ me.username }} · {{ 'Quản trị' if me.role == 'admin' else 'Thành viên' }}</p>
+    <p class="small">{{ me.full_name or me.username }} · @{{ me.username }} · {{ 'Quản trị' if me.role == 'admin' else 'Chỉ xem' if me.vault else 'Thành viên' }}</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <a class="btn ghost" href="/doi-mat-khau">Đổi mật khẩu</a>
       <form method="post" action="/dang-xuat"><button class="btn ghost">{{ icon('logout') }} Đăng xuất</button></form>
