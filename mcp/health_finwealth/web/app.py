@@ -40,7 +40,8 @@ from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from ..vn_import.validate import LEVELS
 from . import auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
-from .health_view import chart, find_panel, is_flagged, lab_history, lab_sections, member_view, qual_strip, timeline
+from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_view, original_files, qual_strip,
+                          timeline)
 from .icons import icon
 
 logger = logging.getLogger(__name__)
@@ -401,12 +402,13 @@ def build(settings: Settings):
 
     async def member_lab_panel(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
-        p = find_panel(await lab_history(ctx.records, m), request.path_params["pkey"])
+        labs, originals = await asyncio.gather(lab_history(ctx.records, m), original_files(ctx.records, m))
+        p = find_panel(labs, request.path_params["pkey"])
         if p is None:
             raise ValueError("Không tìm thấy nhóm xét nghiệm này.")
         cards = [{"g": g, "c": chart(g["points"], g["ref"], w=440, h=190, log=g.get("log", False)),
                   "qs": qual_strip(g["points"])} for g in p["items"]]
-        return render(request, "lab_panel.html", ctx, m=m, p=p, cards=cards)
+        return render(request, "lab_panel.html", ctx, m=m, p=p, cards=cards, originals=originals)
 
     async def member_insurance(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
@@ -592,7 +594,7 @@ def build(settings: Settings):
     async def member_lab_detail(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
         key = request.path_params["key"]
-        labs = await lab_history(ctx.records, m)
+        labs, originals = await asyncio.gather(lab_history(ctx.records, m), original_files(ctx.records, m))
         g = next((x for x in labs if x["key"] == key), None)
         if g is None:   # đường dẫn cũ theo mã LOINC (trước khi gom theo chỉ số chuẩn) → nhóm chứa mã đó
             a = analytes.identify({"code": key})
@@ -600,7 +602,7 @@ def build(settings: Settings):
         if g is None:
             raise ValueError("Không tìm thấy xét nghiệm này.")
         return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270, log=g.get("log", False)),
-                      qs=qual_strip(g["points"]))
+                      qs=qual_strip(g["points"]), originals=originals)
 
     async def member_documents(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
@@ -667,15 +669,13 @@ def build(settings: Settings):
                     items.append({"text": text, "rid": r["source_resource_id"], "flag": flag})
                 if items:
                     related.append({"type": t, "label": fhir_view.TYPE_LABEL.get(t, t), "items": items})
-        files = []
-        for i, att in enumerate(fhir_view.attachments(raw)):
-            src, kind = fhir_view.attachment_source(att), fhir_view.view_kind(att)
-            text = None
-            if kind == "text" and src == "data":
-                text = fhir_view.decode_text(att["data"])
-            files.append({"i": i, "title": att.get("title") or f"Tệp {i + 1}", "type": fhir_view.media_type(att),
-                          "kind": kind, "src": src, "url": f"/ban-ghi/{sid}/{rid}/tep/{i}", "text": text,
-                          "external": att.get("url") if src == "external" else None, "size": att.get("size")})
+        files = fhir_view.file_entries(raw, sid, rid)
+        # phiếu gốc (ảnh/PDF) của CÙNG lần nhập — để đối chiếu số trên trang này với giấy (AI có thể đọc sai)
+        originals = []
+        if rtype not in ("DocumentReference", "Binary", "Patient", "Practitioner", "Organization", "Location"):
+            for d in await ctx.client.query_all("DocumentReference", {"source_id": sid}, max_rows=50):
+                originals += [f for f in fhir_view.file_entries(d["resource_raw"], sid, d["source_resource_id"])
+                              if f["src"] and f["src"] != "external"]
         member = None
         if rtype not in ("Practitioner", "Organization", "Location"):
             member = next((m for m in await ctx.members() if sid in m["source_ids"]), None)
@@ -687,7 +687,7 @@ def build(settings: Settings):
                         p.pop("href")
         return render(request, "record.html", ctx, row=row, raw=raw, rtype=rtype, sid=sid, rid=rid,
                       title=fhir_view.title_of(raw, row), rows=rows,
-                      results=results, related=related, files=files, member=member,
+                      results=results, related=related, files=files, originals=originals, member=member,
                       raw_json=json.dumps(redact_base64(raw), ensure_ascii=False, indent=2))
 
     async def record_attachment(request: Request, ctx: Ctx) -> Response:

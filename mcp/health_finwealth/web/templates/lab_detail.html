@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_charts.html" as ch %}
+{% import "_files.html" as fl %}
 {% block title %}{{ g.name }} · {{ m.name }}{% endblock %}
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('back') }} Xét nghiệm &amp; chỉ số của {{ m.name }}</a>
@@ -35,11 +36,14 @@
 {% endif %}
 
 <h2>Các lần đo</h2>
-<div class="card">
+<p class="small muted" style="margin-top:-6px">Số đọc từ ảnh phiếu (có thể do AI đọc) — bấm «Đối chiếu» để xem bản ghi cạnh ảnh phiếu gốc, hoặc mở thẳng ảnh/PDF.</p>
+<div class="card" style="overflow-x:auto">
   <table class="table">
-    <thead><tr><th>Ngày</th><th class="r">Kết quả</th></tr></thead>
-    <tbody>{% for p in g.points|reverse %}<tr><td>{{ p.date|dmy }}</td>
-      <td class="r num" style="{{ 'color:var(--warn);font-weight:600' if p.flag }}">{% if p.flag %}{{ icon('alert') }} {% endif %}{{ p.value }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Ngày</th><th class="r">Kết quả</th><th>Tên trên phiếu</th><th>Phiếu gốc</th></tr></thead>
+    <tbody>{% for p in g.points|reverse %}<tr><td class="nowrap">{{ p.date|dmy }}</td>
+      <td class="r num nowrap" style="{{ 'color:var(--warn);font-weight:600' if p.flag }}">{% if p.flag %}{{ icon('alert') }} {% endif %}{{ p.value }}</td>
+      <td class="small muted">{{ p.name or '' }}</td>
+      <td>{{ fl.check_links(p, originals) }}</td></tr>{% endfor %}</tbody>
   </table>
 </div>
 {% endblock %}

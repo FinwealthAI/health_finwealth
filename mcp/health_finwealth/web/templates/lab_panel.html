@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_charts.html" as ch %}
 {% import "_widgets.html" as wd %}
+{% import "_files.html" as fl %}
 {% block title %}{{ p.name }} · {{ m.name }}{% endblock %}
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('back') }} Xét nghiệm &amp; chỉ số của {{ m.name }}</a>
@@ -14,7 +15,8 @@
     <div class="row" style="align-items:flex-start"><h3 style="margin:0"><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.panel.short }}</a>{{ wd.about_icon(g.name, g.about) }}</h3>
       <span class="small muted">{{ g.points|length }} lần đo</span></div>
     <div style="margin:4px 0 6px"><b class="num" style="{{ 'color:var(--warn)' if g.last.flag }}">{% if g.last.flag %}{{ icon('alert') }} {% endif %}{{ g.last.value }}</b>
-      <span class="small muted">{{ g.last.date|dmy }}{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</span></div>
+      <span class="small muted">{{ g.last.date|dmy }}{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</span>
+      <div>{{ fl.check_links(g.last, originals) }}</div></div>
     {% if cd.c %}{{ ch.trend(cd.c, g.name) }}
     {% elif cd.qs %}
       <ol class="qs-strip" aria-label="Kết quả theo thời gian, cũ đến mới">{% for it in cd.qs['items'] %}

@@ -112,6 +112,18 @@ def attachment_source(att: dict) -> str | None:
     return None
 
 
+def file_entries(raw: dict, sid: str, rid: str) -> list[dict]:
+    """Các tệp của MỘT bản ghi để hiện / mở: {i, title, type, kind, src, url, text, external, size}."""
+    out = []
+    for i, att in enumerate(attachments(raw)):
+        src, kind = attachment_source(att), view_kind(att)
+        out.append({"i": i, "title": att.get("title") or f"Tệp {i + 1}", "type": media_type(att), "kind": kind, "src": src,
+                    "url": f"/ban-ghi/{sid}/{rid}/tep/{i}",
+                    "text": decode_text(att["data"]) if kind == "text" and src == "data" else None,
+                    "external": att.get("url") if src == "external" else None, "size": att.get("size")})
+    return out
+
+
 def decode_text(data: str, limit: int = 200_000) -> str:
     raw = base64.b64decode(data)[:limit]
     return raw.decode("utf-8", errors="replace")

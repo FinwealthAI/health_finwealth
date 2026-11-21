@@ -1,0 +1,24 @@
+{# Tệp đính kèm / phiếu gốc — dùng chung cho trang bản ghi, trang xét nghiệm, trang nhóm xét nghiệm. #}
+{% macro file_card(f) %}
+<div class="card" style="margin-bottom:12px">
+  <div class="card-h"><span class="chip-ic info">{{ icon('image' if f.kind == 'image' else 'file') }}</span>
+    <h3>{{ f.title }} <span class="small muted" style="font-weight:400">{{ f.type }}{% if f.size %} · {{ (f.size / 1024)|round|int }} KB{% endif %}</span></h3>
+    {% if f.src and f.src != 'external' %}<a class="more" href="{{ f.url }}" target="_blank" rel="noopener">{{ icon('external') }} Mở</a>
+      <a class="more" href="{{ f.url }}?tai=1">{{ icon('download') }} Tải về</a>{% endif %}</div>
+  {% if not f.src %}<div class="empty">{{ icon('info') }}Tệp không lưu kèm trong hồ sơ.</div>
+  {% elif f.src == 'external' %}<div class="small">{{ icon('external') }} Tệp nằm ở địa chỉ ngoài (app không tự tải):
+    <a href="{{ f.external }}" target="_blank" rel="noopener noreferrer">{{ f.external|truncate(80) }}</a></div>
+  {% elif f.kind == 'image' %}<a href="{{ f.url }}" target="_blank" rel="noopener"><img class="att-img" src="{{ f.url }}" alt="{{ f.title }}" loading="lazy"></a>
+  {% elif f.kind == 'pdf' %}<iframe class="att-frame" src="{{ f.url }}" title="{{ f.title }}"></iframe>
+  {% elif f.kind == 'html' %}<iframe class="att-frame" sandbox src="{{ f.url }}" title="{{ f.title }}"></iframe>
+  {% elif f.kind == 'text' and f.text is not none %}<pre class="raw" style="margin:0">{{ f.text }}</pre>
+  {% else %}<div class="empty">{{ icon('download') }}Định dạng này ({{ f.type or 'không rõ' }}) không xem trực tiếp được — bấm «Tải về» để mở bằng phần mềm trên máy.</div>{% endif %}
+</div>
+{% endmacro %}
+
+{# Link đối chiếu cho MỘT lần đo: trang bản ghi (số + ảnh phiếu cạnh nhau) và từng trang ảnh/PDF phiếu gốc. #}
+{% macro check_links(p, originals) %}{% if p.sid and p.rid %}{% set fs = originals.get(p.sid) or [] %}
+<span class="nowrap small"><a href="/ban-ghi/{{ p.sid }}/{{ p.rid }}" title="Xem bản ghi cạnh ảnh phiếu gốc">{{ icon('search') }} Đối chiếu</a>
+{%- for f in fs[:6] %} · <a href="{{ f.url }}" target="_blank" rel="noopener" title="{{ f.title }}">{{ icon('image' if f.kind == 'image' else 'file') }}{{ loop.index if fs|length > 1 else ' Phiếu gốc' }}</a>{% endfor %}
+{%- if not fs %} <span class="muted">· không có ảnh phiếu</span>{% endif %}</span>{% endif %}
+{% endmacro %}

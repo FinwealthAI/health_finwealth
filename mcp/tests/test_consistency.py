@@ -143,3 +143,17 @@ def test_every_user_facing_error_shares_one_base():
                 errors.ExtractionError, errors.LoginError, importer.BlockedByWarnings):
         assert issubclass(cls, errors.AppError) and issubclass(cls, errors.USER_ERRORS)
     assert importer.ImportFailed is errors.ImportFailed
+
+
+def test_each_lab_point_links_to_its_record_and_the_original_document():
+    pat = _row("Patient", {"id": "p", "name": [{"text": "Lê Văn Tư"}], "birthDate": "1970-01-01"}, None)
+    obs = _row("Observation", {"id": "o1", "code": {"text": "Glucose"}, "valueQuantity": {"value": 7.8, "unit": "mmol/L"}},
+               "2026-11-10")
+    doc = _row("DocumentReference", {"id": "d1", "content": [{"attachment": {"contentType": "image/jpeg", "title": "p1.jpg",
+                                                                             "data": "AAAA"}}]}, "2026-11-10")
+    recs = HealthRecords(_Store({"Patient": [pat], "Observation": [obs], "DocumentReference": [doc]}))
+    m = asyncio.run(recs.members())[0]
+    pt = asyncio.run(health_view.lab_history(recs, m))[0]["points"][0]
+    assert (pt["sid"], pt["rid"]) == ("s1", "o1")
+    files = asyncio.run(health_view.original_files(recs, m))
+    assert [f["url"] for f in files["s1"]] == ["/ban-ghi/s1/d1/tep/0"]

@@ -382,7 +382,7 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
     """Mọi xét nghiệm của một người, gom theo loại, kèm chuỗi theo thời gian (cũ → mới)."""
     by_key: dict[str, list[dict]] = {}
     for r in await records.rows(m, "Observation"):  # mới → cũ
-        o = compact.observation(r)
+        o = {**compact.observation(r), "sid": r.get("source_id"), "rid": r.get("source_resource_id")}
         by_key.setdefault(analytes.key(o), []).append(o)
     groups: dict[str, dict] = {}
     for order, (key, obs) in enumerate(by_key.items()):
@@ -398,7 +398,7 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
         g["panel"] = panel_of(g)
         for o, x in zip(obs, nums):
             g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")), "num": x, "flag": is_flagged(o),
-                                "name": o.get("name"),
+                                "name": o.get("name"), "sid": o["sid"], "rid": o["rid"],
                                 "below": x is None and key in analytes.LOG_SCALE and analytes.undetected(o),
                                 "converted": x is not None and analytes.unit_of(o) not in (None, analytes.series_unit(obs))})
     out = []
@@ -409,6 +409,17 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
         out.append(g)
     out.sort(key=lambda g: g["last"]["date"] or "", reverse=True)
     out.sort(key=lambda g: g["vital"])  # xét nghiệm trước, chỉ số sinh tồn sau (sort ổn định giữ thứ tự ngày)
+    return out
+
+
+async def original_files(records: HealthRecords, m: dict) -> dict[str, list[dict]]:
+    """Ảnh / PDF phiếu gốc của từng lần nhập (nguồn) của một người: source_id → [tệp]. Mỗi lần đo nằm cùng nguồn với
+    phiếu nó được đọc ra → từ một con số mở thẳng được ảnh phiếu để đối chiếu (AI có thể đọc sai)."""
+    out: dict[str, list[dict]] = {}
+    for r in reversed(await records.rows(m, "DocumentReference")):   # cũ → mới: giữ thứ tự trang
+        files = [f for f in fhir_view.file_entries(r["resource_raw"], r["source_id"], r["source_resource_id"])
+                 if f["src"] and f["src"] != "external"]
+        out.setdefault(r["source_id"], []).extend(files)
     return out
 
 
