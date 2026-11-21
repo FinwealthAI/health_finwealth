@@ -1,0 +1,11 @@
+{# Ô mật khẩu có nút con mắt (hiện / ẩn). Nút để hidden: app.js bật khi chạy được — không JS thì không có nút chết.
+   Trước khi gửi form, app.js che lại mật khẩu để trình quản lý mật khẩu của máy vẫn nhận ra mà đề nghị lưu. #}
+{% macro password_input(name, autocomplete, id=None, minlength=None, autofocus=False) -%}
+<div class="pw">
+  <input type="password" name="{{ name }}"{% if id %} id="{{ id }}"{% endif %} autocomplete="{{ autocomplete }}"
+    {%- if minlength %} minlength="{{ minlength }}"{% endif %} required{% if autofocus %} autofocus{% endif %}>
+  <button type="button" class="pw-eye" aria-label="Hiện mật khẩu" aria-pressed="false" title="Hiện mật khẩu" hidden>
+    {{- icon('eye', 'eye-show') }}{{ icon('eye-off', 'eye-hide') -}}
+  </button>
+</div>
+{%- endmacro %}

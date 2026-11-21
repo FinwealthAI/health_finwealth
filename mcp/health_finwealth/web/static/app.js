@@ -1,5 +1,25 @@
 // Health Finwealth — vài hành vi nhỏ, không phụ thuộc thư viện ngoài. Không có JS trang vẫn dùng được (form thường).
+
+// Nút con mắt ở ô mật khẩu (templates/_forms.html): để hidden trong HTML, JS chạy được mới hiện
+function revealPassword(eye, show) {
+  const input = eye.parentElement.querySelector("input");
+  const typing = document.activeElement === input;
+  input.type = show ? "text" : "password";
+  eye.setAttribute("aria-pressed", String(show));
+  eye.title = show ? "Ẩn mật khẩu" : "Hiện mật khẩu";
+  // Đổi kiểu ô làm Chrome đưa con trỏ về đầu (sau khi hàm này chạy xong) → khung hình sau mới đặt về cuối, gõ tiếp được
+  if (typing) requestAnimationFrame(() => { const n = input.value.length; input.setSelectionRange(n, n); });
+}
+document.querySelectorAll(".pw-eye").forEach((eye) => { eye.hidden = false; });
+// Bấm con mắt không lấy mất con trỏ khỏi ô (điện thoại: bàn phím không bị đóng)
+document.addEventListener("mousedown", (ev) => { if (ev.target.closest(".pw-eye")) ev.preventDefault(); });
+
 document.addEventListener("click", (ev) => {
+  const eye = ev.target.closest(".pw-eye");
+  if (eye) {
+    revealPassword(eye, eye.getAttribute("aria-pressed") !== "true");
+    return;
+  }
   // Thêm dòng (xét nghiệm, thuốc…): nhân bản dòng mẫu, đánh lại chỉ số trong tên ô
   const add = ev.target.closest("[data-add-row]");
   if (add) {
@@ -18,6 +38,28 @@ document.addEventListener("click", (ev) => {
   const confirmBtn = ev.target.closest("[data-confirm]");
   if (confirmBtn && !window.confirm(confirmBtn.dataset.confirm)) ev.preventDefault();
 });
+
+// Tạo tài khoản (trang Người dùng): danh sách người chỉ dùng cho "Chỉ xem"; chỉ xem mà chưa tick ai → báo ngay tại danh
+// sách, không gửi đi (gửi đi thì phải gõ lại mật khẩu)
+const accountForm = document.getElementById("create-account");
+if (accountForm) {
+  const people = accountForm.querySelector("[data-people]");
+  const firstPick = () => accountForm.querySelector("input[name=member_ids]");
+  accountForm.addEventListener("change", (ev) => {
+    if (ev.target.name === "kind") people.hidden = ev.target.value !== "viewer";
+    // tick một người hoặc đổi loại tài khoản → bỏ báo lỗi (ô bị ẩn mà còn lỗi thì trình duyệt chặn gửi form)
+    if ((ev.target.name === "kind" || ev.target.name === "member_ids") && firstPick()) firstPick().setCustomValidity("");
+  });
+  accountForm.addEventListener("submit", (ev) => {
+    const kind = accountForm.querySelector("input[name=kind]:checked");
+    const pick = firstPick();
+    if (!kind || kind.value !== "viewer" || !pick || accountForm.querySelector("input[name=member_ids]:checked")) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    pick.setCustomValidity(accountForm.dataset.needPeople);
+    pick.reportValidity();
+  });
+}
 
 // Chọn "người mới" thì hiện ô nhập thông tin người mới
 document.addEventListener("change", (ev) => {
@@ -44,6 +86,8 @@ document.addEventListener("change", (ev) => {
 
 // Nút gửi: chống bấm hai lần khi AI đang đọc phiếu
 document.addEventListener("submit", (ev) => {
+  // Mật khẩu đang hiện → che lại trước khi gửi, để trình quản lý mật khẩu nhận ra ô mật khẩu mà đề nghị lưu
+  ev.target.querySelectorAll(".pw-eye[aria-pressed=true]").forEach((eye) => revealPassword(eye, false));
   const btn = ev.submitter;
   if (btn && btn.dataset.busy) {
     setTimeout(() => { btn.disabled = true; btn.textContent = btn.dataset.busy; }, 0);

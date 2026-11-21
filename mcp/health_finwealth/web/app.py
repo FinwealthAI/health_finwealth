@@ -99,8 +99,11 @@ def remember_ai(resp: Response, choice: str) -> Response:
     return resp
 
 
-def set_session(resp: Response, sid: str) -> Response:
-    resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_SECONDS, httponly=True, samesite="strict")
+def set_session(resp: Response, sid: str, remember: bool = True) -> Response:
+    """remember ("Duy trì đăng nhập 30 ngày") → cookie giữ 30 ngày; không → cookie phiên, mất khi đóng trình duyệt
+    (server còn cắt phiên sau 12 giờ — auth.SHORT_SESSION_SECONDS)."""
+    resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_SECONDS if remember else None, httponly=True,
+                    samesite="strict")
     return resp
 
 
@@ -311,16 +314,18 @@ def build(settings: Settings):
 
     # ---------------------------------------------------------- đăng nhập
     async def login_page(request: Request) -> Response:
-        error = None
+        error, username, remember = None, "", True          # lần đầu mở: ô "Duy trì đăng nhập" tick sẵn
         if request.method == "POST":
             form = await request.form()
+            username, remember = str(form.get("username", "")).strip(), form.get("remember") == "1"
             try:
-                sid, _ = await auth.login(str(form.get("username", "")).strip(), str(form.get("password", "")))
+                sid, _ = await auth.login(username, str(form.get("password", "")), remember)
             except auth.LoginError as exc:
-                error = str(exc)
+                error = str(exc)                              # gõ lại: giữ tên đăng nhập + lựa chọn, KHÔNG giữ mật khẩu
             else:
-                return set_session(redirect(form.get("next")), sid)
-        return render(request, "login.html", error=error, next=request.query_params.get("next", "/"))
+                return set_session(redirect(form.get("next")), sid, remember)
+        return render(request, "login.html", error=error, username=username, remember=remember,
+                      next=request.query_params.get("next", "/"))
 
     async def logout_page(request: Request) -> Response:
         if same_origin(request):
@@ -744,13 +749,18 @@ def build(settings: Settings):
         is_admin = me["role"] == "admin"
         members = await ctx.members() if is_admin else []
         error = None
+        draft = None
         if request.method == "POST":
             if not is_admin:
                 raise ValueError("Chỉ quản trị viên mới tạo và quản lý được tài khoản.")
+            form = await request.form()
             try:
-                done, who = manage_account(await request.form(), me["username"], members)
+                done, who = manage_account(form, me["username"], members)
             except USER_ERRORS as exc:
                 error = str(exc)
+                if str(form.get("action") or "create") == "create":   # tạo lỗi: giữ chữ đã gõ + ô đã tick, KHÔNG giữ mật khẩu
+                    draft = {"full_name": text_of(form, "full_name") or "", "username": text_of(form, "username") or "",
+                             "kind": str(form.get("kind") or "viewer"), "member_ids": form.getlist("member_ids")}
             else:
                 return RedirectResponse(f"/nguoi-dung?{urlencode({'xong': done, 'u': who})}", status_code=303)
         if is_admin:
@@ -761,17 +771,19 @@ def build(settings: Settings):
         q = request.query_params
         done = f"{ACCOUNT_DONE[q['xong']]}: @{q.get('u', '')}" if q.get("xong") in ACCOUNT_DONE else None
         return render(request, "users.html", ctx, status=400 if error else 200, users=accounts, me=me, is_admin=is_admin,
-                      members=members, names={m["id"]: m["name"] for m in members}, error=error, done=done)
+                      members=members, names={m["id"]: m["name"] for m in members}, error=error, done=done,
+                      draft=draft)
 
     async def password_page(request: Request, ctx: Ctx) -> Response:
         if request.method == "POST":
             f = await request.form()
+            remember = auth.remembered(request.cookies.get(auth.COOKIE))   # phiên mới giữ lựa chọn lúc đăng nhập
             try:
                 sid = await auth.change_password(ctx.user, str(f.get("current") or ""), str(f.get("password") or ""),
-                                                 str(f.get("password2") or ""))
+                                                 str(f.get("password2") or ""), remember)
             except USER_ERRORS as exc:
                 return render(request, "password.html", ctx, status=400, error=str(exc))
-            return set_session(RedirectResponse("/doi-mat-khau?xong=1", status_code=303), sid)
+            return set_session(RedirectResponse("/doi-mat-khau?xong=1", status_code=303), sid, remember)
         return render(request, "password.html", ctx, done=request.query_params.get("xong") == "1")
 
     async def more_page(request: Request, ctx: Ctx) -> Response:

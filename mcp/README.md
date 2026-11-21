@@ -20,6 +20,14 @@ cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY
 Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
 hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
 
+**Đăng nhập**:
+- Nút con mắt để xem lại mật khẩu đang gõ.
+- Ô **Duy trì đăng nhập 30 ngày** được tick sẵn. Bỏ tick (máy dùng chung) thì đóng trình duyệt là đăng xuất, và server
+  cũng cắt phiên sau 12 giờ.
+- App không lưu mật khẩu. Việc nhớ mật khẩu là của trình quản lý mật khẩu trên máy (iCloud Keychain / Google, mở bằng
+  Face ID / vân tay): form khai báo `autocomplete` đúng, và che lại ô mật khẩu trước khi gửi để máy nhận ra mà đề nghị
+  lưu.
+
 **Tài khoản chỉ xem** (cho ông bà, con cái…): quản trị viên tạo ở trang Người dùng, tick những người tài khoản đó được
 xem trong kho của mình. Tài khoản chỉ xem thấy đúng hồ sơ những người đó (tổng quan, xét nghiệm, dòng thời gian, tiền sử,
 tài liệu, bản ghi gốc, thẻ bảo hiểm), không nhập hay sửa được gì; mọi trang khác bị chặn, kể cả trang thêm sau này
@@ -38,7 +46,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 2. Mỗi điện thoại: cài app Tailscale và đăng nhập. Người nhà dùng tài khoản Tailscale riêng: trang quản trị →
    Machines → máy chủ → **Share** → gửi lời mời (họ chỉ thấy đúng máy này).
 3. Mở địa chỉ `https://….ts.net` → Android (Chrome): ⋮ → **Cài đặt ứng dụng** / **Thêm vào màn hình chính**;
-   iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Đăng nhập một lần (phiên giữ 30 ngày).
+   iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**. Đăng nhập một lần, để tick **Duy trì đăng nhập 30 ngày**.
 
 `/sw.js` (service worker) không lưu hồ sơ nào trên máy; chỉ hiện trang "Chưa kết nối được" khi không tới được server
 (chưa bật Tailscale, mất mạng). Icon trong `web/static/icons/` dựng từ `icon.svg`.
@@ -135,7 +143,9 @@ lên nhà cung cấp model mà client đang dùng. claude.ai web/mobile không v
 
 ## Bảo mật
 
-Dịch vụ chỉ gắn IP Tailscale. POST kiểm tra Origin; cookie đặt SameSite=Strict và HttpOnly; CSP chỉ cho chạy script
+Dịch vụ chỉ gắn IP Tailscale. POST kiểm tra Origin; cookie đặt SameSite=Strict và HttpOnly. Phiên chỉ là id ngẫu
+nhiên, DB lưu bản băm của id; hạn phiên (30 ngày, hoặc 12 giờ khi không tick "Duy trì") do server kiểm tra, không dựa vào
+cookie. CSP chỉ cho chạy script
 từ chính trang; file đính kèm được phục vụ kèm CSP sandbox và nosniff. Dữ liệu tách theo tài khoản ở mọi truy vấn.
 Tài khoản chỉ xem: chặn mặc định mọi trang ngoài `VIEWER_PAGES`, chỉ GET (trừ đổi mật khẩu), trang bản ghi kiểm lần nhập
 thuộc người được xem (lần nhập lẫn hồ sơ người khác bị giấu cả). Tài khoản bị khoá: không đăng nhập được, phiên bị huỷ.

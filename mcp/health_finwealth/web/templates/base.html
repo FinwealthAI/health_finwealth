@@ -43,9 +43,13 @@
   </nav>
   <form method="post" action="/dang-xuat"><button class="linkbtn" title="Đăng xuất {{ user }}">{{ icon('logout') }}<span class="hide-sm">Đăng xuất</span></button></form>
 </header>
+{# Thanh tab dưới (điện thoại, app cài lên màn hình chính): chỉ các mục mở hằng ngày. Nhập hồ sơ, Bồi thường, Bác sĩ,
+   Người dùng nằm trong Khác → đang ở các trang đó thì sáng tab Khác; bản ghi mở từ hồ sơ người → sáng Theo dõi. #}
+{% set in_more = on_more or path.startswith(('/nhap-phieu', '/nguon', '/boi-thuong', '/bac-si', '/doi-mat-khau')) %}
 <nav class="tabbar" aria-label="Chính">
-  {% for href, ic, label, on in nav if href in ('/', '/theo-doi', '/nhap-phieu', '/nhac-thuoc', '/boi-thuong', '/khac') %}
-  <a href="{{ href }}" class="{{ 'on' if on or (href == '/khac' and path.startswith('/bac-si')) }}">{{ icon(ic) }}<span>{{ label }}</span></a>
+  {% for href, ic, label, on in nav if href in ('/', '/theo-doi', '/nhac-thuoc', '/khac') %}
+  {% set on = in_more if href == '/khac' else on or (href == '/theo-doi' and path.startswith('/ban-ghi')) %}
+  <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
   {% endfor %}
 </nav>
 {% endif %}

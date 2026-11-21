@@ -3,6 +3,7 @@ thấy ông bà ngoại, con chỉ thấy con), không sửa được gì, mọi
 xem, đặt lại mật khẩu, khoá / mở khoá; DB cũ được thêm cột."""
 import asyncio
 import base64
+import html
 import json
 import re
 import sqlite3
@@ -289,3 +290,74 @@ def test_old_database_gets_new_account_columns(tmp_path, monkeypatch):
     ledger._schema_ready.discard(str(path))
     with ledger.connect(path):                                                  # mở lại: không thêm cột lần nữa
         pass
+
+
+def crawl_viewer(viewer: TestClient, start: list[str], limit: int = 500) -> tuple[set, list, list]:
+    """Đi theo MỌI liên kết trong app trên các trang tài khoản chỉ xem thấy. → (trang đã mở, liên kết hỏng/bị chặn, form
+    gửi tới chỗ không được phép)."""
+    seen, queue, bad_links, bad_forms = set(), list(start), [], []
+    while queue and len(seen) < limit:
+        url = queue.pop()
+        if url in seen:
+            continue
+        seen.add(url)
+        r = viewer.get(url)
+        if r.status_code != 200:
+            bad_links.append((url, r.status_code))
+            continue
+        if not r.headers["content-type"].startswith("text/html"):
+            continue
+        for tag in re.findall(r"<form\b[^>]*>", r.text):
+            if 'method="post"' in tag:
+                action = re.search(r'action="([^"]*)"', tag)
+                target = html.unescape(action.group(1)) if action else url.split("?")[0]
+                if target not in ("/dang-xuat", "/doi-mat-khau"):
+                    bad_forms.append((url, target))
+        queue += [html.unescape(h) for h in re.findall(r'href="(/[^"#]*)"', r.text)
+                  if not h.startswith(("/static/", "//"))]
+    return seen, bad_links, bad_forms
+
+
+def test_viewer_never_sees_a_menu_link_or_button_for_what_they_cannot_do(family):
+    """Không có quyền nhập / sửa thì không hiện mục đó luôn (Nhập hồ sơ, Bồi thường, Bác sĩ, Nhắc thuốc, nút sửa…): mọi
+    liên kết trên mọi trang của tài khoản chỉ xem đều mở được; form duy nhất là Đăng xuất và Đổi mật khẩu."""
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ong_ba", family["ong_noi"], family["ba_noi"])
+    make_viewer(admin, "con", family["be"])                                     # một người → vào thẳng hồ sơ
+    with ledger.connect() as conn:                                              # bị bỏ hết quyền xem
+        users.create(conn, "trong", "matkhau-xem1")
+        users.set_access(conn, "trong", "nha", [])
+    for username in ("ong_ba", "con", "trong"):
+        seen, bad_links, bad_forms = crawl_viewer(login(asgi, username, "matkhau-xem1"),
+                                                  ["/", "/theo-doi", "/khac", "/doi-mat-khau"])
+        assert not bad_links, (username, bad_links)
+        assert not bad_forms, (username, bad_forms)
+        if username != "trong":
+            assert any(u.startswith("/ban-ghi/") for u in seen), username       # đã đi tới tận bản ghi gốc
+    # quản trị viên vẫn thấy đủ mục (để chắc test trên không đúng chỉ vì trang trống)
+    more = admin.get("/khac").text
+    assert all(f'href="{h}"' in more for h in ("/nhap-phieu", "/boi-thuong", "/bac-si", "/nhac-thuoc"))
+
+
+def test_failed_create_keeps_what_admin_typed_except_passwords(family):
+    """Tạo tài khoản lỗi (chưa tick ai, mật khẩu không khớp…) → form giữ họ tên, tên đăng nhập, loại tài khoản, người đã
+    tick; mật khẩu không bao giờ in lại. Trước đây form bị xoá trắng nên không biết mình đã tick hay chưa."""
+    admin = login(app(), "nha", "matkhau-nha1")
+    base = {"action": "create", "full_name": "Ông Nội", "username": "ongnoi", "password": "matkhau-bi-mat1"}
+    r = admin.post("/nguoi-dung", data={**base, "kind": "viewer", "password2": "matkhau-bi-mat1"})
+    assert r.status_code == 400 and "Chọn ít nhất một người" in r.text
+    assert 'value="Ông Nội"' in r.text and 'value="ongnoi"' in r.text and "matkhau-bi-mat1" not in r.text
+    assert re.search(r'value="viewer" checked', r.text) and re.search(r'<div class="wide" data-people>', r.text)
+
+    ids = [family["ong_noi"]["id"], family["ba_noi"]["id"]]
+    r = admin.post("/nguoi-dung", data={**base, "kind": "viewer", "password2": "khac-nhau-123", "member_ids": ids})
+    assert r.status_code == 400 and "không khớp" in r.text
+    ticked = set(re.findall(r'name="member_ids" value="([^"]+)" checked', r.text))
+    assert ticked == set(ids)                                                   # chỉ ở form tạo (chưa có tài khoản khác)
+
+    r = admin.post("/nguoi-dung", data={**base, "kind": "user", "password2": "khac-nhau-123"})
+    assert re.search(r'value="user" checked', r.text) and re.search(r'data-people hidden', r.text)
+    with ledger.connect() as conn:
+        assert users.get(conn, "ongnoi") is None                               # lỗi thì không tạo gì
+    assert 'value="Ông Nội"' not in admin.get("/nguoi-dung").text               # mở lại trang: form trống như mới

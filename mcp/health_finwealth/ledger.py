@@ -96,11 +96,14 @@ CREATE TABLE IF NOT EXISTS claim (
     updated_at TEXT NOT NULL,
     UNIQUE (member_key, insurer, visit_date, facility)
 );
+-- persistent: 1 = tick "Duy trì đăng nhập" (cookie giữ 30 ngày), 0 = cookie mất khi đóng trình duyệt, phiên tối đa
+-- 12 giờ (web/auth.py). Cột có sau: DB cũ được thêm ở ADDED_COLUMNS, phiên cũ = 1 (trước đây mọi phiên giữ 30 ngày).
 CREATE TABLE IF NOT EXISTS web_session (
     id_hash TEXT PRIMARY KEY,
     username TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    persistent INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS claim_event (
     id INTEGER PRIMARY KEY,
@@ -263,6 +266,7 @@ ADDED_COLUMNS = [
     ("app_user", "vault", "TEXT"),
     ("app_user", "member_ids", "TEXT"),
     ("app_user", "locked_at", "TEXT"),
+    ("web_session", "persistent", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 

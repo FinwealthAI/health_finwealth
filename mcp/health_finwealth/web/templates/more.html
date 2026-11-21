@@ -11,6 +11,8 @@
     <p class="small muted">Tài khoản chỉ xem: không nhập hay sửa được hồ sơ. Cần xem thêm ai thì nhờ người quản trị.</p>
   </div>
   {% else %}
+  <a class="card" href="/nhap-phieu"><div class="card-h"><span class="chip-ic">{{ icon('file-plus') }}</span><h3>Nhập hồ sơ</h3></div><p class="small muted">Chụp hoặc tải phiếu khám, xét nghiệm, đơn thuốc (ảnh, PDF) hay file FHIR; xem lại các lần đã nhập.</p></a>
+  <a class="card" href="/boi-thuong"><div class="card-h"><span class="chip-ic">{{ icon('receipt') }}</span><h3>Bồi thường bảo hiểm</h3></div><p class="small muted">Viện phí, BHYT, bảo hiểm tư nhân đã hoàn và đang chờ hoàn, thực chi từ túi.</p></a>
   <a class="card" href="/bac-si"><div class="card-h"><span class="chip-ic">{{ icon('stethoscope') }}</span><h3>Bác sĩ &amp; nhân viên y tế</h3></div><p class="small muted">Danh bạ gộp từ phiếu khám, lịch sử khám với từng người, yêu thích.</p></a>
   <a class="card" href="/nhac-thuoc"><div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Nhắc uống thuốc</h3></div><p class="small muted">Lịch uống theo đơn, đánh dấu đã uống, tải lịch về điện thoại.</p></a>
   <a class="card" href="/nguoi-dung"><div class="card-h"><span class="chip-ic">{{ icon('users') }}</span><h3>Người dùng</h3></div><p class="small muted">Tài khoản đăng nhập{{ ' — tạo tài khoản, chọn ai được xem hồ sơ của ai, đặt lại mật khẩu, khoá' if me.role == 'admin' }}.</p></a>

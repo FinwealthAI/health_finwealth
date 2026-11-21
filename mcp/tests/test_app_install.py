@@ -50,3 +50,36 @@ def test_service_worker_served_at_root_and_never_stores_records(tmp_path, monkey
     page = c.get("/dang-nhap").text                                             # mọi trang dùng chung base.html
     for needle in ('rel="manifest"', 'rel="apple-touch-icon"', 'name="theme-color"', "apple-mobile-web-app-capable"):
         assert needle in page, needle
+
+
+def test_phone_tab_bar_keeps_daily_items_and_moves_import_and_claims_into_more(tmp_path, monkeypatch):
+    """Thanh tab dưới (điện thoại / app cài): Tổng quan, Theo dõi, Uống thuốc, Khác. Nhập hồ sơ + Bồi thường vào trang
+    Khác; đang ở các trang đó thì sáng tab Khác. Máy tính (thanh trên) vẫn đủ mục."""
+    import re
+    from health_finwealth.config import Settings
+    from health_finwealth.store import users
+    from health_finwealth.web import app as appmod
+    monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
+    monkeypatch.delenv("HF_DB_KEY", raising=False)
+    with ledger.connect() as conn:
+        users.create(conn, "me", "matkhau-me12", role="admin")
+    c = TestClient(appmod.build(Settings(http_host="testserver", http_port=80, mcp_auth_token="t",
+                                         allowed_hosts=["testserver"])), base_url="http://testserver")
+    assert c.post("/dang-nhap", data={"username": "me", "password": "matkhau-me12"}, follow_redirects=False).status_code == 303
+
+    def tabs(path):
+        page = c.get(path)
+        assert page.status_code == 200, path
+        bar = re.search(r'<nav class="tabbar".*?</nav>', page.text, re.S).group(0)
+        links = re.findall(r'<a href="([^"]+)" class="([^"]*)"', bar)
+        return [h for h, _ in links], [h for h, cls in links if cls == "on"], page.text
+
+    hrefs, on, page = tabs("/")
+    assert hrefs == ["/", "/theo-doi", "/nhac-thuoc", "/khac"] and on == ["/"]
+    top = re.search(r'<nav class="topnav".*?</nav>', page, re.S).group(0)
+    assert 'href="/nhap-phieu"' in top and 'href="/boi-thuong"' in top          # máy tính: thanh trên giữ nguyên
+    for path in ("/khac", "/nhap-phieu", "/nguon", "/boi-thuong", "/bac-si", "/nguoi-dung", "/doi-mat-khau"):
+        assert tabs(path)[1] == ["/khac"], path
+    assert tabs("/nhac-thuoc")[1] == ["/nhac-thuoc"] and tabs("/theo-doi")[1] == ["/theo-doi"]
+    more = c.get("/khac").text
+    assert 'href="/nhap-phieu"' in more and 'href="/boi-thuong"' in more

@@ -498,5 +498,16 @@ svg.sparkb{display:block;margin:3px 0 2px;overflow:visible}
 .picks{display:flex;flex-wrap:wrap;gap:6px 18px;margin:4px 0 8px}
 label.pick{display:flex;align-items:center;gap:8px;margin:0;font-size:14.5px;color:var(--ink);cursor:pointer}
 label.pick input{width:18px;height:18px;flex:none;accent-color:var(--brand)}
+/* Ô mật khẩu có nút con mắt (templates/_forms.html, app.js) */
+.pw{position:relative}
+.pw input{padding-right:46px}
+.pw input::-ms-reveal,.pw input::-ms-clear{display:none}   /* Edge tự vẽ con mắt riêng → khỏi hai nút */
+.pw-eye{position:absolute;top:0;right:0;bottom:0;width:44px;display:grid;place-items:center;padding:0;border:0;
+  border-radius:0 9px 9px 0;background:none;color:var(--muted);cursor:pointer}
+.pw-eye:hover{color:var(--ink)}
+.pw-eye:focus-visible{outline:2px solid var(--brand);outline-offset:-4px}
+.pw-eye .ic{width:20px;height:20px}
+.pw-eye .eye-hide,.pw-eye[aria-pressed=true] .eye-show{display:none}
+.pw-eye[aria-pressed=true] .eye-hide{display:block}
 details.manage form.sub{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 details.manage form.sub:first-of-type{border-top:0;padding-top:0}

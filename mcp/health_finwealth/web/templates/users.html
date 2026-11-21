@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_forms.html" import password_input %}
 {% block title %}Người dùng · {{ APP_NAME }}{% endblock %}
 {% macro pick_members(selected) %}
 <div class="picks">{% for m in members %}
@@ -31,8 +32,8 @@
         {% endif %}
         <form method="post" class="sub fields">
           <input type="hidden" name="action" value="password"><input type="hidden" name="username" value="{{ u.username }}">
-          <div><label>Mật khẩu mới (≥ 8 ký tự)</label><input type="password" name="password" autocomplete="new-password" required></div>
-          <div><label>Nhập lại</label><input type="password" name="password2" autocomplete="new-password" required></div>
+          <div><label>Mật khẩu mới (≥ 8 ký tự)</label>{{ password_input('password', 'new-password', minlength=8) }}</div>
+          <div><label>Nhập lại</label>{{ password_input('password2', 'new-password', minlength=8) }}</div>
           <div class="wide"><button class="btn sm ghost">Đặt lại mật khẩu</button>
             <span class="small muted">Tài khoản này sẽ bị đăng xuất khỏi mọi thiết bị.</span></div>
         </form>
@@ -53,19 +54,22 @@
 <p class="small muted"><b>Chỉ xem</b>: thấy đúng hồ sơ của những người bạn chọn trong kho của bạn, không nhập hay sửa được gì;
   bạn đổi người được xem bất cứ lúc nào ở mục Quản lý. <b>Kho riêng</b> / <b>Quản trị</b>: tài khoản có kho hồ sơ riêng
   (trống), không thấy hồ sơ của bạn.</p>
-<form class="card fields" method="post">
+{# Tạo lỗi → `draft` giữ lại những gì đã nhập (trừ mật khẩu). app.js: chọn "Chỉ xem" mà chưa tick ai thì báo ngay tại danh
+   sách, không gửi; chọn Kho riêng / Quản trị thì ẩn danh sách người. #}
+{% set d = draft or {} %}
+<form class="card fields" method="post" id="create-account" data-need-people="Chọn ít nhất một người mà tài khoản chỉ xem này được xem hồ sơ.">
   <input type="hidden" name="action" value="create">
-  <div><label>Họ tên</label><input name="full_name" required></div>
-  <div><label>Tên đăng nhập</label><input name="username" autocapitalize="none" spellcheck="false" required></div>
-  <div><label>Mật khẩu (≥ 8 ký tự)</label><input type="password" name="password" autocomplete="new-password" required></div>
-  <div><label>Nhập lại mật khẩu</label><input type="password" name="password2" autocomplete="new-password" required></div>
+  <div><label>Họ tên</label><input name="full_name" value="{{ d.full_name }}" required></div>
+  <div><label>Tên đăng nhập</label><input name="username" value="{{ d.username }}" autocapitalize="none" spellcheck="false" required></div>
+  <div><label>Mật khẩu (≥ 8 ký tự)</label>{{ password_input('password', 'new-password', minlength=8, autofocus=draft is not none) }}</div>
+  <div><label>Nhập lại mật khẩu</label>{{ password_input('password2', 'new-password', minlength=8) }}</div>
   <div class="wide"><label>Loại tài khoản</label>
     <div class="picks">
-      <label class="pick"><input type="radio" name="kind" value="viewer" checked><span>Chỉ xem</span></label>
-      <label class="pick"><input type="radio" name="kind" value="user"><span>Kho riêng</span></label>
-      <label class="pick"><input type="radio" name="kind" value="admin"><span>Quản trị</span></label>
+      {% for value, label in [('viewer', 'Chỉ xem'), ('user', 'Kho riêng'), ('admin', 'Quản trị')] %}
+      <label class="pick"><input type="radio" name="kind" value="{{ value }}"{% if (d.kind or 'viewer') == value %} checked{% endif %}><span>{{ label }}</span></label>
+      {% endfor %}
     </div></div>
-  <div class="wide"><label>Được xem hồ sơ của <span class="small">(tài khoản chỉ xem)</span></label>{{ pick_members([]) }}</div>
+  <div class="wide" data-people{% if d.kind and d.kind != 'viewer' %} hidden{% endif %}><label>Được xem hồ sơ của <span class="small">(tick ít nhất một người)</span></label>{{ pick_members(d.member_ids or []) }}</div>
   <div class="wide"><button class="btn">Tạo</button></div>
 </form>
 {% else %}
