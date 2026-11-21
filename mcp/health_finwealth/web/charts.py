@@ -58,10 +58,16 @@ def log_label(v: float) -> str:
     return f"{v:g}".replace(".", ",")
 
 
+# Bản điện thoại: vẽ đúng cỡ màn hình (~340px) thay vì thu nhỏ bản rộng (chữ còn 5px) hay cho cuộn ngang (khuất trục số
+# và các lần đo đầu). Nhãn số mới nhất nằm ngay trên điểm cuối, không chừa lề phải.
+NARROW_W, NARROW_H = 340, 230
+
+
 def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int = 640, h: int = 230,
-          log: bool = False) -> dict | None:
+          log: bool = False, compact: bool = False) -> dict | None:
     """Biểu đồ đường + vùng một chỉ số theo thời gian. points: [{date, num, value, flag, below}] cũ → mới.
-    log=True: trục log10 theo bậc (10, 100, 1K…); điểm `below` (dưới ngưỡng phát hiện) đặt ở đáy trục."""
+    log=True: trục log10 theo bậc (10, 100, 1K…); điểm `below` (dưới ngưỡng phát hiện) đặt ở đáy trục.
+    compact=True: bản hẹp cho điện thoại — lề phải nhỏ, nhãn điểm cuối đặt phía trên điểm, tối đa 3 mốc ngày."""
     if log:
         pts = [p for p in points if p.get("date") and ((p.get("num") or 0) > 0 or p.get("below"))]
     else:
@@ -70,6 +76,8 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
         return None
     # chừa bên phải đủ cho nhãn điểm cuối (vd "113/74 mmHg" ~ 7px/ký tự ở cỡ 12px)
     left, right, top, bottom = 44, min(150 if log else 120, 16 + 7 * len(str(pts[-1].get("value") or ""))), 14, 28
+    if compact:
+        left, right, top, bottom = (40 if log else 36), 10, 24, 26
     if log:
         logs = [math.log10(p["num"]) for p in pts if (p.get("num") or 0) > 0]
         y0 = math.floor(min(logs)) - (1 if any(p.get("below") for p in pts) else 0)
@@ -114,7 +122,7 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
         hits.append({"x": round(a, 1), "w": round(max(b - a, 1), 1), "cx": c["x"], "cy": c["y"],
                      "value": c["label"], "date": c["date"], "flag": c["flag"]})
     # mốc ngày: tối đa 4, cách đều theo thời gian
-    n_x = min(4, len(pts))
+    n_x = min(3 if compact else 4, len(pts))
     xt = []
     for k in range(n_x):
         day = d0 + round(span_d * k / max(n_x - 1, 1))
@@ -126,7 +134,9 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
             "band": band, "log": log,
             "yticks": [{"y": round(y(t), 1), "label": log_label(10 ** t) if log else num_label(t)} for t in ticks],
             "xticks": xt, "points": coords, "polyline": line, "area": area, "hits": hits,
-            "end": {"x": last["x"] + 8, "y": last["y"] + 4, "label": last["label"]},
+            "end": ({"x": last["x"], "y": last["y"] - 10 if last["y"] - 10 >= 12 else last["y"] + 20, "anchor": "end",
+                     "label": last["label"]} if compact else
+                    {"x": last["x"] + 8, "y": last["y"] + 4, "anchor": "start", "label": last["label"]}),
             # giữ khoá cũ cho template/test trước đây
             "ticks": [{"y": round(y(t), 1), "label": num_label(t)} for t in ticks],
             "first_date": pts[0]["date"], "last_date": pts[-1]["date"]}

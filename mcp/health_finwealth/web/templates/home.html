@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% from "_widgets.html" import render_widget %}
+{% from "_widgets.html" import render_widget with context %}
 {% block main %}
 <div class="page-h">
   <h1>Sức khoẻ gia đình</h1>
-  <div class="toolbar">
+  {% if not readonly %}<div class="toolbar">
     {% if edit %}<a class="btn sm" href="/">{{ icon('check') }} Xong</a>
     {% else %}<a class="btn sm ghost" href="/?sua=1">{{ icon('sliders') }} Tuỳ chỉnh bảng</a>{% endif %}
-  </div>
+  </div>{% endif %}
 </div>
 
 {% set urgent = open_claims | selectattr('status', 'equalto', 'chua_nop') | list %}
@@ -22,7 +22,7 @@
 <div class="dash{{ ' edit' if edit }}">
   {% for it in widgets %}{{ render_widget(it, edit, members) }}{% endfor %}
 </div>
-{% if not widgets %}<div class="card empty" style="margin-top:12px">{{ icon('dashboard') }}Bảng đang trống. <a href="/?sua=1">Thêm ô</a></div>{% endif %}
+{% if not widgets and not readonly %}<div class="card empty" style="margin-top:12px">{{ icon('dashboard') }}Bảng đang trống. <a href="/?sua=1">Thêm ô</a></div>{% endif %}
 
 {% if edit %}
 <form class="card addbox" method="post" action="/bang-dieu-khien" style="margin-top:16px">

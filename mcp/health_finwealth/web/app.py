@@ -17,7 +17,7 @@ import logging
 import os
 import sys
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -224,6 +224,8 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
 VIEWER_BLOCKED = "Tài khoản chỉ xem không mở được trang này — tài khoản chỉ dùng để xem hồ sơ được chia sẻ."
 
 # Kết quả thao tác trên trang Người dùng (?xong=…)
+MEDS_RECENT_DAYS = 120   # trang Uống thuốc: mặc định hiện đơn của các lần khám trong 120 ngày qua
+
 ACCOUNT_DONE = {
     "tao": "Đã tạo tài khoản",
     "quyen": "Đã lưu quyền xem (có hiệu lực ngay)",
@@ -337,9 +339,10 @@ def build(settings: Settings):
     # ---------------------------------------------------------- tổng quan
     async def home(request: Request, ctx: Ctx) -> Response:
         members = await ctx.members()
-        if ctx.viewer:   # tài khoản chỉ xem không có bảng điều khiển: vào thẳng hồ sơ được xem
-            target = f"/thanh-vien/{members[0]['id']}" if len(members) == 1 else "/theo-doi"
-            return RedirectResponse(target, status_code=303)
+        if ctx.viewer:   # bảng cố định dựng từ hồ sơ người được xem; không tuỳ chỉnh, không đọc sổ của chủ kho
+            widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(members), ctx.user, members)
+            return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=[], drafts=[],
+                          edit=False)
         with ledger.connect() as conn:
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
@@ -348,8 +351,11 @@ def build(settings: Settings):
                       drafts=importer.list_drafts(ctx.user), edit=request.query_params.get("sua") == "1")
 
     async def tracking_page(request: Request, ctx: Ctx) -> Response:
-        """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan)."""
+        """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan).
+        Tài khoản chỉ xem đúng MỘT người (vd. các con): vào thẳng hồ sơ người đó, bỏ bước danh sách."""
         members = await ctx.members()
+        if ctx.viewer and len(members) == 1:
+            return RedirectResponse(f"/thanh-vien/{members[0]['id']}", status_code=303)
         widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members)
         return render(request, "tracking.html", ctx, widgets=widgets, members=members)
 
@@ -861,10 +867,23 @@ def build(settings: Settings):
             doses = reminders.doses_for_day(conn, ctx.user, day)
             rows = reminders.list_for(conn, ctx.user)
             covered = reminders.covered_refs(conn, ctx.user)
-        sugg = [{"member": m, **s} for m, h in zip(members, hists) for s in reminders.suggestions(h, covered)]
-        return render(request, "meds.html", ctx, doses=doses, rows=rows, sugg=sugg, members=members,
-                      running=[r for r in rows if r["running"] or r["upcoming"]],
-                      ended=[r for r in rows if not (r["running"] or r["upcoming"])][:20])
+        # Đơn thuốc theo lần khám, mỗi lần một thẻ. Đơn CÒN TRONG ĐỢT mà chưa đặt nhắc hết → lên đầu (mục Đang uống).
+        color = {m["id"]: charts.SERIES[i] if i < len(charts.SERIES) else "other" for i, m in enumerate(members)}
+        cards = sorted(({**c, "member": m, "color": color[m["id"]]} for m, h in zip(members, hists)
+                        for c in reminders.prescriptions(h, covered)), key=lambda c: c["date"] or "", reverse=True)
+        current = [c for c in cards if c["in_course"] and not c["all_covered"]]
+        past = [c for c in cards if c not in current]
+        people = [{"m": m, "n": n} for m in members if (n := sum(c["member"]["id"] == m["id"] for c in past))]
+        who = request.query_params.get("nguoi")
+        if who in {p["m"]["id"] for p in people}:          # lọc một người: mọi đơn của người đó
+            shown = [c for c in past if c["member"]["id"] == who]
+        else:                                              # mặc định: đơn gần đây của cả nhà (không có thì vài đơn mới nhất)
+            who, cutoff = None, (date.fromisoformat(today_iso()) - timedelta(days=MEDS_RECENT_DAYS)).isoformat()
+            shown = [c for c in past if (c["date"] or "") >= cutoff] or past[:6]
+        running = [r for r in rows if r["running"] or r["upcoming"]]
+        return render(request, "meds.html", ctx, doses=doses, members=members, running=running,
+                      ended=[r for r in rows if not (r["running"] or r["upcoming"])][:20],
+                      current=current, shown=shown, people=people, who=who, older=len(past) - len(shown))
 
     async def meds_new(request: Request, ctx: Ctx) -> Response:
         members = await ctx.members()

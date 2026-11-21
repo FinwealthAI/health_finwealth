@@ -86,4 +86,22 @@ def test_lab_panel_page_and_card_render():
     p = find_panel(labs, "viem-gan")
     cards = [{"g": g, "c": chart(g["points"], g["ref"], w=440, h=190), "qs": qual_strip(g["points"])} for g in p["items"]]
     page = templates.get_template("lab_panel.html").render(m=m, p=p, cards=cards, user="u", path="/")
-    assert page.count("<svg viewBox") == 2   # cả HBsAg (chữ kèm chỉ số) lẫn Anti-HBs đều có biểu đồ
+    assert page.count('class="v-wide"') == 2   # cả HBsAg (chữ kèm chỉ số) lẫn Anti-HBs đều có biểu đồ
+
+
+def test_phone_gets_a_trend_chart_that_fits_the_screen():
+    """Điện thoại: bản hẹp vẽ đúng cỡ (thấy trọn trục số + mọi lần đo, không cuộn ngang); nhãn số mới nhất nằm TRÊN điểm
+    cuối, không chừa lề phải. Máy tính giữ bản rộng."""
+    from health_finwealth.web import charts
+    from health_finwealth.web.app import templates
+    from health_finwealth.web.health_view import chart
+    pts = [{"date": f"2026-{m:02d}-01", "num": 120 + m, "value": f"{120 + m}/80 mmHg", "flag": False} for m in range(1, 11)]
+    c = chart(pts, "90-139")
+    n = c["narrow"]
+    assert (c["w"], n["w"]) == (640, charts.NARROW_W)
+    assert n["right"] >= n["w"] - 12                                   # vùng vẽ kéo gần sát mép phải
+    assert n["points"][0]["x"] == n["left"] and len(n["points"]) == 10   # lần đo đầu nằm trong khung, không bị cắt
+    assert n["end"]["anchor"] == "end" and n["end"]["x"] <= n["right"] and n["end"]["y"] < n["points"][-1]["y"]
+    assert len(n["xticks"]) == 3 and n["yticks"]
+    html = templates.get_template("_charts.html").module.trend(c, "Huyết áp")
+    assert 'class="viz two"' in html and 'class="v-wide"' in html and 'class="v-narrow"' in html and "scroll-end" not in html

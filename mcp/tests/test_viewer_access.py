@@ -115,8 +115,10 @@ def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
     make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
     noi = login(asgi, "ongba_noi", "matkhau-xem1")
 
-    r = noi.get("/", follow_redirects=False)                                    # không có bảng điều khiển
-    assert r.status_code == 303 and r.headers["location"] == "/theo-doi"
+    home = noi.get("/", follow_redirects=False)                                 # Tổng quan dựng từ người được xem
+    assert home.status_code == 200 and "Trần Văn Nội" in home.text and "Lê Thị Nội" in home.text
+    for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
+        assert other not in home.text
     track = noi.get("/theo-doi").text
     assert "Trần Văn Nội" in track and "Lê Thị Nội" in track
     for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
@@ -179,8 +181,8 @@ def test_admin_widens_access_later_and_it_applies_immediately(family):
     admin = login(asgi, "nha", "matkhau-nha1")
     make_viewer(admin, "con", family["be"])
     con = login(asgi, "con", "matkhau-xem1")
-    r = con.get("/", follow_redirects=False)                                    # chỉ một người → vào thẳng hồ sơ
-    assert r.headers["location"] == f"/thanh-vien/{family['be']['id']}"
+    home = con.get("/", follow_redirects=False)                                 # một người: Tổng quan của riêng người đó
+    assert home.status_code == 200 and "Trần Bé Con" in home.text and "Trần Văn Bố" not in home.text
     assert con.get(f"/thanh-vien/{family['bo']['id']}").status_code == 400
 
     r = admin.post("/nguoi-dung", follow_redirects=False, data={
@@ -251,11 +253,12 @@ def test_session_of_locked_account_is_refused_even_if_not_deleted(family):
     asgi = app()
     make_viewer(login(asgi, "nha", "matkhau-nha1"), "con", family["be"])
     con = login(asgi, "con", "matkhau-xem1")
-    assert con.get("/theo-doi", follow_redirects=False).status_code == 200
+    assert con.get("/khac", follow_redirects=False).status_code == 200
     with ledger.connect() as conn:
         conn.execute("UPDATE app_user SET locked_at='2026-11-21T08:00:00+07:00' WHERE username='con'")
         assert conn.execute("SELECT count(*) FROM web_session WHERE username='con'").fetchone()[0] == 1
-    assert con.get("/theo-doi", follow_redirects=False).status_code == 303
+    r = con.get("/khac", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/dang-nhap")
 
 
 def test_locked_account_cannot_authenticate():
@@ -361,3 +364,33 @@ def test_failed_create_keeps_what_admin_typed_except_passwords(family):
     with ledger.connect() as conn:
         assert users.get(conn, "ongnoi") is None                               # lỗi thì không tạo gì
     assert 'value="Ông Nội"' not in admin.get("/nguoi-dung").text               # mở lại trang: form trống như mới
+
+
+def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_customised(family):
+    """Tổng quan của tài khoản chỉ xem: Chỉ số chính của từng người được xem + các ô cả nhà dựng từ hồ sơ của họ. Không
+    có ô đọc sổ của chủ kho (lịch nhắc thuốc, bồi thường), không có chế độ tuỳ chỉnh."""
+    from health_finwealth.web import dashboard, reminders
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
+    members = {m["id"]: m for m in run(HealthRecords(LocalStore("nha")).members())}
+    with ledger.connect() as conn:                                              # sổ của chủ kho, cho đúng người được xem
+        reminders.create(conn, owner="nha", member=members[family["ong_noi"]["id"]], med_name="ThuocBiMatCuaChuKho",
+                         times=["08:00"], start="2026-01-01", end=None)
+    noi = login(asgi, "ongba_noi", "matkhau-xem1")
+    for url in ("/", "/?sua=1"):
+        page = noi.get(url).text
+        sections = re.findall(r'<section class="w [^"]*" id="w-([^"]+)"[^>]*aria-label="([^"]+)"', page)
+        titles = [t for _, t in sections]
+        assert titles.count("Chỉ số chính") == 2                               # mỗi người được xem một ô
+        assert "Uống thuốc hôm nay" not in page and "Bồi thường" not in page and "ThuocBiMatCuaChuKho" not in page
+        assert "Tuỳ chỉnh bảng" not in page and "/bang-dieu-khien" not in page and "wtools" not in page
+        for name in ("Trần Văn Nội", "Lê Thị Nội"):
+            assert name in page
+        for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
+            assert other not in page
+    assert {w["kind"] for w in dashboard.viewer_layout(list(members.values()))} <= dashboard.VIEWER_KINDS
+    assert not dashboard.VIEWER_KINDS & {"meds_today", "claims", "meds"}
+    tabs = re.search(r'<nav class="tabbar".*?</nav>', noi.get("/").text, re.S).group(0)
+    assert re.findall(r'<a href="([^"]+)"', tabs) == ["/", "/theo-doi", "/khac"]
+    assert noi.post("/bang-dieu-khien", data={"action": "reset"}).status_code == 403

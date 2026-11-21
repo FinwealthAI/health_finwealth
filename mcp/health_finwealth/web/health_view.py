@@ -12,7 +12,7 @@ from .. import analyte_about, analytes, compact, labvalues
 from ..dates import days_between, today_iso
 from ..labvalues import number, value_text
 from ..records import HealthRecords
-from . import charts, fhir_view, watch
+from . import charts, fhir_view, reminders, watch
 from .fhir_view import TYPE_LABEL
 from .panels import obs_panel, panel_groups, panel_of, report_group, series_panel
 
@@ -321,6 +321,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             v["reason"] = x["reason"]
     encounters = list(visits.values())
     allergies = allergy_list(alg_rows)
+    facility_of = {x.get("date"): x.get("facility") for x in (compact.encounter(r) for r in enc_rows) if x.get("facility")}
     return {"member": m, "metrics": metrics, "basics": basics(observations, m.get("age")), "meds": meds[:10],
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
                                                      if compact.condition_active(c) and c.get("name"))],
@@ -330,8 +331,27 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             "allergies": allergies, "active_allergies": [a for a in allergies if a["active"]],
             "immunizations": immunization_list(imm_rows),
             "visit_dates": sorted(d for d, _ in all_visits if d),
+            "last_rx": last_prescription(med_rows, facility_of, today_d),
             "counts": {"Observation": len(obs_rows), "MedicationRequest": len(med_rows), "Encounter": len(all_visits),
                        "Condition": len(conds), "AllergyIntolerance": len(alg_rows), "Immunization": len(imm_rows)}}
+
+
+def last_prescription(med_rows: list[dict], facility_of: dict[str, str], today: date | None = None) -> dict | None:
+    """Đơn thuốc gần nhất = mọi thuốc kê cùng NGÀY mới nhất → {date, facility, names, in_course, end, left}: thẻ Theo dõi
+    từng người cho xem nhanh "lần trước bác sĩ cho thuốc gì, còn uống không" (liều đọc như trang Uống thuốc)."""
+    rx = [(compact.medication(r), r) for r in med_rows]
+    rx = [(x, r) for x, r in rx if x.get("date")]
+    if not rx:
+        return None
+    day = max(x["date"][:10] for x, _ in rx)
+    items = [reminders.describe_med({"text": x.get("name") or "Thuốc", "sid": r.get("source_id"), "rid": r.get("source_resource_id"),
+                                     "dosage": x.get("dosage"), "raw": r.get("resource_raw")}, day, today)
+             for x, r in rx if x["date"][:10] == day]
+    ends = [i["end"] for i in items]
+    lefts = [i["left"] for i in items if i["status"] == "dang"]
+    return {"date": day, "facility": facility_of.get(day), "names": _unique(i["name"] for i in items),
+            "in_course": any(i["status"] in ("dang", "sap") for i in items),
+            "end": max(ends) if ends and all(ends) else None, "left": max(lefts) if lefts else None}
 
 
 def _unique(names) -> list[str]:
@@ -509,7 +529,8 @@ def chart(points: list[dict], ref: str | None, w: int = 640, h: int = 230, log: 
     """Biểu đồ xu hướng một chỉ số (đường + vùng + dải tham chiếu + lớp hover). None nếu < 2 điểm vẽ được.
     log=True (tải lượng virus): trục log, kết quả "dưới ngưỡng phát hiện" nằm ở đáy trục, không vẽ dải tham chiếu
     (ngưỡng trên phiếu mỗi nơi một đơn vị / kỹ thuật)."""
-    if log:
-        return charts.trend(points, None, None, w=w, h=h, log=True)
-    lo_ref, hi_ref = labvalues.parse_range(ref)
-    return charts.trend(points, lo_ref, hi_ref, w=w, h=h)
+    lo_ref, hi_ref = (None, None) if log else labvalues.parse_range(ref)
+    c = charts.trend(points, lo_ref, hi_ref, w=w, h=h, log=log)
+    if c:   # bản vừa khít màn hình điện thoại (_charts.html chọn bản theo bề ngang)
+        c["narrow"] = charts.trend(points, lo_ref, hi_ref, w=charts.NARROW_W, h=charts.NARROW_H, log=log, compact=True)
+    return c

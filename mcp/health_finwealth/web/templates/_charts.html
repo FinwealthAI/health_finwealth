@@ -1,21 +1,28 @@
 {# Biểu đồ dùng chung. Hình học tính sẵn trong web/charts.py; JS (app.js) thêm tooltip + đường dóng qua data-v/data-l. #}
 
-{% macro trend(c, label, unit_note='', maxw=0) %}
-<div class="viz scroll-end"{% if maxw %} style="max-width:{{ maxw }}px;margin:0 auto"{% endif %}>
-<svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ label }}: {{ c.points|length }} lần đo từ {{ c.first_date|dmy }} đến {{ c.last_date|dmy }}, gần nhất {{ c.end.label }}">
+{% macro trend_svg(c, label, cls='') %}
+<svg{% if cls %} class="{{ cls }}"{% endif %} viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ label }}: {{ c.points|length }} lần đo từ {{ c.first_date|dmy }} đến {{ c.last_date|dmy }}, gần nhất {{ c.end.label }}">
   {% if c.band %}<rect class="band" x="{{ c.left }}" y="{{ c.band.y }}" width="{{ c.right - c.left }}" height="{{ c.band.h }}"/>{% endif %}
   {% for t in c.yticks %}<line class="gl" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
-  <text class="tick" x="{{ c.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+  <text class="tick" x="{{ c.left - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
   <line class="base" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"/>
   {% for t in c.xticks %}<text class="tick" x="{{ t.x }}" y="{{ c.h - 8 }}" text-anchor="{{ t.anchor }}">{{ t.label }}</text>{% endfor %}
   <path class="area" d="{{ c.area }}"/>
   <polyline class="line" points="{{ c.polyline }}"/>
   <line class="xhair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.bottom }}"/>
   {% for p in c.points %}<circle class="pt{{ ' flag' if p.flag }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"{% if p.below %} style="fill:var(--card)"{% endif %}/>{% endfor %}
-  <text class="end-l" x="{{ c.end.x }}" y="{{ c.end.y }}">{{ c.end.label }}</text>
+  <text class="end-l" x="{{ c.end.x }}" y="{{ c.end.y }}" text-anchor="{{ c.end.anchor or 'start' }}">{{ c.end.label }}</text>
   {% for hh in c.hits %}<rect class="hit" x="{{ hh.x }}" y="{{ c.top }}" width="{{ hh.w }}" height="{{ c.bottom - c.top }}"
     tabindex="0" data-cx="{{ hh.cx }}" data-v="{{ hh.value }}" data-l="{{ hh.date|dmy }}{{ ' · ngoài ngưỡng' if hh.flag }}"><title>{{ hh.date|dmy }}: {{ hh.value }}{{ ' (ngoài ngưỡng)' if hh.flag }}</title></rect>{% endfor %}
 </svg>
+{% endmacro %}
+
+{# Có bản hẹp (c.narrow) → điện thoại thấy trọn biểu đồ vừa màn hình, máy tính thấy bản rộng (CSS .v-wide / .v-narrow).
+   Không có bản hẹp → như cũ: điện thoại cuộn ngang, cuộn sẵn tới mép phải (lần đo mới nhất). #}
+{% macro trend(c, label, unit_note='', maxw=0) %}
+<div class="viz{{ ' two' if c.narrow else ' scroll-end' }}"{% if maxw %} style="max-width:{{ maxw }}px;margin:0 auto"{% endif %}>
+{{ trend_svg(c, label, 'v-wide' if c.narrow else '') }}
+{% if c.narrow %}{{ trend_svg(c.narrow, label, 'v-narrow') }}{% endif %}
 </div>
 <ul class="legend">
   {% if c.band %}<li><span class="sw" style="background:var(--ok-soft);outline:1px solid var(--ok)"></span>Khoảng tham chiếu</li>{% endif %}

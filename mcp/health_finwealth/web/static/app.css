@@ -342,6 +342,10 @@ a.kpi:hover{border-color:var(--brand)}
 .med-row input[type=checkbox]{width:20px;height:20px;margin-top:4px}
 .dose:not(.late) .late-tag,.dose.taken .late-tag{display:none}
 @media (max-width:620px){.viz.scroll-end{overflow-x:auto;-webkit-overflow-scrolling:touch}.viz.scroll-end svg{min-width:560px}}
+/* Biểu đồ xu hướng có hai bản: điện thoại dùng bản hẹp vẽ đúng cỡ (thấy trọn trục số + mọi lần đo, không cuộn ngang) */
+.viz.two .v-narrow{display:none}
+@media (max-width:620px){.viz.two .v-wide{display:none}.viz.two .v-narrow{display:block}}
+.viz .end-l{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* tệp đính kèm xem tại chỗ */
 .att-img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-radius:10px;border:1px solid var(--line);background:#fff}
@@ -511,3 +515,65 @@ label.pick input{width:18px;height:18px;flex:none;accent-color:var(--brand)}
 .pw-eye[aria-pressed=true] .eye-hide{display:block}
 details.manage form.sub{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 details.manage form.sub:first-of-type{border-top:0;padding-top:0}
+
+/* ------------------------------------------------------------------ trang Uống thuốc: đơn thuốc theo lần khám */
+h2.h-ic{display:flex;align-items:center;gap:8px}
+.sub-h{display:flex;align-items:center;gap:8px;margin:16px 0 8px;font-size:15px}
+.rx-grid{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.rx{display:flex;flex-direction:column;gap:10px}
+.rx.live{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+.rx-h{display:flex;align-items:center;gap:10px}
+.rx-h .avatar{width:34px;height:34px;font-size:14px}
+.rx-who{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.rx-who .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rx-dx{display:flex;flex-wrap:wrap;gap:5px}
+.tag{display:inline-block;max-width:100%;padding:2px 9px;border-radius:7px;background:var(--soft);color:var(--ink);font-size:12.5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag.more{color:var(--muted)}
+ul.rx-meds{list-style:none;margin:0;padding:0}
+.rx-meds li{padding:8px 0;border-top:1px solid var(--line)}
+.rx-meds li:first-child{border-top:0;padding-top:0}
+.rx-meds li.st-het .rx-name{color:var(--muted)}
+.rx-line{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.rx-name{font-weight:600;font-size:14.5px;color:var(--ink);text-decoration:none;min-width:0}
+.rx-name:hover{text-decoration:underline}
+.rx-left{flex:none;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.st-dang .rx-left{color:var(--brand);font-weight:600}
+.rx-dose{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;margin-top:5px}
+.slot{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--line);font-size:12.5px;color:var(--ink)}
+.slot.prn{border-style:dashed;color:var(--amber)}
+.rx-dose .badge .ic{width:12px;height:12px;vertical-align:-2px}
+.rx-raw{flex-basis:100%}
+.rx-f{margin-top:auto}
+.rx-none{display:flex;gap:10px;align-items:flex-start;margin-bottom:6px}
+.rx-none .ic{color:var(--ok);flex:none;margin-top:2px}
+details.ics-help>summary{color:var(--ink);margin:0}
+details.ics-help[open]>summary{margin-bottom:8px}
+
+/* ------------------------------------------------------------------ thẻ theo dõi một người: chỗ bấm được phải trông bấm được */
+a.watch-h{text-decoration:none;color:inherit;align-items:center;margin:-6px -8px 0;padding:6px 8px;border-radius:12px}
+a.watch-h .who-t{flex:1}
+a.watch-h:hover b,a.watch-h:active b{color:var(--brand)}
+a.watch-h:active,.peek a:active,.watch-go a:active{background:var(--soft)}
+.ic.go{flex:none;width:18px;height:18px;color:var(--muted)}
+.reasons a{display:inline-flex;align-items:flex-start;gap:2px;color:var(--ink)}
+.reasons a .ic.go{width:15px;height:15px;margin-top:2px}
+.mt-go{margin-left:auto;display:inline-flex;align-items:center;color:var(--brand)}
+.mt-go .ic{width:14px;height:14px}
+.mtile:active{transform:scale(.98);border-color:var(--brand)}
+ul.peek{list-style:none;margin:10px 0 0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.peek li+li{border-top:1px solid var(--line)}
+.peek a{display:flex;align-items:center;gap:10px;padding:9px 10px;text-decoration:none;color:var(--ink);font-size:14px}
+.peek a>.ic:first-child{flex:none;width:18px;height:18px;color:var(--brand)}
+.pk-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
+.pk-l{font-size:12px;color:var(--muted)}
+.pk-s{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-s.on{color:var(--brand);font-weight:600}
+.watch-chronic{margin-top:10px}
+nav.watch-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+.watch-go a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px 8px;border:1px solid var(--line);
+  border-radius:12px;text-decoration:none;color:var(--ink);font-size:13.5px;font-weight:600;text-align:center;min-height:44px}
+.watch-go a .ic{width:20px;height:20px;color:var(--brand)}
+.watch-go small{font-size:11.5px;font-weight:400;color:var(--muted)}
+.watch-go a:hover{border-color:var(--brand)}
+@media (max-width:620px){a.watch-h{flex-wrap:nowrap}a.watch-h .status-pill{flex:none}}

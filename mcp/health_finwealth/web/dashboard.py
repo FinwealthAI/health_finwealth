@@ -57,6 +57,12 @@ OWN_PAGE = {"members"}
 DEFAULT_LAYOUT = [("stats", "full"), ("meds_today", "1"), ("appointments", "1"), ("claims", "1"),
                   ("visits_chart", "2"), ("recent_visits", "1")]
 TRACKING_LAYOUT = [("members", "full")]
+# Tài khoản CHỈ XEM: bảng cố định (không tuỳ chỉnh — đó là thao tác sửa), chỉ các ô dựng từ hồ sơ của người được xem.
+# Không có "Uống thuốc hôm nay" / "Bồi thường": hai ô đó đọc sổ của chủ kho (lịch nhắc, bồi thường), không phải hồ sơ.
+VIEWER_LAYOUT = [("stats", "full"), ("abnormal", "1"), ("appointments", "1"), ("recent_visits", "1"),
+                 ("allergies", "1"), ("visits_chart", "2")]
+VIEWER_KINDS = {k for k, _ in VIEWER_LAYOUT} | {"metrics"}
+VIEWER_METRICS_MAX = 6
 
 
 def new_widget(kind: str, member: str | None = None, test: str | None = None, w: str | None = None,
@@ -75,6 +81,13 @@ def new_widget(kind: str, member: str | None = None, test: str | None = None, w:
 
 def default_layout() -> list[dict]:
     return [new_widget(k, w=w, wid=f"d{i + 1}") for i, (k, w) in enumerate(DEFAULT_LAYOUT)]
+
+
+def viewer_layout(members: list[dict]) -> list[dict]:
+    """Bảng của tài khoản chỉ xem: số liệu nhanh, rồi "Chỉ số chính" của TỪNG người được xem, rồi các ô cả nhà."""
+    family = [new_widget(k, w=w, wid=f"v{i + 1}") for i, (k, w) in enumerate(VIEWER_LAYOUT)]
+    people = [new_widget("metrics", member=m["id"], wid=f"m{i + 1}") for i, m in enumerate(members[:VIEWER_METRICS_MAX])]
+    return family[:1] + people + family[1:]
 
 
 def tracking_layout() -> list[dict]:

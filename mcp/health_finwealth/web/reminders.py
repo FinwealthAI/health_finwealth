@@ -31,6 +31,15 @@ PERIOD_LABEL = [("05:00", "11:00", "Sáng"), ("11:00", "14:00", "Trưa"), ("14:0
 TIME_RE = re.compile(r"^([01]?\d|2[0-3])[:hg.]?([0-5]\d)?$")
 
 
+# "tối đa 4 cử" là liều TỐI ĐA, không phải buổi tối
+NOT_SLOT_RE = re.compile(r"\btối\s+đa\b|\btoi\s+da\b")
+
+
+def _slot_text(text: str | None) -> str:
+    """Chữ thường NFC, đã bỏ các cụm trông như tên buổi nhưng không phải ("tối đa")."""
+    return NOT_SLOT_RE.sub(" ", unicodedata.normalize("NFC", (text or "").lower()))
+
+
 def period_of(hhmm: str) -> str:
     h = hhmm if hhmm >= "05:00" else f"{int(hhmm[:2]) + 24:02d}{hhmm[2:]}"
     return next((label for a, b, label in PERIOD_LABEL if a <= h < b), "Tối")
@@ -76,7 +85,7 @@ def _dose_amount(text: str) -> float | None:
 def parse_schedule(text: str | None, raw: dict | None = None) -> dict:
     """Đọc liều trên đơn → {times, days, prn, note, unsure}. Chữ tiếng Việt trước, cấu trúc FHIR (timing) sau."""
     t = fold(text)
-    words = re.findall(r"\w+", unicodedata.normalize("NFC", (text or "").lower()))
+    words = re.findall(r"\w+", _slot_text(text))
     raw = raw or {}
     dosages = raw.get("dosageInstruction") or []
     prn = any(w in t for w in PRN_WORDS) or any(d.get("asNeededBoolean") for d in dosages)
@@ -279,17 +288,85 @@ def covered_refs(conn: sqlite3.Connection, owner: str) -> set[str]:
 
 
 def suggestions(history: dict, covered: set[str], today: date | None = None, within_days: int = 120) -> list[dict]:
-    """Lần khám CÓ chẩn đoán VÀ đơn thuốc, gần đây, còn thuốc chưa lập lịch."""
+    """Lần khám CÓ chẩn đoán VÀ đơn thuốc, gần đây, còn thuốc chưa lập lịch MÀ CHƯA HẾT ĐỢT (đơn đã uống xong thì
+    không nhắc lập lịch nữa)."""
     today = today or date.today()
     cutoff = (today - timedelta(days=within_days)).isoformat()
     out = []
     for v in history.get("unassigned", []) + [v for p in history.get("problems", []) for v in p["visits"]]:
         if not v.get("diagnoses") or not v.get("meds") or (v.get("date") or "") < cutoff:
             continue
-        todo = [m for m in v["meds"] if f"{m['sid']}/{m['rid']}" not in covered]
+        start = (v.get("date") or today.isoformat())[:10]
+        todo = [m for m in v["meds"] if f"{m['sid']}/{m['rid']}" not in covered
+                and describe_med(m, start, today)["status"] != "het"]
         if todo and not any(s["key"] == v["key"] for s in out):
             out.append({**v, "todo": todo})
     out.sort(key=lambda v: v["date"] or "", reverse=True)
+    return out
+
+
+# ------------------------------------------------------------------ đơn thuốc theo lần khám (trang Uống thuốc)
+SLOT_LABEL = {"sáng": "Sáng", "trưa": "Trưa", "chiều": "Chiều", "tối": "Tối"}
+UNIT_RE = r"(viên nang|viên sủi|viên|gói|ống|hút|nhát|xịt|giọt|ml|thìa|muỗng|chai|tuýp|lọ|miếng)"
+SLOT_DOSE_RE = re.compile(r"\b(sáng|trưa|chiều|tối)\b[^,;\d]{0,12}?(\d+(?:[.,]\d+)?)\s*" + UNIT_RE)
+EACH_DOSE_RE = re.compile(r"mỗi lần\s*:?\s*(\d+(?:[.,]\d+)?)\s*" + UNIT_RE)
+
+
+def _amount(num: str, unit: str) -> str:
+    n = num.replace(",", ".")
+    n = n.lstrip("0") or "0"
+    n = ("0" + n) if n.startswith(".") else n
+    return f"{n.rstrip('0').rstrip('.') if '.' in n else n} {unit}".replace(".", ",")
+
+
+def slot_doses(text: str | None) -> list[str]:
+    """Buổi uống ĐÚNG như chữ ghi trên đơn, kèm liều nếu có: "Sáng: 02 viên, Tối: 02 viên" → ["Sáng 2 viên", "Tối 2 viên"];
+    "mỗi lần 1 gói (sáng, chiều)" → ["Sáng 1 gói", "Chiều 1 gói"]. Đơn không ghi buổi → [] (không đoán giờ ở đây)."""
+    t = _slot_text(text)
+    words = re.findall(r"\w+", t)
+    accented = not t.isascii()
+    slots = [w for w, _ in SLOT_WORDS if _has_word(words, w, accented)]
+    flat = re.sub(r"\([^)]*\)", " ", t)          # "chiều (sau 17h) 1 viên": số trong ngoặc không phải liều
+    amounts = {m.group(1): _amount(m.group(2), m.group(3)) for m in SLOT_DOSE_RE.finditer(flat)}
+    each = EACH_DOSE_RE.search(t)
+    out = [f"{SLOT_LABEL[w]} {amounts.get(w) or (_amount(each.group(1), each.group(2)) if each else '')}".strip() for w in slots]
+    if re.search(r"(truoc khi|luc|di|khi) ngu", fold(text)) and "tối" not in slots:
+        out.append("Trước khi ngủ")
+    return out
+
+
+def describe_med(med: dict, start: str, today: date | None = None) -> dict:
+    """Một thuốc trên đơn → dòng gọn cho thẻ đơn thuốc: buổi uống + liều, số lần/ngày khi đơn không ghi buổi, số ngày,
+    trước / sau ăn, và tình trạng so với hôm nay: "sap" (chưa tới ngày), "dang" (còn trong đợt), "het", "chua_ro"
+    (đơn không ghi số ngày)."""
+    today_s = (today or date.today()).isoformat()
+    s = parse_schedule(med.get("dosage"), med.get("raw"))
+    slots = slot_doses(med.get("dosage"))
+    end = (date.fromisoformat(start[:10]) + timedelta(days=s["days"] - 1)).isoformat() if s["days"] else None
+    status = "chua_ro" if not end else "sap" if start > today_s else "dang" if end >= today_s else "het"
+    return {"name": med.get("text") or "Thuốc", "sid": med.get("sid"), "rid": med.get("rid"), "dosage": med.get("dosage"),
+            "slots": slots, "per_day": None if slots or s["unsure"] or s["prn"] else len(s["times"]),
+            "prn": s["prn"], "days": s["days"], "note": s["note"], "start": start[:10], "end": end, "status": status,
+            "left": days_between(today_s, end) + 1 if status == "dang" else None}
+
+
+def prescriptions(history: dict, covered: set[str], today: date | None = None) -> list[dict]:
+    """Mỗi lần khám CÓ đơn thuốc → một thẻ: ngày, nơi khám, chẩn đoán, từng thuốc (describe_med) và tình trạng cả đơn.
+    Mới nhất trước. `covered`: các thuốc đã có lịch nhắc (source_ref)."""
+    out, seen = [], set()
+    for v in history.get("unassigned", []) + [v for p in history.get("problems", []) for v in p["visits"]]:
+        if not v.get("meds") or v["key"] in seen:
+            continue
+        seen.add(v["key"])
+        start = (v.get("date") or (today or date.today()).isoformat())[:10]
+        meds = [{**describe_med(m, start, today), "covered": f"{m['sid']}/{m['rid']}" in covered} for m in v["meds"]]
+        ends = [m["end"] for m in meds]
+        out.append({"key": v["key"], "date": v.get("date"), "facility": v.get("facility"),
+                    "diagnoses": v.get("diagnoses") or [], "meds": meds,
+                    "in_course": any(m["status"] in ("dang", "sap") for m in meds),
+                    "end": max(ends) if ends and all(ends) else None,
+                    "all_covered": all(m["covered"] for m in meds)})
+    out.sort(key=lambda c: c["date"] or "", reverse=True)
     return out
 
 

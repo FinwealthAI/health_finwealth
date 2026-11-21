@@ -65,7 +65,8 @@
     {% if x.status_label %}<span class="mt-st">{{ icon({'out': 'alert', 'borderline': 'activity', 'ok': 'check'}.get(x.level, 'info')) }}{{ x.status_label }}</span>{% endif %}</div>
   <ul class="mt-rows">{% for t in x['items'][:4] %}<li class="lv-{{ t.level or 'none' }}"><span>{{ t.panel.short if t.kind == 'lab' else t.label }}</span><b class="num">{{ t.value }}</b></li>{% endfor %}</ul>
   <div class="mt-meta">{% if x['items']|length > 4 %}<span>+{{ x['items']|length - 4 }} chỉ số</span>{% endif %}
-    <span class="mt-date{{ ' stale' if x.stale }}">{% if x.stale %}{{ icon('clock') }}{% endif %}đo {{ x.date|dmy }}</span></div>
+    <span class="mt-date{{ ' stale' if x.stale }}">{% if x.stale %}{{ icon('clock') }}{% endif %}đo {{ x.date|dmy }}</span>
+    <span class="mt-go">{{ icon('chart') }}{{ icon('chevron') }}</span></div>
 </a>
 {% else %}
 <a class="mtile lv-{{ x.level or 'none' }}" href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ x.key|urlq }}"
@@ -77,35 +78,49 @@
   <div class="mt-meta">
     {% if x.delta %}<span class="delta {{ x.delta.dir }}">{{ x.delta.arrow }} {{ x.delta.text }}<span class="sr">{{ {'better': ' (tốt lên)', 'worse': ' (xấu đi)'}.get(x.delta.dir, '') }}</span></span>{% endif %}
     <span class="mt-date{{ ' stale' if x.stale }}">{% if x.stale %}{{ icon('clock') }}{% endif %}đo {{ x.date|dmy }}</span>
+    <span class="mt-go">{{ icon('chart') }}{{ icon('chevron') }}</span>
   </div>
 </a>
 {% endif %}{% endmacro %}
 
 {% macro reasons_list(w, m, limit=4) %}
 {% if w.reasons %}<ul class="reasons">{% for r in w.reasons[:limit] %}<li class="sev-{{ r.sev }}">{{ icon(r.icon) }}
-  {% if r.href %}<a href="{{ r.href }}">{{ r.text }}</a>{% else %}<span>{{ r.text }}</span>{% endif %}</li>{% endfor %}
+  {% if r.href %}<a href="{{ r.href }}">{{ r.text }}{{ icon('chevron', 'go') }}</a>{% else %}<span>{{ r.text }}</span>{% endif %}</li>{% endfor %}
   {% if w.reasons|length > limit %}<li class="sev-info">{{ icon('info') }}<a href="/thanh-vien/{{ m.id }}">+ {{ w.reasons|length - limit }} mục khác</a></li>{% endif %}
 </ul>{% endif %}
 {% endmacro %}
 
-{# Thẻ theo dõi MỘT người — phần chính của trang Tổng quan #}
+{# Thẻ theo dõi MỘT người (trang Theo dõi / Hồ sơ). Thứ gì bấm được đều TRÔNG như bấm được: cả hàng tên có mũi tên,
+   ô chỉ số có dấu "xem biểu đồ", hai dòng xem trước (lần khám, đơn thuốc gần nhất) có mũi tên, cuối thẻ là 3 nút to. #}
 {% macro member_card(c) %}{% set v = c.v %}{% set w = c.w %}{% set m = v.member %}
 <article class="card watch lv-{{ w.level }}">
-  <header class="watch-h">
-    <a class="who" href="/thanh-vien/{{ m.id }}"><span class="avatar {{ c.slot }}">{{ (m.name|short_name)[:1] }}</span>
-      <span class="who-t"><b>{{ m.name }}</b><span class="small muted">{{ GENDER.get(m.gender, '') }}{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}</span></span></a>
-    {{ status_pill(w) }}
-  </header>
+  <a class="watch-h" href="/thanh-vien/{{ m.id }}">
+    <span class="avatar {{ c.slot }}">{{ (m.name|short_name)[:1] }}</span>
+    <span class="who-t"><b>{{ m.name }}</b><span class="small muted">{{ GENDER.get(m.gender, '') }}{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}</span></span>
+    {{ status_pill(w) }}{{ icon('chevron', 'go') }}
+  </a>
   {% if v.active_allergies %}{% set high = v.active_allergies|selectattr('criticality', 'equalto', 'high')|list %}
   <div class="allergy-line{{ ' high' if high }}">{{ icon('alert') }} Dị ứng: {{ v.active_allergies|map(attribute='name')|join(', ') }}</div>{% endif %}
   {{ reasons_list(w, m) }}
   {% if w.tiles %}<div class="mtiles">{% for x in w.tiles[:4] %}{{ metric_tile(x, m) }}{% endfor %}</div>
   {% else %}<div class="empty">{{ icon('activity') }}Chưa có chỉ số.{% if not readonly %} <a href="/nhap-phieu?member={{ m.id }}">Nhập phiếu khám</a>{% endif %}</div>{% endif %}
-  <footer class="watch-f">
-    <span class="small muted">{% if v.chronic %}{{ icon('clipboard') }} {{ v.chronic|map(attribute='name')|join(' · ') }}{% endif %}</span>
-    <span class="links small"><a href="/thanh-vien/{{ m.id }}">Chi tiết</a> · <a href="/thanh-vien/{{ m.id }}/tien-su">Tiền sử</a> ·
-      <a href="/thanh-vien/{{ m.id }}/xet-nghiem">Xét nghiệm</a>{% if w.tiles|length > 4 %} ({{ w.tiles|length }}){% endif %}</span>
-  </footer>
+  {% set e = v.encounters[0] if v.encounters else none %}{% set rx = v.last_rx %}
+  {% if e or rx %}<ul class="peek">
+    {% if e %}<li><a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span class="pk-t">
+      <span class="pk-l">Lần khám gần nhất</span><span><b>{{ e.date|dmy }}</b>{% if e.facility %} · {{ e.facility }}{% endif %}</span>
+      {% if e.diagnoses %}<span class="pk-s">{{ e.diagnoses|join(' · ') }}</span>{% endif %}</span>{{ icon('chevron', 'go') }}</a></li>{% endif %}
+    {% if rx %}<li><a href="{{ ('/thanh-vien/' ~ m.id ~ '/dong-thoi-gian') if readonly else ('/nhac-thuoc?nguoi=' ~ m.id) }}">{{ icon('pill') }}<span class="pk-t">
+      <span class="pk-l">Đơn thuốc gần nhất · {{ rx.date|dmy }}</span>
+      <span>{{ rx.names[:3]|join(', ') }}{% if rx.names|length > 3 %} +{{ rx.names|length - 3 }}{% endif %}</span>
+      <span class="pk-s{{ ' on' if rx.in_course }}">{% if rx.in_course %}Đang uống{% if rx.left %} · còn {{ rx.left }} ngày{% endif %}{% elif rx.end %}Đã hết đợt {{ rx.end|dmy }}{% else %}Đơn không ghi số ngày{% endif %}</span>
+      </span>{{ icon('chevron', 'go') }}</a></li>{% endif %}
+  </ul>{% endif %}
+  {% if v.chronic %}<div class="small muted watch-chronic">{{ icon('clipboard') }} {{ v.chronic|map(attribute='name')|join(' · ') }}</div>{% endif %}
+  <nav class="watch-go" aria-label="Hồ sơ của {{ m.name }}">
+    <a href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }}<span>Xét nghiệm</span><small>{{ v.counts.Observation }} kết quả</small></a>
+    <a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span>Lần khám</span><small>{{ v.counts.Encounter }} lần</small></a>
+    <a href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }}<span>Tiền sử</span><small>{{ v.chronic|length ~ ' bệnh đang có' if v.chronic else 'theo từng bệnh' }}</small></a>
+  </nav>
 </article>
 {% endmacro %}
 
@@ -152,7 +167,7 @@
   {% elif k == 'stats' %}
   <div class="kpis">
     <a class="kpi" href="/theo-doi"><span class="chip-ic">{{ icon('users') }}</span><div class="body">
-      <div class="lbl">Thành viên</div><div class="val">{{ d.members }}</div><div class="sub">trong tài khoản này</div></div></a>
+      <div class="lbl">{{ 'Hồ sơ được xem' if readonly else 'Thành viên' }}</div><div class="val">{{ d.members }}</div><div class="sub">{{ 'người' if readonly else 'trong tài khoản này' }}</div></div></a>
     <div class="kpi"><span class="chip-ic info">{{ icon('hospital') }}</span><div class="body">
       <div class="lbl">Lần khám 12 tháng qua</div><div class="val">{{ d.visits }}</div>{{ ch.spark(d.visits_spark) }}</div></div>
     <a class="kpi" href="/theo-doi"><span class="chip-ic {{ 'warn' if d.attention else 'amber' if d.watching else 'ok' }}">{{ icon('activity') }}</span><div class="body">
@@ -160,6 +175,7 @@
       {% if d.attention %}<div class="status bad">{{ icon('alert') }} Có chỉ số ngoài ngưỡng</div>
       {% elif d.watching %}<div class="status warn">{{ icon('activity') }} {{ d.watching }} người nên theo dõi</div>
       {% else %}<div class="status good">{{ icon('check') }} Không ai cần chú ý</div>{% endif %}</div></a>
+    {% if not readonly %}{# lịch nhắc thuốc + bồi thường là sổ của chủ kho — tài khoản chỉ xem không có #}
     <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
       <div class="lbl">Uống thuốc hôm nay</div>
       {% if d.doses and d.doses.total %}<div class="val">{{ d.doses.taken }}<span class="muted" style="font-size:16px">/{{ d.doses.total }}</span></div>
@@ -168,6 +184,7 @@
     <a class="kpi" href="/boi-thuong"><span class="chip-ic {{ 'amber' if d.open_claims }}">{{ icon('receipt') }}</span><div class="body">
       <div class="lbl">Bồi thường đang mở</div><div class="val">{{ d.open_claims }}</div>
       <div class="sub">{% if d.open_claims %}yêu cầu {{ d.claimed|vnd }}{% else %}không có hồ sơ chờ{% endif %}</div></div></a>
+    {% endif %}
   </div>
 
   {% elif k == 'meds_today' %}

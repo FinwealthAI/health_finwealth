@@ -33,6 +33,7 @@
   ('/bac-si', 'stethoscope', 'Bác sĩ', path.startswith('/bac-si')),
   ('/khac', 'menu', 'Khác', on_more),
 ] if not readonly else [
+  ('/', 'dashboard', 'Tổng quan', on_home),
   ('/theo-doi', 'users', 'Hồ sơ', on_track or path.startswith('/ban-ghi')),
   ('/khac', 'menu', 'Khác', on_more or path.startswith('/doi-mat-khau')),
 ] %}
