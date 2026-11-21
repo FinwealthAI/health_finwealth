@@ -16,7 +16,7 @@ from ..compact import fold
 from . import loinc_vn
 from .schema import ExtractedDocument
 
-NUM = re.compile(r"^\s*(<=|>=|≤|≥|<|>)?\s*(-?\d+(?:[.,]\d+)?)\s*$")
+NUM = re.compile(r"^\s*(<=|>=|≤|≥|<|>)?\s*(-?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?)\s*$")   # "9.2E+5" (tải lượng virus)
 RANGE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*(?:-|–|—|~|đến|den)\s*(-?\d+(?:[.,]\d+)?)\s*$")
 BOUND = re.compile(r"^\s*(<=|>=|≤|≥|<|>)\s*(-?\d+(?:[.,]\d+)?)\s*$")
 COMPARATOR = {"≤": "<=", "≥": ">=", "<": "<", ">": ">", "<=": "<=", ">=": ">="}

@@ -177,3 +177,10 @@ def test_vaccination_book_becomes_one_immunization_per_dose():
     rows = [{"source_id": "s", "source_resource_id": str(k), "sort_date": i["occurrenceDateTime"], "resource_raw": i}
             for k, i in enumerate(reversed(imms))]
     assert [(g["name"], g["count"]) for g in immunization_list(rows)] == [("MMR II (Sởi – Quai bị – Rubella)", 2)]
+
+
+def test_scientific_notation_viral_load_is_a_number():
+    # BV Y Dược Sài Gòn 17/07/2023: "HBV tải lượng real-time PCR 9.2E+5 IU/mL"
+    doc = _doc(lab_results=[{"name": "HBV tải lượng real-time PCR", "value": "9.2E+5", "unit": "IU/mL"}])
+    norm = normalize(doc, MEMBER, today=date(2026, 11, 21))
+    assert norm.labs[0].number == 920000 and not any("không đọc được thành số" in w.text for w in norm.warnings)

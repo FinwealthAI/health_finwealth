@@ -14,7 +14,8 @@ def ob(name, value=None, unit=None, code=None, note=None, date="2026-01-01", cat
 
 
 @pytest.mark.parametrize("names,expected", [
-    (["HBV DNA (Quant)", "HBV DNA (tải lượng virus viêm gan B, Real-time PCR)"], "hbv-dna"),
+    (["HBV DNA (Quant)", "HBV DNA (tải lượng virus viêm gan B, Real-time PCR)", "HBV tải lượng real-time PCR",
+      "HBV - DNA (định lượng Taqman)"], "hbv-dna"),
     (["HEP B S AB", "HBsAb (Kháng thể VGSV B)", "Anti HBs", "HBsAb định lượng"], "hbsab"),
     (["HEP B S AG", "HBsAg (Kháng nguyên VGSV B)", "HBsAg miễn dịch tự động", "HBsAg (miễn dịch)"], "hbsag"),
     (["HCV ANTIBODY", "HEP C AB", "Anti-HCV (quick test)", "HCV Ab miễn dịch tự động"], "hcv-ab"),

@@ -128,7 +128,8 @@ ANALYTES: list[Analyte] = [
     A("hbeag", "HBeAg", (), ("hbeag", "hep b e ag", "hbeag mien dich tu dong")),
     A("hcv-ab", "Anti-HCV", {"16128-1"}, ("anti-hcv", "anti hcv", "hcv ab", "hcv antibody", "hep c ab", "hcv ab mien dich tu dong")),
     A("hbv-dna", "HBV DNA (tải lượng virus viêm gan B)", (),
-      ("hbv dna", "hbv-dna", "hbv dna quant", "tai luong virus viem gan b", "hbv do tai luong"),
+      ("hbv dna", "hbv-dna", "hbv dna quant", "tai luong virus viem gan b", "hbv do tai luong", "hbv tai luong",
+       "hbv tai luong real-time pcr", "tai luong hbv", "tai luong virus hbv"),
       factors=VIRAL_HBV),
     # ---- nước tiểu (que thử)
     A("u-sg", "Tỷ trọng nước tiểu", (), ("s.g", "sg", "ty trong", "sp grav", "specific gravity", "ty trong nuoc tieu"), "urine"),
