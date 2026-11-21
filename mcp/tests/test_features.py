@@ -394,6 +394,18 @@ def test_practitioners_grouped_by_hospital():
                           g("C", "BV Hùng Vương", "2022-11-26"), g("D", "Bệnh viện Nhi Đồng 1", "2026-11-07")])
     assert [s["name"] for s in secs] == ["Bệnh viện Nhi Đồng 1", "Bệnh viện Hùng Vương", "Chưa rõ nơi làm việc"]
     assert [x["name"] for x in secs[1]["items"]] == ["A", "C"]
+    # cùng hệ thống, khác chi nhánh / loại hình → một nhóm
+    tam_anh = ["Phòng khám Đa khoa Tâm Anh Quận 7", "Bệnh viện Đa khoa Tâm Anh",
+               "Bệnh viện Đa khoa Tâm Anh TP. Hồ Chí Minh — Trung tâm xét nghiệm",
+               "Bệnh viện Đa khoa Tâm Anh - Quận 7 (Phòng khám Đa khoa Tâm Anh Quận 7)"]
+    assert {P.hospital_key(x) for x in tam_anh} == {"tam anh"}
+    assert P.hospital_key("VNVC Đồng Nai") == P.hospital_key("VNVC")
+    assert P.hospital_key("Bệnh viện Đa khoa Hồng Hưng") == P.hospital_key("BỆNH VIỆN ĐA KHOA HỒNG HƯNG")
+    assert P.hospital_key("Bệnh viện Nhi Đồng 1") == "nhi dong 1"
+    assert P.hospital_key("Bệnh viện Hùng Vương") != P.hospital_key("Bệnh viện Nhi Đồng 1")
+    secs = P.by_hospital([g("X", tam_anh[0], "2026-11-03"), g("Y", tam_anh[1], "2026-06-30"), g("Z", tam_anh[0], "2026-02-02")])
+    assert len(secs) == 1 and secs[0]["name"] == "Bệnh viện Đa khoa Tâm Anh"
+    assert secs[0]["branches"] == ["Phòng khám Đa khoa Tâm Anh Quận 7"]
 
 
 def test_qualitative_series_get_a_timeline_strip():

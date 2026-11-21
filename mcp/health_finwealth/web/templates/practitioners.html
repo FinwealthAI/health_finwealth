@@ -22,6 +22,7 @@
 {% for sec in sections %}
 <section class="hosp" id="{{ sec.anchor }}">
 <h2 class="hosp-h">{{ icon('hospital') }} {{ sec.name }} <span class="small muted">{{ sec['items']|length }} người{% if sec.last %} · khám gần nhất {{ sec.last|dmy }}{% endif %}</span></h2>
+{% if sec.branches %}<p class="small muted" style="margin:-4px 0 8px">Gồm cả: {{ sec.branches|join(' · ') }}</p>{% endif %}
 <div class="grid">
 {% for g in sec['items'] %}
   {% set i = g.info %}

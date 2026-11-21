@@ -217,19 +217,36 @@ def hospital_name(facility: str | None) -> str | None:
     return n or facility.strip()
 
 
+# loại hình đứng đầu tên (bỏ để gom chi nhánh cùng hệ thống) và địa danh chi nhánh đứng cuối tên
+_KIND = re.compile(r"^(benh vien|bv|phong kham|pkdk|pk|da khoa|dk|quoc te|chuyen khoa|he thong y te)\b\s*")
+_PLACE = re.compile(r"\s*\b(quan|q)\s*\d+$|\s*\b(tp|thanh pho)?\s*(hcm|ho chi minh|ha noi|da nang|dong nai|binh duong)$")
+
+
 def hospital_key(facility: str | None) -> str | None:
+    """Khoá gom theo HỆ THỐNG: 'Phòng khám Đa khoa Tâm Anh Quận 7' = 'Bệnh viện Đa khoa Tâm Anh TP. Hồ Chí Minh' =
+    'tam anh'; 'VNVC Đồng Nai' = 'VNVC'; 'BV Hùng Vương' = 'Bệnh viện Hùng Vương (128 Hồng Bàng…)'."""
     n = hospital_name(facility)
     if not n:
         return None
-    k = compact.fold(n)
-    k = re.sub(r"^(bv|benh vien)\s+(da khoa\s+|dk\s+)?", "bv ", k)
-    k = re.sub(r"^(pk|phong kham)\s+(da khoa\s+|dk\s+)?", "pk ", k)
-    return " ".join(re.sub(r"[.,;:]", " ", k).split())
+    k = " ".join(re.sub(r"[.,;:]", " ", compact.fold(n)).split())
+    while (k2 := _KIND.sub("", k)) != k and k2:
+        k = k2
+    # cơ sở công theo địa phương (Trung tâm Y tế Dự phòng Đồng Nai, Trạm Y tế …): địa danh LÀ tên, không bỏ
+    while not k.startswith(("trung tam y te", "tram y te", "so y te")) and (k2 := _PLACE.sub("", k).strip()) != k and k2:
+        k = k2
+    return k
+
+
+def _name_score(name: str, count: int) -> tuple:
+    """Tên hiển thị của nhóm: ưu tiên 'Bệnh viện …' (cơ sở chính) > tên đầy đủ > tên viết tắt; không kèm địa danh."""
+    f = compact.fold(name)
+    return (f.startswith("benh vien"), not f.startswith(("bv ", "pk ")), not _PLACE.search(f), count, -len(name))
 
 
 def by_hospital(groups: list[dict]) -> list[dict]:
-    """Danh bạ chia theo nơi làm việc chính (nơi khám nhiều nhất nếu chưa nhập). Nhóm có lần khám gần nhất lên trước,
-    'Chưa rõ nơi làm việc' cuối; trong nhóm giữ thứ tự sẵn có (yêu thích → khám gần nhất)."""
+    """Danh bạ chia theo hệ thống bệnh viện / phòng khám (gộp các chi nhánh) — theo nơi làm việc chính, hoặc nơi khám
+    nhiều nhất nếu chưa nhập. Nhóm có lần khám gần nhất lên trước, 'Chưa rõ nơi làm việc' cuối; trong nhóm giữ thứ tự
+    sẵn có (yêu thích → khám gần nhất)."""
     sections: dict[str, dict] = {}
     for g in groups:
         k = hospital_key(g.get("facility")) or ""
@@ -240,10 +257,11 @@ def by_hospital(groups: list[dict]) -> list[dict]:
         sec["last"] = max(sec["last"], g.get("last_visit") or "")
     out = []
     for sec in sections.values():
-        sec["name"] = (max(sec["names"].most_common(), key=lambda x: (not compact.fold(x[0]).startswith(("bv ", "pk ")), x[1], len(x[0])))[0]
-                       if sec["names"] else "Chưa rõ nơi làm việc")
+        ranked = sorted(sec["names"].items(), key=lambda x: _name_score(*x), reverse=True)
+        sec["name"] = ranked[0][0] if ranked else "Chưa rõ nơi làm việc"
+        seen = {compact.fold(sec["name"])}
+        sec["branches"] = [n for n, _ in ranked[1:] if not (compact.fold(n) in seen or seen.add(compact.fold(n)))]
         sec["anchor"] = "bv-" + group_id(sec["key"] or "-")
-        sec["favorites"] = sum(1 for g in sec["items"] if g["favorite"])
         out.append(sec)
     out.sort(key=lambda s: s["last"], reverse=True)
     out.sort(key=lambda s: not s["key"])
