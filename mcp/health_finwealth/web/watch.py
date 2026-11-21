@@ -10,6 +10,7 @@ Ngưỡng lấy theo thứ tự (và giao diện luôn ghi rõ lấy từ đâu)
 from __future__ import annotations
 
 from datetime import date
+from urllib.parse import quote
 
 from .. import compact
 
@@ -167,16 +168,26 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
                           + (", đang xấu đi" if (x.get("delta") or {}).get("dir") == "worse" else "") + ")" for x in xs)
 
     def href(xs: list[dict]) -> str:
-        return lab + xs[0]["key"] if len(xs) == 1 else lab.rstrip("/")
+        return lab + quote(xs[0]["key"], safe="") if len(xs) == 1 else lab.rstrip("/")
+
+    def names_n(xs: list[dict], n: int = 4) -> str:
+        return names(xs[:n]) + (f" và {len(xs) - n} chỉ số khác" if len(xs) > n else "")
+    # xét nghiệm ngoài nhóm chỉ số chính mà phiếu đánh dấu ngoài ngưỡng (tiểu cầu, men gan, M2BPGi…)
+    notable = view.get("notable") or []
+    lab_recent = [x for x in notable if not x.get("stale")]
+    lab_old = [x for x in notable if x.get("stale")]
     if out_recent:
         reasons.append({"sev": "critical", "icon": "alert", "href": href(out_recent),
                         "text": f"Ngoài ngưỡng: {names(out_recent)}"})
+    if lab_recent:
+        reasons.append({"sev": "warning", "icon": "flask", "href": href(lab_recent),
+                        "text": f"Xét nghiệm ngoài ngưỡng trên phiếu: {names_n(lab_recent)}"})
     if border:
         reasons.append({"sev": "warning", "icon": "activity", "href": href(border),
                         "text": f"Giáp ngưỡng: {names(border)}"})
-    if out_old:
-        reasons.append({"sev": "warning", "icon": "clock", "href": href(out_old),
-                        "text": f"Ngoài ngưỡng ở lần đo cũ: {names(out_old)} — nên đo lại"})
+    if out_old or lab_old:
+        reasons.append({"sev": "warning", "icon": "clock", "href": href(out_old + lab_old),
+                        "text": f"Ngoài ngưỡng ở lần đo cũ: {names_n(out_old + lab_old)} — nên đo lại"})
 
     mine = [i for s in (doses or {}).get("slots", []) for i in s["items"] if i.get("member_id") == m["id"]]
     late = [i for i in mine if i.get("late")]
@@ -187,7 +198,7 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     for a in [a for a in view.get("appointments") or [] if a["date"] <= soon][:2]:
         reasons.append({"sev": "info", "icon": "calendar", "text": f"Lịch hẹn {_dmy(a['date'])}: {a['what']}"})
 
-    dates = [x["date"] for x in metrics if x.get("date")] + list(view.get("visit_dates") or [])
+    dates = [x["date"] for x in metrics + notable if x.get("date")] + list(view.get("visit_dates") or [])
     last = max(dates) if dates else None
     age = days_since(last, today)
     stale_all = age is not None and age > STALE_DAYS
@@ -197,11 +208,11 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
 
     if out_recent:
         level = "critical"
-    elif border or out_old or late:
+    elif border or out_old or late or lab_recent or lab_old:
         level = "warning"
     elif stale_all:
         level = "stale"
-    elif not metrics:
+    elif not metrics and not notable:
         level = "unknown"
     else:
         level = "good"
@@ -209,8 +220,10 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
         reasons.insert(0, {"sev": "good", "icon": "check",
                            "text": "Các chỉ số đo gần nhất đều trong ngưỡng"})
     label, icon, rank = STATUS[level]
-    # ô chỉ số: ngoài ngưỡng trước, rồi giáp ngưỡng, rồi phần còn lại (giữ thứ tự KEY_METRICS trong cùng mức)
-    tiles = sorted(metrics, key=lambda x: {"out": 0, "borderline": 1}.get(x.get("level") or "", 2))
+    # ô chỉ số — điều đáng chú ý LÊN ĐẦU: chỉ số chính ngoài ngưỡng (mới), xét nghiệm khác ngoài ngưỡng trên phiếu (mới,
+    # quan trọng trước), giáp ngưỡng, ngoài ngưỡng ở lần đo cũ, rồi phần còn lại (giữ thứ tự KEY_METRICS trong cùng mức)
+    rest = [x for x in metrics if x not in out_recent + border + out_old]
+    tiles = out_recent + lab_recent + border + out_old + lab_old + rest
     return {"level": level, "label": label, "icon": icon, "rank": rank, "reasons": reasons, "tiles": tiles,
             "last": last, "late_doses": len(late), "doses_today": len(mine),
             "taken_today": sum(1 for i in mine if i.get("taken"))}

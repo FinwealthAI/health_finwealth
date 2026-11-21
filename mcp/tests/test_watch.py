@@ -142,7 +142,8 @@ def test_late_doses_and_appointments_become_reasons():
 
 def test_home_puts_people_needing_attention_first_with_fixed_colors(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "t.db")
-    items = asyncio.run(dashboard.build(FakeRecords(ROWS), dashboard.default_layout(), "nha_a", MEMBERS, today=TODAY))
+    items = asyncio.run(dashboard.build(FakeRecords(ROWS), dashboard.tracking_layout() + dashboard.default_layout(),
+                                        "nha_a", MEMBERS, today=TODAY))
     assert items[0]["kind"] == "members"
     cards = items[0]["data"]["cards"]
     assert [c["v"]["member"]["id"] for c in cards] == ["binh", "tania", "an", "lan"]       # cần chú ý → … → ổn định
@@ -151,8 +152,30 @@ def test_home_puts_people_needing_attention_first_with_fixed_colors(tmp_path, mo
     stats = next(i for i in items if i["kind"] == "stats")["data"]
     assert (stats["attention"], stats["watching"]) == (1, 1)
     from health_finwealth.web.app import templates
-    html = templates.get_template("home.html").render(widgets=items, members=MEMBERS, open_claims=[], drafts=[], edit=False,
-                                                      user="nha_a", path="/")
+    html = templates.get_template("tracking.html").render(widgets=items[:1], members=MEMBERS, user="nha_a", path="/theo-doi")
+    home = templates.get_template("home.html").render(widgets=items[1:], members=MEMBERS, open_claims=[], drafts=[],
+                                                      edit=False, user="nha_a", path="/")
+    assert 'id="thanh-vien"' not in home and 'href="/theo-doi"' in home          # Tổng quan chỉ còn link sang trang riêng
+    assert 'aria-current="page"' in html and html.count('href="/theo-doi"') >= 2  # mục menu "Theo dõi" đang chọn
     assert html.index("Nguyễn Văn Bình") < html.index("Tania Harris") < html.index("Trần Thị Lan")
     assert "Theo dõi từng người" in html and "1 cần chú ý" in html and "nên đo lại" in html
     assert 'class="sparkb"' in html and 'class="rbar"' in html and "Béo phì" not in html
+
+
+def test_flagged_labs_outside_key_metrics_go_first_and_change_status():
+    # Lệ Ảnh 08/08/2026: huyết áp, đường huyết… trong ngưỡng nhưng tiểu cầu thấp, M2BPGi cao trên phiếu
+    def lab(rid, name, v, unit, interp, day="2026-08-08"):
+        raw = {"resourceType": "Observation", "code": {"text": name}, "valueQuantity": {"value": v, "unit": unit},
+               "interpretation": [{"text": interp}], "category": [{"coding": [{"code": "laboratory"}]}]}
+        return {"source_id": "s3", "source_resource_id": rid, "sort_date": day, "resource_raw": raw}
+    rows = {**ROWS, "Observation": ROWS["Observation"] + [
+        lab("p1", "PLT", 103, "10^3/ul", "Thấp"), lab("p2", "M2BPGi (Mac-2 Binding Protein Glycosylation Isomer)", 2.04, "COI", "Cao"),
+        lab("p3", "MPV", 12.5, "fl", "Cao"),                                     # chỉ số phụ → không lên thẻ
+        lab("p4", "Anti HBs", 1000, "mIU/mL", "Cao")]}                          # kháng thể cao là tốt → bỏ
+    lan = next(m for m in MEMBERS if m["id"] == "lan")
+    v = asyncio.run(member_view(FakeRecords(rows), lan))
+    assert [x["label"] for x in v["notable"]] == ["Tiểu cầu (PLT)", "M2BPGi"]
+    w = watch.member_status(v, None, TODAY)
+    assert w["level"] == "warning" and [x["label"] for x in w["tiles"][:2]] == ["Tiểu cầu (PLT)", "M2BPGi"]
+    assert any(r["text"].startswith("Xét nghiệm ngoài ngưỡng trên phiếu: Tiểu cầu (PLT) (thấp)") for r in w["reasons"])
+    assert not any("đều trong ngưỡng" in r["text"] for r in w["reasons"])

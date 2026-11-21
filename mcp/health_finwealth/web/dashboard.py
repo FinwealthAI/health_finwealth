@@ -48,10 +48,12 @@ WIDGETS: dict[str, Kind] = {
 }
 WIDTHS = ("1", "2", "full")
 MAX_WIDGETS = 24
-# Theo dõi từng người đứng ĐẦU: đó là việc chính của trang. "Chỉ số ngoài ngưỡng" không còn trong mặc định —
-# thẻ từng người đã nêu rõ chỉ số nào, của ai (vẫn thêm lại được trong chế độ tuỳ chỉnh).
-DEFAULT_LAYOUT = [("members", "full"), ("stats", "full"), ("meds_today", "1"), ("appointments", "1"), ("claims", "1"),
+# "Theo dõi từng người" có TRANG RIÊNG (/theo-doi, mục menu "Theo dõi") — không nằm trên bảng Tổng quan nữa
+# (bố cục đã lưu có ô này cũng được lọc bỏ khi đọc). Tổng quan bắt đầu bằng số liệu nhanh của cả nhà.
+OWN_PAGE = {"members"}
+DEFAULT_LAYOUT = [("stats", "full"), ("meds_today", "1"), ("appointments", "1"), ("claims", "1"),
                   ("visits_chart", "2"), ("recent_visits", "1")]
+TRACKING_LAYOUT = [("members", "full")]
 
 
 def new_widget(kind: str, member: str | None = None, test: str | None = None, w: str | None = None,
@@ -72,10 +74,16 @@ def default_layout() -> list[dict]:
     return [new_widget(k, w=w, wid=f"d{i + 1}") for i, (k, w) in enumerate(DEFAULT_LAYOUT)]
 
 
+def tracking_layout() -> list[dict]:
+    """Trang Theo dõi từng người: một ô đầy chiều ngang."""
+    return [new_widget(k, w=w, wid=f"t{i + 1}") for i, (k, w) in enumerate(TRACKING_LAYOUT)]
+
+
 def sanitize(layout) -> list[dict]:
     out, seen = [], set()
     for x in layout if isinstance(layout, list) else []:
-        if not isinstance(x, dict) or x.get("kind") not in WIDGETS or not isinstance(x.get("id"), str) or x["id"] in seen:
+        if not isinstance(x, dict) or x.get("kind") not in WIDGETS or x.get("kind") in OWN_PAGE \
+                or not isinstance(x.get("id"), str) or x["id"] in seen:
             continue
         if WIDGETS[x["kind"]].scope == "member" and not x.get("member"):
             continue

@@ -11,10 +11,12 @@
 </head>
 <body>
 {% if user %}
-{% set on_home = path == '/' or path.startswith('/thanh-vien') %}
+{% set on_home = path == '/' %}
+{% set on_track = path.startswith('/theo-doi') or path.startswith('/thanh-vien') %}
 {% set on_more = path.startswith('/khac') or path.startswith('/nguoi-dung') %}
 {% set nav = [
   ('/', 'dashboard', 'Tổng quan', on_home),
+  ('/theo-doi', 'users', 'Theo dõi', on_track),
   ('/nhap-phieu', 'file-plus', 'Nhập hồ sơ', path.startswith('/nhap-phieu') or path.startswith('/nguon') or path.startswith('/ban-ghi')),
   ('/nhac-thuoc', 'pill', 'Uống thuốc', path.startswith('/nhac-thuoc')),
   ('/boi-thuong', 'receipt', 'Bồi thường', path.startswith('/boi-thuong')),
@@ -29,7 +31,7 @@
   <form method="post" action="/dang-xuat"><button class="linkbtn" title="Đăng xuất {{ user }}">{{ icon('logout') }}<span class="hide-sm">Đăng xuất</span></button></form>
 </header>
 <nav class="tabbar" aria-label="Chính">
-  {% for href, ic, label, on in nav if href in ('/', '/nhap-phieu', '/nhac-thuoc', '/boi-thuong', '/khac') %}
+  {% for href, ic, label, on in nav if href in ('/', '/theo-doi', '/nhap-phieu', '/nhac-thuoc', '/boi-thuong', '/khac') %}
   <a href="{{ href }}" class="{{ 'on' if on or (href == '/khac' and path.startswith('/bac-si')) }}">{{ icon(ic) }}<span>{{ label }}</span></a>
   {% endfor %}
 </nav>

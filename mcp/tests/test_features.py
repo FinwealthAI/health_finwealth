@@ -263,7 +263,10 @@ def test_suggestions_need_diagnosis_and_prescription_and_skip_covered():
 # ------------------------------------------------------------------ bảng điều khiển
 def test_dashboard_layout_operations():
     lay = dashboard.default_layout()
-    assert [w["kind"] for w in lay][:2] == ["members", "stats"]        # theo dõi từng người đứng đầu
+    assert [w["kind"] for w in lay][:2] == ["stats", "meds_today"]     # Tổng quan mở đầu bằng số liệu nhanh
+    assert "members" not in [w["kind"] for w in lay]                   # theo dõi từng người có trang riêng /theo-doi
+    assert [w["kind"] for w in dashboard.tracking_layout()] == ["members"]
+    assert dashboard.sanitize([{"id": "old", "kind": "members", "w": "full"}]) == []   # bố cục cũ đã lưu: bỏ ô này
     lay = dashboard.apply(lay, "add", {"kind": "chart", "member": "m1"})
     new = lay[-1]["id"]
     assert lay[-1]["w"] == "2"
@@ -310,7 +313,7 @@ def test_dashboard_builds_every_widget_kind(tmp_path, monkeypatch):
                                                        "referenceRange": [{"text": "3,9 - 6,4"}]}, d)
                             for i, (v, d) in enumerate([(7.2, "2026-05-02"), (8.4, "2026-11-12")])]
     members = [{"id": "m1", "name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "source_ids": ["s1"], "age": 66, "gender": "male"}]
-    layout = dashboard.default_layout() + [dashboard.new_widget(k, "m1") for k, w in dashboard.WIDGETS.items() if w.scope == "member"] + \
+    layout = dashboard.default_layout() + dashboard.tracking_layout() + [dashboard.new_widget(k, "m1") for k, w in dashboard.WIDGETS.items() if w.scope == "member"] + \
         [dashboard.new_widget("allergies"), dashboard.new_widget("abnormal"), dashboard.new_widget("metrics", "gone")]
     items = asyncio.run(dashboard.build(FakeRecords(rows), layout, "nha_a", members, today=TODAY))
     by = {it["kind"]: it for it in items if not it["error"]}

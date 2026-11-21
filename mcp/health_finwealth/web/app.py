@@ -224,6 +224,12 @@ def build(settings: Settings):
         return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=open_claims,
                       drafts=importer.list_drafts(ctx.user), edit=request.query_params.get("sua") == "1")
 
+    async def tracking_page(request: Request, ctx: Ctx) -> Response:
+        """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan)."""
+        members = await ctx.records.members()
+        widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members)
+        return render(request, "tracking.html", ctx, widgets=widgets, members=members)
+
     async def dashboard_post(request: Request, ctx: Ctx) -> Response:
         f = await request.form()
         form = {k: str(v) for k, v in f.items()}
@@ -838,6 +844,7 @@ def build(settings: Settings):
     for path, handler, methods in [
         ("/", home, ("GET",)),
         ("/bang-dieu-khien", dashboard_post, ("POST",)),
+        ("/theo-doi", tracking_page, ("GET",)),
         ("/thanh-vien/{mid}", member_page, ("GET",)),
         ("/thanh-vien/{mid}/tien-su", member_history, ("GET",)),
         ("/bac-si", practitioners_page, ("GET", "POST")),

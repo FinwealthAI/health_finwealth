@@ -175,7 +175,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             last.get("value"), dict) else "")
         age = watch.days_since(last.get("date"), today_d)
         level = watch.LEVEL.get(a["status"]) if a["status"] else None
-        metrics.append({"label": label, "key": analytes.key(last), "about": analyte_about.about(last),
+        metrics.append({"label": label, "key": analytes.key(last), "about": analyte_about.about(last), "kind": "key",
                         "value": value_text(last.get("value")), "date": last.get("date"),
                         "ref": last.get("reference_range"), "trend": trend,
                         "flag": level == "out",
@@ -187,7 +187,8 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
                         "age_days": age, "stale": age is not None and age > watch.STALE_DAYS,
                         "sparkg": charts.spark(nums, a["lo"], a["hi"]),
                         "rangebar": charts.range_bar(num, a["lo"], a["hi"]) if len(nums) < 2 else None})
-    meds = [x for x in (compact.medication(r) for r in med_rows) if x.get("status") in MED_ACTIVE]
+    notable = notable_labs(observations, {x["key"] for x in metrics}, today_d)
+    meds =[x for x in (compact.medication(r) for r in med_rows) if x.get("status") in MED_ACTIVE]
     conds = [compact.condition(r) for r in cond_rows]
     today = date.today().isoformat()
     appts = []
@@ -220,12 +221,83 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
                                                      if c.get("clinical_status") == "active" and c.get("name"))],
             "appointments": appts[:5], "encounters": encounters,
-            "abnormal": [x for x in metrics if x["flag"]],
+            "notable": notable,
+            "abnormal": [x for x in metrics if x["flag"]] + [x for x in notable if not x["stale"]],
             "allergies": allergies, "active_allergies": [a for a in allergies if a["active"]],
             "immunizations": immunization_list(imm_rows),
             "visit_dates": sorted(d for d, _ in all_visits if d),
             "counts": {"Observation": len(obs_rows), "MedicationRequest": len(med_rows), "Encounter": len(all_visits),
                        "Condition": len(conds), "AllergyIntolerance": len(alg_rows), "Immunization": len(imm_rows)}}
+
+
+# ---- chỉ số đáng chú ý NGOÀI nhóm chỉ số chính: lần đo gần nhất bị phiếu đánh dấu (H/L, ngoài khoảng tham chiếu)
+# chỉ số phụ của công thức máu / que thử nước tiểu: lệch nhẹ thường không có ý nghĩa riêng → không đưa lên thẻ
+MINOR = {"mpv", "pdw", "pct-plt", "p-lcr", "rdw-cv", "rdw-sd", "mch", "mchc", "mono-pct", "mono-abs", "baso-pct",
+         "baso-abs", "ig-pct", "ig-abs", "nrbc-pct", "nrbc-abs", "u-sg", "u-ph", "u-ubg", "u-asc"}
+GOOD_WHEN_HIGH = {"hbsab", "hdl", "egfr"}          # cao là tốt (kháng thể bảo vệ, HDL) → "Cao" không phải điều đáng lo
+# quan trọng hơn → lên trước (cùng mức độ mới / cũ)
+IMPORTANT = ["hbv-dna", "hbsag", "hcv-ab", "alt", "ast", "ggt", "plt", "hgb", "wbc", "neut-abs", "neut-pct", "egfr",
+             "creat", "urea", "k", "na", "ca", "tsh", "ft4", "crp", "hs-crp", "afp", "psa", "uric", "vitd", "rbc", "hct"]
+# xét nghiệm ngoài danh mục chuẩn (khoá = tên bỏ dấu): quan trọng → xếp ngay sau mục IMPORTANT có số thứ tự gần nhất
+IMPORTANT_NAMES = {"m2bpgi": 6.5, "fev1/fvc": 11.5, "fev1 (": 11.6}
+# phụ: bản đo lại sau thuốc giãn phế quản, chỉ số hô hấp ký phụ, creatinin niệu (chỉ là mẫu số để tính tỷ lệ)
+MINOR_NAMES = re.compile(r"sau dan phe quan|^fef|^svc|^fvc|^pefr|fev1/svc|creatinin (nieu|nuoc tieu)")
+POSITIVE = re.compile(r"^(pos|positive|duong tinh|reactive|phan ung)")
+
+
+def _short(name: str | None) -> str:
+    """'M2BPGi (Mac-2 Binding Protein …)' → 'M2BPGi' cho ô chỉ số nhỏ."""
+    n = (name or "?").split(" — ")[0]
+    return n.split(" (")[0] if len(n) > 24 and " (" in n else n
+
+
+def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date) -> list[dict]:
+    """Ô chỉ số cho các xét nghiệm có lần đo GẦN NHẤT ngoài ngưỡng theo phiếu (không thuộc nhóm chỉ số chính),
+    xếp: mới trước cũ, quan trọng trước, rồi theo ngày. Mỗi cặp %/số lượng (vd bạch cầu ái toan % và #) chỉ giữ một."""
+    by_key: dict[str, list[dict]] = {}
+    for o in observations:                                   # mới → cũ
+        if o.get("category") != "vital-signs":
+            by_key.setdefault(analytes.key(o), []).append(o)
+    out = []
+    for key, series in by_key.items():
+        last = series[0]
+        if key in skip_keys or key in MINOR or MINOR_NAMES.search(key) or not is_flagged(last):
+            continue
+        if key.endswith("-pct") and key[:-4] + "-abs" in by_key:     # phiếu có số lượng tuyệt đối → bỏ dạng %
+            continue
+        conv = series_numbers(series)
+        num = conv[0]
+        a = watch.assess(key, last, number(last.get("value")), last.get("reference_range"), parse_ref)
+        if key in GOOD_WHEN_HIGH and a["status"] == "high":
+            continue
+        status = a["status"] or "abnormal"
+        if num is None and isinstance(last.get("value"), str):
+            status_label = "Dương tính" if POSITIVE.match(compact.fold(last["value"])) else "Bất thường"
+        else:
+            status_label = watch.label_for(key, status)
+        nums = [n for n in reversed(conv[:12]) if n is not None]
+        prev = next(((o, x) for o, x in zip(series[1:], conv[1:]) if x is not None), (None, None))
+        unit = (last.get("value") or {}).get("unit") or "" if isinstance(last.get("value"), dict) else ""
+        age = watch.days_since(last.get("date"), today_d)
+        out.append({"label": _short(analytes.display_name(last)), "key": key, "kind": "lab",
+                    "about": analyte_about.about(last), "value": value_text(last.get("value")), "date": last.get("date"),
+                    "ref": last.get("reference_range"), "flag": True, "count": len(series),
+                    "status": status, "status_label": status_label, "level": "out",
+                    "basis": a["basis"] or "phieu", "basis_text": a["basis_text"] or "đánh giá trên phiếu",
+                    "delta": watch.delta(num, prev[1], (prev[0] or {}).get("date"), a["lo"], a["hi"], unit),
+                    "age_days": age, "stale": age is not None and age > watch.STALE_DAYS,
+                    "sparkg": charts.spark(nums, a["lo"], a["hi"]),
+                    "rangebar": charts.range_bar(num, a["lo"], a["hi"]) if len(nums) < 2 else None,
+                    "spark": sparkline_points(nums), "trend": ""})
+    rank: dict[str, float] = {k: i for i, k in enumerate(IMPORTANT)}
+
+    def order(x: dict) -> tuple:
+        k = x["key"]
+        r = rank.get(k, next((v for p, v in IMPORTANT_NAMES.items() if k.startswith(p)), None))
+        return x["stale"], 0 if r is not None else (1 if analytes.BY_ID.get(k) else 2), r or 0
+    out.sort(key=lambda x: x["date"] or "", reverse=True)
+    out.sort(key=order)
+    return out
 
 
 def _unique(names) -> list[str]:

@@ -30,7 +30,7 @@
   <input type="hidden" name="action" value="add">
   <div class="fields">
     <div><label for="add-kind">Loại ô</label><select id="add-kind" name="kind">
-      <optgroup label="Cả nhà">{% for k, w in WIDGETS.items() if w.scope == 'family' %}<option value="{{ k }}">{{ w.title }} — {{ w.desc }}</option>{% endfor %}</optgroup>
+      <optgroup label="Cả nhà">{% for k, w in WIDGETS.items() if w.scope == 'family' and k != 'members' %}<option value="{{ k }}">{{ w.title }} — {{ w.desc }}</option>{% endfor %}</optgroup>
       <optgroup label="Một thành viên">{% for k, w in WIDGETS.items() if w.scope == 'member' %}<option value="{{ k }}">{{ w.title }} — {{ w.desc }}</option>{% endfor %}</optgroup>
     </select></div>
     <div><label for="add-member">Thành viên (cho ô của một người)</label><select id="add-member" name="member">

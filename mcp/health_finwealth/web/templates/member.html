@@ -3,7 +3,7 @@
 {% import "_widgets.html" as wd %}
 {% block title %}{{ m.name }} · {{ APP_NAME }}{% endblock %}
 {% block main %}
-<a class="crumb" href="/">{{ icon('back') }} Tổng quan</a>
+<a class="crumb" href="/theo-doi">{{ icon('back') }} Theo dõi từng người</a>
 <div class="page-h">
   <span class="avatar lg">{{ (m.name|short_name)[:1] }}</span>
   <div style="flex:1;min-width:200px"><h1 style="margin:0">{{ m.name }}</h1>

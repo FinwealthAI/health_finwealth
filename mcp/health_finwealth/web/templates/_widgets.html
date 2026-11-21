@@ -142,11 +142,11 @@
 
   {% elif k == 'stats' %}
   <div class="kpis">
-    <a class="kpi" href="#thanh-vien"><span class="chip-ic">{{ icon('users') }}</span><div class="body">
+    <a class="kpi" href="/theo-doi"><span class="chip-ic">{{ icon('users') }}</span><div class="body">
       <div class="lbl">Thành viên</div><div class="val">{{ d.members }}</div><div class="sub">trong tài khoản này</div></div></a>
     <div class="kpi"><span class="chip-ic info">{{ icon('hospital') }}</span><div class="body">
       <div class="lbl">Lần khám 12 tháng qua</div><div class="val">{{ d.visits }}</div>{{ ch.spark(d.visits_spark) }}</div></div>
-    <a class="kpi" href="#thanh-vien"><span class="chip-ic {{ 'warn' if d.attention else 'amber' if d.watching else 'ok' }}">{{ icon('activity') }}</span><div class="body">
+    <a class="kpi" href="/theo-doi"><span class="chip-ic {{ 'warn' if d.attention else 'amber' if d.watching else 'ok' }}">{{ icon('activity') }}</span><div class="body">
       <div class="lbl">Cần chú ý</div><div class="val">{{ d.attention }}<span class="muted" style="font-size:16px"> người</span></div>
       {% if d.attention %}<div class="status bad">{{ icon('alert') }} Có chỉ số ngoài ngưỡng</div>
       {% elif d.watching %}<div class="status warn">{{ icon('activity') }} {{ d.watching }} người nên theo dõi</div>

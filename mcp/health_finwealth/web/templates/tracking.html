@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_widgets.html" import render_widget %}
+{% block title %}Theo dõi từng người · {{ APP_NAME }}{% endblock %}
+{% block main %}
+<div class="dash">
+  {% for it in widgets %}{{ render_widget(it, False, members) }}{% endfor %}
+</div>
+<p class="small muted" style="margin-top:20px">{{ icon('info') }} Chỉ số đáng chú ý (ngoài ngưỡng trên phiếu) được xếp lên đầu mỗi thẻ.
+  Số liệu để theo dõi, không thay chẩn đoán của bác sĩ.</p>
+{% endblock %}
