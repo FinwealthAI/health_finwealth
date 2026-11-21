@@ -6,9 +6,11 @@ ngưỡng tham chiếu, trạng thái). KHÔNG trả địa chỉ, số điện 
 from __future__ import annotations
 
 import unicodedata
+from functools import lru_cache
 from typing import Any, Callable
 
 
+@lru_cache(maxsize=65536)   # hàm thuần, gọi hàng chục nghìn lần mỗi trang với cùng vài trăm tên xét nghiệm
 def fold(text: str | None) -> str:
     """Chuẩn hoá để so khớp: bỏ dấu tiếng Việt, chữ thường, gộp khoảng trắng."""
     if not text:

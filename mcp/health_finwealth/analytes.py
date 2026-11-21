@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from . import labvalues
 from .compact import fold
@@ -250,6 +251,7 @@ def norm_unit(unit: str | None) -> str:
     return {"umol/l": "umol/l", "mmol/l": "mmol/l", "mg/dl": "mg/dl", "k/µl": "k/ul"}.get(u, u)
 
 
+@lru_cache(maxsize=16384)
 def norm(name: str | None) -> str:
     n = fold(name)
     n = BRACKETS.sub(" ", n)
@@ -310,7 +312,25 @@ def _urine_context(o: dict) -> tuple[bool, bool]:
 
 
 def identify(o: dict) -> Analyte | None:
-    """Chỉ số chuẩn của một bản ghi đã rút gọn (compact.observation), hoặc None nếu không chắc."""
+    """Chỉ số chuẩn của một bản ghi đã rút gọn (compact.observation), hoặc None nếu không chắc.
+
+    Ghi nhớ theo ĐÚNG những gì việc nhận diện đọc (loại, tên, mã, ghi chú, đơn vị / chữ kết quả): một trang gọi hàng chục
+    nghìn lần với vài trăm bộ khác nhau. Kết quả (Analyte) bất biến nên dùng chung an toàn; khoá lạ → tính như cũ."""
+    v = o.get("value")
+    vk = ("d", v.get("unit")) if isinstance(v, dict) else ("s", v) if isinstance(v, str) else ("o", None)
+    try:
+        return _identify_key(o.get("category"), o.get("name"), o.get("code"), o.get("note"), vk)
+    except TypeError:   # giá trị không băm được (dữ liệu lạ) → không ghi nhớ
+        return _identify(o)
+
+
+@lru_cache(maxsize=16384)
+def _identify_key(category, name, code, note, vk) -> Analyte | None:
+    value = {"unit": vk[1]} if vk[0] == "d" else vk[1] if vk[0] == "s" else None
+    return _identify({"category": category, "name": name, "code": code, "note": note, "value": value})
+
+
+def _identify(o: dict) -> Analyte | None:
     if o.get("category") == "vital-signs":
         return None
     n = norm(o.get("name"))

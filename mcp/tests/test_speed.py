@@ -193,3 +193,60 @@ def test_existing_database_gets_lite_copies_once(tmp_path, monkeypatch):
         rows = conn.execute("SELECT source_id, resource_id FROM fhir_resource_lite").fetchall()
         assert [tuple(r) for r in rows] == [(sid, "d")]
         assert conn.execute("SELECT value FROM ledger_meta WHERE key='lite_v1'").fetchone()
+
+
+def test_memoized_lab_identification_gives_exactly_the_direct_result():
+    """Ghi nhớ phép nhận diện tên xét nghiệm (trang Tổng quan gọi ~15.000 lần cho vài trăm tên): kết quả phải y hệt
+    tính trực tiếp, kể cả các ca phụ thuộc đơn vị / chữ kết quả / ghi chú mẫu bệnh phẩm."""
+    from health_finwealth import analytes
+    samples = [
+        {"name": "Glucose", "value": {"value": 6.1, "unit": "mmol/L"}},
+        {"name": "Glucose", "value": "Âm tính"},                                 # que thử nước tiểu
+        {"name": "Glucose niệu", "value": {"value": 0, "unit": "mmol/L"}},
+        {"name": "RDW", "code": "788-0", "value": {"value": 45, "unit": "fL"}},    # RDW-SD ghi nhầm mã RDW-CV
+        {"name": "RDW", "code": "788-0", "value": {"value": 13, "unit": "%"}},
+        {"name": "Bạch cầu", "note": "Soi tươi dịch âm đạo", "value": "(++)"},
+        {"name": "Bạch cầu", "value": {"value": 7.2, "unit": "10^9/L"}},
+        {"name": "NEU %", "value": {"value": 60, "unit": "%"}},
+        {"name": "Huyết áp", "category": "vital-signs", "value": "129/81 mmHg"},
+        {"name": None, "code": None},
+    ]
+    for o in samples * 2:                                                       # lần 2: lấy từ bộ nhớ
+        assert analytes.identify(o) == analytes._identify(o), o
+    assert analytes.identify(samples[0]).id != analytes.identify(samples[1]).id  # cùng tên, khác loại kết quả
+    assert analytes.identify(samples[3]).id == "rdw-sd" and analytes.identify(samples[4]).id == "rdw-cv"
+
+
+def test_new_upload_shows_up_immediately_even_with_warm_caches(web):
+    """Câu hỏi "đăng tài liệu mới có bị cache không": mở hết các trang (cache đã nóng), nhập thêm một lần (ảnh phiếu
+    mới + xét nghiệm tên chưa gặp) → mọi trang thấy ngay, tải được đúng ảnh; xoá lần nhập → biến mất ngay."""
+    c, _ = web
+    store = LocalStore("nha")
+    mid = asyncio.run(HealthRecords(store).members())[0]["id"]
+    pages = ["/", "/theo-doi", f"/thanh-vien/{mid}", f"/thanh-vien/{mid}/xet-nghiem", f"/thanh-vien/{mid}/tai-lieu",
+             f"/thanh-vien/{mid}/dong-thoi-gian", f"/thanh-vien/{mid}/tien-su"]
+    for p in pages:                                                              # làm nóng mọi cache
+        assert c.get(p).status_code == 200
+    photo2 = bytes(reversed(range(256))) * 50
+    ref = {"reference": "urn:uuid:p"}
+    new = json.dumps({"resourceType": "Bundle", "type": "transaction", "entry": [
+        {"fullUrl": "urn:uuid:p", "resource": {"resourceType": "Patient", "id": "p", "name": [{"text": "Trần Văn A"}],
+                                               "birthDate": "1960-01-01"}},
+        {"fullUrl": "urn:uuid:d2", "resource": {"resourceType": "DocumentReference", "id": "d2", "subject": ref,
+                                                "date": "2026-11-20", "type": {"text": "Phiếu xét nghiệm"}, "content": [
+            {"attachment": {"contentType": "image/png", "title": "phieu-moi.png",
+                            "data": base64.b64encode(photo2).decode()}}]}},
+        {"fullUrl": "urn:uuid:o2", "resource": {"resourceType": "Observation", "id": "o2", "subject": ref,
+                                                "code": {"text": "Chỉ số Thử Nghiệm Lạ"}, "effectiveDateTime": "2026-11-20",
+                                                "valueQuantity": {"value": 42, "unit": "U/L"}}}]}).encode()
+    sid2 = asyncio.run(store.upload_bundle(new))["source_id"]
+    assert asyncio.run(HealthRecords(store).members())[0]["id"] == mid            # cùng người
+    assert "Chỉ số Thử Nghiệm Lạ" in c.get(f"/thanh-vien/{mid}/xet-nghiem").text
+    assert "phieu-moi.png" in c.get(f"/thanh-vien/{mid}/tai-lieu").text
+    assert "20/11/2026" in c.get(f"/thanh-vien/{mid}/dong-thoi-gian").text
+    r = c.get(f"/ban-ghi/{sid2}/d2/tep/0")
+    assert r.status_code == 200 and r.content == photo2                         # đúng ảnh mới, đủ từng byte
+    asyncio.run(store.delete_source(sid2))                                      # xoá lần nhập → biến mất ngay
+    assert "Chỉ số Thử Nghiệm Lạ" not in c.get(f"/thanh-vien/{mid}/xet-nghiem").text
+    assert "phieu-moi.png" not in c.get(f"/thanh-vien/{mid}/tai-lieu").text
+    assert c.get(f"/ban-ghi/{sid2}/d2/tep/0").status_code == 404
