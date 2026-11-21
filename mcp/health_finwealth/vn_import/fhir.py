@@ -73,6 +73,13 @@ def _quantity(number: float, unit: str | None, comparator: str | None = None) ->
     return q
 
 
+def _num_or_none(text: str | None) -> float | None:
+    try:
+        return float(str(text).replace(",", ".").strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: list[Path] | None = None,
                  today: date | None = None) -> dict:
     today = today or date.today()
@@ -107,7 +114,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
     # --- Encounter: lần khám chứa mọi thứ của phiếu. Hoá đơn thuần (không nội dung y khoa) KHÔNG tạo lần khám
     # riêng — nếu không, một lần đi khám (phiếu khám + hoá đơn) thành hai lần khám trên dòng thời gian.
     clinical = any([doc.diagnoses, doc.lab_results, doc.vital_signs, doc.medications, doc.imaging_or_procedures,
-                    doc.reason, doc.conclusion])
+                    doc.immunizations, doc.reason, doc.conclusion])
     cls_code, cls_label = VISIT_CLASS.get(doc.visit_kind or "ngoai_tru", ("AMB", "Ngoại trú"))
     encounter: dict[str, Any] = {
         "resourceType": "Encounter", "status": "finished",
@@ -251,6 +258,35 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
         if med.active_ingredient:
             mr["note"] = [{"text": f"Hoạt chất: {med.active_ingredient}"}]
         add(mr)
+
+    # --- Tiêm chủng: mỗi mũi một Immunization, ngày của MŨI (sổ tiêm có nhiều mũi trên một phiếu)
+    for v in doc.immunizations:
+        name = v.vaccine + (f" ({v.disease})" if v.disease else "")
+        imm: dict[str, Any] = {"resourceType": "Immunization", "status": "completed", "patient": subject,
+                               "encounter": enc_ref, "vaccineCode": _concept(name),
+                               "occurrenceDateTime": v.date or when}
+        if imm["occurrenceDateTime"] is None:
+            imm["occurrenceString"] = "không rõ ngày"
+            del imm["occurrenceDateTime"]
+        if v.lot:
+            imm["lotNumber"] = v.lot
+        if v.manufacturer:
+            imm["manufacturer"] = {"display": v.manufacturer}
+        if v.dose_ml:
+            imm["doseQuantity"] = {"unit": "ml", "value": _num_or_none(v.dose_ml)} if _num_or_none(v.dose_ml) is not None \
+                else None
+        proto = {k: x for k, x in {"doseNumberString": v.dose,
+                                   "targetDisease": [{"text": v.disease}] if v.disease else None}.items() if x}
+        if proto:
+            imm["protocolApplied"] = [proto]
+        if org_id:
+            imm["performer"] = [{"actor": {**_ref(org_id), "display": doc.facility}}]
+        notes = [x for x in (f"Đường/vị trí tiêm: {v.route_site}" if v.route_site else None,
+                             f"Hẹn mũi kế tiếp: {v.next_due}" if v.next_due else None,
+                             f"Liều: {v.dose_ml} ml" if v.dose_ml and _num_or_none(v.dose_ml) is None else None, v.note) if x]
+        if notes:
+            imm["note"] = [{"text": n} for n in notes]
+        add(imm)
 
     # --- Hẹn tái khám
     if doc.follow_up_date:

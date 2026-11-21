@@ -157,3 +157,23 @@ def test_guess_member_from_name_on_sheet():
     assert m["name"] == "" and {c["id"] for c in cands} == {"c3", "d4"} and notes[0][0] == "nghiem_trong"
     m, _, notes = guess_member(fam, pat(None))
     assert m["name"] == "" and "không đọc được tên" in notes[0][1]
+
+
+def test_vaccination_book_becomes_one_immunization_per_dose():
+    # sổ tiêm chủng: nhiều mũi, mỗi mũi một ngày riêng (khác ngày của phiếu)
+    doc = _doc(document_kind="tiem_chung", document_date="2023-07-24", facility="VNVC",
+               immunizations=[{"vaccine": "MMR II", "disease": "Sởi – Quai bị – Rubella", "date": "2023-06-24", "dose": "Mũi 1",
+                               "dose_ml": "0,5", "lot": "7299 - 11/24", "manufacturer": "Mỹ", "route_site": "TDD"},
+                              {"vaccine": "MMR II", "disease": "Sởi – Quai bị – Rubella", "date": "2023-07-24", "dose": "Mũi 2"}])
+    norm = normalize(doc, MEMBER, today=date(2026, 11, 21))
+    assert not [w for w in norm.warnings if w.level == "nghiem_trong"]
+    b = build_bundle(doc, norm, MEMBER, today=date(2026, 11, 21))
+    imms = [e["resource"] for e in b["entry"] if e["resource"]["resourceType"] == "Immunization"]
+    assert [i["occurrenceDateTime"] for i in imms] == ["2023-06-24", "2023-07-24"]
+    assert imms[0]["vaccineCode"]["text"] == "MMR II (Sởi – Quai bị – Rubella)" and imms[0]["lotNumber"] == "7299 - 11/24"
+    assert imms[0]["doseQuantity"] == {"unit": "ml", "value": 0.5} and imms[0]["protocolApplied"][0]["doseNumberString"] == "Mũi 1"
+    assert all(i["status"] == "completed" and None not in i.values() for i in imms)
+    from health_finwealth.web.health_view import immunization_list
+    rows = [{"source_id": "s", "source_resource_id": str(k), "sort_date": i["occurrenceDateTime"], "resource_raw": i}
+            for k, i in enumerate(reversed(imms))]
+    assert [(g["name"], g["count"]) for g in immunization_list(rows)] == [("MMR II (Sởi – Quai bị – Rubella)", 2)]

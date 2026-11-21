@@ -139,7 +139,7 @@ def normalize(doc: ExtractedDocument, member: dict[str, Any], today: date | None
 
     # --- có gì để nhập không
     if not any([doc.lab_results, doc.diagnoses, doc.medications, doc.vital_signs, doc.imaging_or_procedures,
-                doc.conclusion, doc.billing]):
+                doc.immunizations, doc.conclusion, doc.billing]):
         out.warn("nghiem_trong", "Không đọc được nội dung nào (không có xét nghiệm, chẩn đoán, thuốc, viện phí…).")
     if doc.billing:
         from ..ledger import parse_money

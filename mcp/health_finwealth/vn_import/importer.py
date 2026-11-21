@@ -333,6 +333,10 @@ def preview(draft: dict) -> str:
                                        + (f" ({x.quantity})" if x.quantity else "") for x in doc.medications]
     for it in doc.imaging_or_procedures:
         lines.append(f"- **{it.name}:** {it.conclusion or it.findings or ''}")
+    if doc.immunizations:
+        lines += ["", "**Tiêm chủng:**"] + [
+            f"- {x.date or doc.document_date or '?'}: {x.vaccine}" + (f" ({x.disease})" if x.disease else "")
+            + (f" — {x.dose}" if x.dose else "") + (f", lô {x.lot}" if x.lot else "") for x in doc.immunizations]
     if doc.conclusion:
         lines.append(f"- **Kết luận/lời dặn:** {doc.conclusion}")
     if doc.follow_up_date:

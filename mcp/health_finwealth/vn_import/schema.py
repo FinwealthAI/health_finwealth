@@ -81,6 +81,21 @@ class ImagingOrProcedure(BaseModel):
     conclusion: Optional[str] = Field(None, description="Kết luận nguyên văn.")
 
 
+class Immunization(BaseModel):
+    vaccine: str = Field(description="Tên vắc-xin đúng như trên phiếu/sổ (vd 'Vaxigrip Tetra', 'MMR II', 'Gardasil').")
+    disease: Optional[str] = Field(None, description="Phòng bệnh gì (vd 'Cúm', 'Sởi – Quai bị – Rubella').")
+    date: Optional[str] = Field(
+        None, description="Ngày tiêm MŨI NÀY YYYY-MM-DD (sổ tiêm chủng có nhiều mũi khác ngày). Chỉ ghi mũi ĐÃ tiêm — "
+                          "ô chỉ có ngày hẹn mà chưa có ngày tiêm thì KHÔNG đưa vào.")
+    dose: Optional[str] = Field(None, description="Mũi thứ mấy như trên phiếu (vd 'Mũi 1', 'Mũi 2', 'Nhắc lại').")
+    dose_ml: Optional[str] = Field(None, description="Liều lượng (ml) nguyên văn.")
+    lot: Optional[str] = Field(None, description="Số lô / hạn dùng nguyên văn.")
+    manufacturer: Optional[str] = Field(None, description="Nhà sản xuất / nước sản xuất.")
+    route_site: Optional[str] = Field(None, description="Đường và vị trí tiêm (vd 'TB/cánh tay trái').")
+    next_due: Optional[str] = Field(None, description="Ngày hẹn mũi kế tiếp YYYY-MM-DD nếu phiếu ghi.")
+    note: Optional[str] = Field(None, description="Ghi chú cạnh mũi tiêm.")
+
+
 class BillingLine(BaseModel):
     description: str = Field(description="Tên dịch vụ / thuốc trên bảng kê.")
     amount: Optional[str] = Field(None, description="Thành tiền nguyên văn (vd '350.000').")
@@ -116,6 +131,8 @@ class ExtractedDocument(BaseModel):
     medications: list[Medication] = Field(default_factory=list, description="Thuốc được kê.")
     imaging_or_procedures: list[ImagingOrProcedure] = Field(default_factory=list,
                                                             description="Siêu âm, X-quang, nội soi, điện tim, thủ thuật.")
+    immunizations: list[Immunization] = Field(default_factory=list,
+                                              description="Các mũi tiêm đã tiêm (phiếu/sổ tiêm chủng), mỗi mũi một dòng.")
     conclusion: Optional[str] = Field(None, description="Kết luận / lời dặn chung của bác sĩ.")
     follow_up_date: Optional[str] = Field(None, description="Ngày hẹn tái khám YYYY-MM-DD nếu có.")
     billing: Optional[BillingInfo] = Field(
