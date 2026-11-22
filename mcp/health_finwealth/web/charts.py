@@ -13,7 +13,6 @@ from ..fmt import dmy_short
 
 # màu theo VAI TRÒ — giá trị thật nằm trong app.css (--s1…--s6), đã kiểm tra mù màu cho cả nền sáng và tối
 SERIES = ["s1", "s2", "s3", "s4", "s5", "s6"]
-MONTHS_VI = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"]
 
 
 def nice_ticks(lo: float, hi: float, n: int = 4, integer: bool = False) -> list[float]:
@@ -182,89 +181,9 @@ def range_bar(value: float | None, lo: float | None, hi: float | None) -> dict |
     return {"band_left": a, "band_width": round(b - a, 1), "pos": pct(value)}
 
 
-def _round_top(x: float, y: float, w: float, h: float, r: float = 4) -> str:
-    """Hình chữ nhật bo 2 góc TRÊN (đầu dữ liệu), vuông ở đáy (đường gốc)."""
-    r = max(0.0, min(r, w / 2, h))
-    return (f"M{x:.1f},{y + h:.1f} V{y + r:.1f} Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} H{x + w - r:.1f} "
-            f"Q{x + w:.1f},{y:.1f} {x + w:.1f},{y + r:.1f} V{y + h:.1f} Z")
-
-
-def stacked_columns(categories: list[str], series: list[dict], w: int = 640, h: int = 220,
-                    tips: list[str] | None = None) -> dict | None:
-    """Cột xếp chồng. series: [{name, values:[…theo categories], slot}] — slot là màu theo THỰC THỂ (cố định),
-    không theo thứ hạng. Trả None nếu toàn số 0."""
-    totals = [sum(s["values"][i] for s in series) for i in range(len(categories))]
-    if not categories or not any(totals):
-        return None
-    left, right, top, bottom = 30, 8, 18, 24
-    pw, ph = w - left - right, h - top - bottom
-    ticks = nice_ticks(0, max(totals), 4, integer=True)
-    ymax = ticks[-1] or 1
-    band = pw / len(categories)
-    bw = min(24.0, band * 0.62)
-    gap = 2.0
-    cols = []
-    peak = max(range(len(totals)), key=lambda i: (totals[i], i))
-    for i, cat in enumerate(categories):
-        cx = left + band * i + (band - bw) / 2
-        cum = 0.0
-        segs = []
-        nonzero = [k for k, s in enumerate(series) if s["values"][i] > 0]
-        for k, s in enumerate(series):
-            v = s["values"][i]
-            if v <= 0:
-                continue
-            hpx = v / ymax * ph
-            ytop = top + ph - cum / ymax * ph - hpx
-            draw_h = hpx - (gap if k != nonzero[0] else 0)  # khe 2px phía dưới mỗi đoạn trừ đoạn sát gốc
-            if draw_h > 0.5:
-                is_top = k == nonzero[-1]
-                d = (_round_top(cx, ytop, bw, draw_h) if is_top else
-                     f"M{cx:.1f},{ytop:.1f} h{bw:.1f} v{draw_h:.1f} h{-bw:.1f} Z")
-                segs.append({"d": d, "slot": s["slot"], "name": s["name"], "value": v})
-            cum += v
-        tip = tips[i] if tips else cat
-        cols.append({"x": round(left + band * i, 1), "w": round(band, 1), "cx": round(cx + bw / 2, 1),
-                     "label": cat, "total": totals[i], "segs": segs, "tip": tip,
-                     "detail": [{"name": s["name"], "value": s["values"][i], "slot": s["slot"]}
-                                for s in series if s["values"][i] > 0],
-                     "cap": {"y": round(top + ph - totals[i] / ymax * ph - 5, 1)},
-                     "show_cap": totals[i] > 0 and (i == peak or i == len(categories) - 1)})
-    return {"w": w, "h": h, "left": left, "right": left + pw, "top": top, "bottom": top + ph,
-            "yticks": [{"y": round(top + ph - t / ymax * ph, 1), "label": num_label(t)} for t in ticks],
-            "cols": cols, "legend": [{"name": s["name"], "slot": s["slot"]} for s in series if any(s["values"])]}
-
-
-def bar_list(items: list[tuple[str, float]], limit: int = 8) -> list[dict]:
-    """Thanh ngang (HTML/CSS): [(nhãn, giá trị)] → [{label, value, pct}] lớn → nhỏ, phần đuôi gộp 'Khác'."""
-    items = sorted((x for x in items if x[1] > 0), key=lambda x: -x[1])
-    if len(items) > limit:
-        items = items[:limit - 1] + [("Khác", sum(v for _, v in items[limit - 1:]))]
-    top = max((v for _, v in items), default=0) or 1
-    return [{"label": k, "value": v, "pct": round(v / top * 100, 1)} for k, v in items]
-
-
 def segments(parts: list[tuple[str, float, str]]) -> list[dict]:
     """Thanh chia phần (một tổng thể): [(tên, giá trị, slot)] → [{name, value, pct, slot}], bỏ phần bằng 0."""
     total = sum(v for _, v, _ in parts if v > 0)
     if not total:
         return []
     return [{"name": n, "value": v, "pct": round(v / total * 100, 1), "slot": s} for n, v, s in parts if v > 0]
-
-
-def last_months(n: int = 12, today: date | None = None) -> list[str]:
-    """['2025-12', …, '2026-11'] — n tháng gần nhất, cũ → mới."""
-    today = today or date.today()
-    y, m = today.year, today.month
-    out = []
-    for _ in range(n):
-        out.append(f"{y:04d}-{m:02d}")
-        m -= 1
-        if m == 0:
-            y, m = y - 1, 12
-    return out[::-1]
-
-
-def month_label(ym: str) -> str:
-    y, m = ym.split("-")
-    return MONTHS_VI[int(m) - 1] if m != "01" else f"T1/{y[2:]}"

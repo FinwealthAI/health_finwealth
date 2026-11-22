@@ -128,49 +128,26 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     m = view["member"]
     metrics = view.get("metrics") or []
     reasons: list[dict] = []
-    lab = f"/thanh-vien/{m['id']}/xet-nghiem/"
 
     out_recent = [x for x in metrics if x.get("level") == "out" and not x.get("stale")]
     out_old = [x for x in metrics if x.get("level") == "out" and x.get("stale")]
     border = [x for x in metrics if x.get("level") == "borderline" and not x.get("stale")]
-    # Một dòng cho mỗi NHÓM (số liệu cụ thể đã nằm trong ô chỉ số bên dưới — không lặp lại)
-    def one(x: dict) -> str:
-        return (f"{x['label']} ({x['status_label'].lower()}"
-                + (", đang xấu đi" if (x.get("delta") or {}).get("dir") == "worse" else "") + ")")
-
-    def parts(xs: list[dict]) -> list[str]:
-        """Chỉ số cùng nhóm (tinh dịch đồ, công thức máu…) nêu một lần: 'Tinh dịch đồ (3 chỉ số)'."""
-        return [one(g["items"][0]) if g["panel"] is None else f"{g['panel']['name']} ({len(g['items'])} chỉ số)"
-                for g in panel_groups(xs)]
-
-    def names(xs: list[dict]) -> str:
-        return " · ".join(parts(xs))
-
-    def href(xs: list[dict]) -> str:
-        groups = panel_groups(xs)
-        if len(groups) == 1 and groups[0]["panel"] is not None:
-            return f"/thanh-vien/{m['id']}/nhom-xet-nghiem/{groups[0]['panel']['key']}"
-        return lab + quote(xs[0]["key"], safe="") if len(xs) == 1 else lab.rstrip("/")
-
-    def names_n(xs: list[dict], n: int = 4) -> str:
-        ps = parts(xs)
-        return " · ".join(ps[:n]) + (f" và {len(ps) - n} mục khác" if len(ps) > n else "")
     # xét nghiệm ngoài nhóm chỉ số chính mà phiếu đánh dấu ngoài ngưỡng (tiểu cầu, men gan, M2BPGi…)
     notable = view.get("notable") or []
     lab_recent = [x for x in notable if not x.get("stale")]
     lab_old = [x for x in notable if x.get("stale")]
     if out_recent:
-        reasons.append({"sev": "critical", "icon": "alert", "href": href(out_recent),
-                        "text": f"Ngoài ngưỡng: {names(out_recent)}"})
+        reasons.append({"sev": "critical", "icon": "alert", "href": group_href(m["id"], out_recent),
+                        "text": f"Ngoài ngưỡng: {group_names(out_recent)}"})
     if lab_recent:
-        reasons.append({"sev": "warning", "icon": "flask", "href": href(lab_recent),
-                        "text": f"Xét nghiệm ngoài ngưỡng trên phiếu: {names_n(lab_recent)}"})
+        reasons.append({"sev": "warning", "icon": "flask", "href": group_href(m["id"], lab_recent),
+                        "text": f"Xét nghiệm ngoài ngưỡng trên phiếu: {group_names(lab_recent, 4)}"})
     if border:
-        reasons.append({"sev": "warning", "icon": "activity", "href": href(border),
-                        "text": f"Giáp ngưỡng: {names(border)}"})
+        reasons.append({"sev": "warning", "icon": "activity", "href": group_href(m["id"], border),
+                        "text": f"Giáp ngưỡng: {group_names(border)}"})
     if out_old or lab_old:
-        reasons.append({"sev": "warning", "icon": "clock", "href": href(out_old + lab_old),
-                        "text": f"Ngoài ngưỡng ở lần đo cũ: {names_n(out_old + lab_old)} — nên đo lại"})
+        reasons.append({"sev": "warning", "icon": "clock", "href": group_href(m["id"], out_old + lab_old),
+                        "text": f"Ngoài ngưỡng ở lần đo cũ: {group_names(out_old + lab_old, 4)} — nên đo lại"})
 
     mine = [i for s in (doses or {}).get("slots", []) for i in s["items"] if i.get("member_id") == m["id"]]
     late = [i for i in mine if i.get("late")]
@@ -209,5 +186,33 @@ def member_status(view: dict, doses: dict | None = None, today: date | None = No
     tiles = group_tiles(out_recent + lab_recent + border + out_old + lab_old + rest)
     return {"level": level, "label": label, "icon": icon, "rank": rank, "reasons": reasons, "tiles": tiles,
             "last": last, "late_doses": len(late), "doses_today": len(mine),
-            "taken_today": sum(1 for i in mine if i.get("taken"))}
+            "taken_today": sum(1 for i in mine if i.get("taken")),
+            "out_recent": out_recent, "lab_recent": lab_recent, "border": border, "out_old": out_old, "lab_old": lab_old}
 
+
+# ------------------------------------------------------------------ gọi tên một nhóm chỉ số (lý do, việc cần làm)
+def _one(x: dict) -> str:
+    return (f"{x['label']} ({x['status_label'].lower()}"
+            + (", đang xấu đi" if (x.get("delta") or {}).get("dir") == "worse" else "") + ")")
+
+
+def group_parts(xs: list[dict]) -> list[str]:
+    """Một dòng cho mỗi NHÓM: chỉ số cùng nhóm (tinh dịch đồ, công thức máu…) nêu một lần: 'Tinh dịch đồ (3 chỉ số)'."""
+    return [_one(g["items"][0]) if g["panel"] is None else f"{g['panel']['name']} ({len(g['items'])} chỉ số)"
+            for g in panel_groups(xs)]
+
+
+def group_names(xs: list[dict], n: int | None = None) -> str:
+    ps = group_parts(xs)
+    if n is None or len(ps) <= n:
+        return " · ".join(ps)
+    return " · ".join(ps[:n]) + f" và {len(ps) - n} mục khác"
+
+
+def group_href(mid: str, xs: list[dict]) -> str:
+    """Một chỉ số → trang chỉ số đó; một nhóm → trang nhóm; nhiều → danh sách xét nghiệm của người đó."""
+    lab = f"/thanh-vien/{mid}/xet-nghiem/"
+    groups = panel_groups(xs)
+    if len(groups) == 1 and groups[0]["panel"] is not None:
+        return f"/thanh-vien/{mid}/nhom-xet-nghiem/{groups[0]['panel']['key']}"
+    return lab + quote(xs[0]["key"], safe="") if len(xs) == 1 else lab.rstrip("/")

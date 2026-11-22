@@ -149,13 +149,19 @@ def test_home_puts_people_needing_attention_first_with_fixed_colors(tmp_path, mo
     assert [c["v"]["member"]["id"] for c in cards] == ["binh", "tania", "an", "lan"]       # cần chú ý → … → ổn định
     assert {c["v"]["member"]["id"]: c["slot"] for c in cards} == {"binh": "s1", "tania": "s2", "lan": "s3", "an": "s4"}
     assert [(c["level"], c["n"]) for c in items[0]["data"]["counts"]] == [("critical", 1), ("warning", 1), ("stale", 1), ("good", 1)]
-    stats = next(i for i in items if i["kind"] == "stats")["data"]
-    assert (stats["attention"], stats["watching"]) == (1, 1)
+    health = next(i for i in items if i["kind"] == "health")["data"]            # Tổng quan: cùng thứ tự, cùng màu
+    assert [(c["v"]["member"]["id"], c["level"], c["slot"]) for c in health] == \
+        [("binh", "critical", "s1"), ("tania", "warning", "s2"), ("an", "stale", "s4"), ("lan", "good", "s3")]
+    acts = next(i for i in items if i["kind"] == "actions")["data"]["items"]
+    assert [(a["member"]["id"], a["level"], a["title"]) for a in acts] == [
+        ("binh", "soon", "Ngoài ngưỡng: Đường huyết (cao, đang xấu đi)"),          # chưa có lịch tái khám → hỏi bác sĩ
+        ("tania", "later", "Đo lại: Huyết áp")]                                     # ngoài ngưỡng từ 2018 → đo lại
     from health_finwealth.web.app import templates
     html = templates.get_template("tracking.html").render(widgets=items[:1], members=MEMBERS, user="nha_a", path="/theo-doi")
     home = templates.get_template("home.html").render(widgets=items[1:], members=MEMBERS, open_claims=[], drafts=[],
                                                       edit=False, user="nha_a", path="/")
     assert 'id="thanh-vien"' not in home and 'href="/theo-doi"' in home          # Tổng quan chỉ còn link sang trang riêng
+    assert "Việc cần làm" in home and "Sức khoẻ cả nhà" in home and "Lần khám 12 tháng qua" not in home
     assert 'aria-current="page"' in html and html.count('href="/theo-doi"') >= 2  # mục menu "Theo dõi" đang chọn
     assert html.index("Nguyễn Văn Bình") < html.index("Tania Harris") < html.index("Trần Thị Lan")
     assert "Theo dõi từng người" in html and "1 cần chú ý" in html and "nên đo lại" in html

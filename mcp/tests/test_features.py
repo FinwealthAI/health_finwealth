@@ -1,6 +1,7 @@
 """Test các phần mới của giao diện: hiển thị bản ghi, tiền sử theo bệnh, danh bạ bác sĩ, nhắc uống thuốc,
 bảng điều khiển, biểu đồ."""
 import asyncio
+import json
 from datetime import date
 
 import pytest
@@ -263,7 +264,7 @@ def test_suggestions_need_diagnosis_and_prescription_and_skip_covered():
 # ------------------------------------------------------------------ bảng điều khiển
 def test_dashboard_layout_operations():
     lay = dashboard.default_layout()
-    assert [w["kind"] for w in lay][:2] == ["stats", "meds_today"]     # Tổng quan mở đầu bằng số liệu nhanh
+    assert [w["kind"] for w in lay][:2] == ["actions", "health"]       # Tổng quan mở đầu bằng việc cần làm, sức khoẻ
     assert "members" not in [w["kind"] for w in lay]                   # theo dõi từng người có trang riêng /theo-doi
     assert [w["kind"] for w in dashboard.tracking_layout()] == ["members"]
     assert dashboard.sanitize([{"id": "old", "kind": "members", "w": "full"}]) == []   # bố cục cũ đã lưu: bỏ ô này
@@ -284,8 +285,23 @@ def test_dashboard_layout_operations():
     assert new not in [w["id"] for w in lay]
     with pytest.raises(ValueError):
         dashboard.apply(lay, "add", {"kind": "chart"})                         # ô của một người cần chọn người
-    assert dashboard.sanitize([{"id": "x", "kind": "hack"}, {"id": "d1", "kind": "stats", "w": "9"}]) == \
-        [{"id": "d1", "kind": "stats", "w": "full"}]
+    assert dashboard.sanitize([{"id": "x", "kind": "hack"}, {"id": "d1", "kind": "actions", "w": "9"}]) == \
+        [{"id": "d1", "kind": "actions", "w": "full"}]
+    assert not {"stats", "visits_chart", "records"} & set(dashboard.WIDGETS)     # số đếm không giúp làm gì → đã bỏ
+
+
+def test_saved_layout_with_old_count_widgets_gets_the_new_ones_in_their_place(tmp_path):
+    """Bố cục lưu trước khi đổi: "Tổng quan nhanh" → Việc cần làm + Sức khoẻ cả nhà đúng chỗ đó; biểu đồ số lần khám,
+    tóm tắt số bản ghi bị bỏ; ô khác giữ nguyên thứ tự."""
+    old = [{"id": "d1", "kind": "stats", "w": "full"}, {"id": "d2", "kind": "meds_today", "w": "1"},
+           {"id": "d5", "kind": "visits_chart", "w": "2"}, {"id": "z", "kind": "records", "w": "1", "member": "m1"},
+           {"id": "d4", "kind": "claims", "w": "1"}]
+    with ledger.connect(tmp_path / "t.db") as conn:
+        conn.execute("INSERT INTO dashboard VALUES (?,?,?)", ("nha_a", json.dumps(old), "2026-11-01T00:00:00"))
+        assert [(w["kind"], w["w"]) for w in dashboard.load(conn, "nha_a")] == [
+            ("actions", "full"), ("health", "full"), ("meds_today", "1"), ("claims", "1")]
+    keep = [{"id": "a", "kind": "health", "w": "full"}, {"id": "d1", "kind": "stats", "w": "full"}]
+    assert [w["kind"] for w in dashboard.migrate(keep)] == ["health", "actions"]   # đã có thì không thêm lần nữa
 
 
 def test_dashboard_saved_per_account(tmp_path):
@@ -314,34 +330,30 @@ def test_dashboard_builds_every_widget_kind(tmp_path, monkeypatch):
                             for i, (v, d) in enumerate([(7.2, "2026-05-02"), (8.4, "2026-11-12")])]
     members = [{"id": "m1", "name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "source_ids": ["s1"], "age": 66, "gender": "male"}]
     layout = dashboard.default_layout() + dashboard.tracking_layout() + [dashboard.new_widget(k, "m1") for k, w in dashboard.WIDGETS.items() if w.scope == "member"] + \
-        [dashboard.new_widget("allergies"), dashboard.new_widget("abnormal"), dashboard.new_widget("metrics", "gone")]
+        [dashboard.new_widget(k) for k in ("allergies", "abnormal", "claims", "recent_visits")] + [dashboard.new_widget("metrics", "gone")]
     items = asyncio.run(dashboard.build(FakeRecords(rows), layout, "nha_a", members, today=TODAY))
     by = {it["kind"]: it for it in items if not it["error"]}
     assert set(by) == set(dashboard.WIDGETS)
     assert items[-1]["error"]                                         # thành viên không còn → báo, không vỡ trang
     assert by["chart"]["data"]["c"] and by["chart"]["title"] == "Glucose máu (đường huyết)"   # tên chỉ số chuẩn
-    vc = by["visits_chart"]["data"]
-    assert sum(c["total"] for c in vc["cols"]) == 3 and vc["legend"] == [{"name": "Nguyễn Văn Bình", "slot": "s1"}]
-    assert by["stats"]["data"]["visits"] == 3 and by["stats"]["data"]["members"] == 1
+    card = by["health"]["data"][0]
+    assert [t["label"] for t in card["watch"]] == ["Đái tháo đường"] and card["danger"] == [] and card["level"] == "critical"
+    assert [(t["label"], t["tier"], t["last"]) for t in by["problems"]["data"]] == [("Đái tháo đường", "watch", "2026-11-12")]
+    acts = [(a["level"], a["title"]) for a in by["actions"]["data"]["items"]]
+    assert acts == [("soon", "Đặt nhắc uống thuốc"),                               # đơn ĐTĐ còn trong đợt, chưa đặt nhắc
+                    ("soon", "Ngoài ngưỡng: Đường huyết (2 chỉ số)")]              # glucose + HbA1c cùng nhóm
 
     # mọi ô phải render được bằng template thật
     from health_finwealth.web.app import templates
     html = templates.get_template("home.html").render(widgets=items, members=members, open_claims=[], drafts=[], edit=True,
                                                       user="nha_a", path="/")
     assert "Biểu đồ xu hướng" not in html or "Glucose" in html
-    assert html.count('class="w w-') == len(items) and 'data-rows=' in html
+    assert html.count('class="w w-') == len(items) and "Việc cần làm" in html and "Đái tháo đường" in html
 
 
 # ------------------------------------------------------------------ biểu đồ
-def test_nice_ticks_and_stacked_columns_geometry():
+def test_nice_ticks():
     assert charts.nice_ticks(0, 7, 4) == [0, 2.5, 5.0, 7.5]
-    c = charts.stacked_columns(["T1", "T2"], [{"name": "A", "values": [2, 0], "slot": "s1"},
-                                               {"name": "B", "values": [1, 3], "slot": "s2"}], w=200, h=120)
-    col0 = c["cols"][0]
-    assert [s["slot"] for s in col0["segs"]] == ["s1", "s2"]
-    assert "Q" in col0["segs"][1]["d"] and "Q" not in col0["segs"][0]["d"]   # chỉ đoạn TRÊN CÙNG bo góc
-    assert c["cols"][1]["show_cap"] and all(s["d"] for s in c["cols"][1]["segs"])
-    assert charts.stacked_columns(["T1"], [{"name": "A", "values": [0], "slot": "s1"}]) is None
 
 
 def test_trend_chart_has_hover_columns_and_area():

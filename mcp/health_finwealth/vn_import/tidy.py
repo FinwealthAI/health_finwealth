@@ -45,6 +45,9 @@ def tidy(doc: ExtractedDocument) -> ExtractedDocument:
         doc.patient.birth_date = iso_date(doc.patient.birth_date)
     if doc.billing:
         doc.billing.invoice_date = iso_date(doc.billing.invoice_date)
+    for v in doc.immunizations:          # ngày hẹn mũi kế tiếp → nhắc tiêm trên Tổng quan (so chuỗi ISO)
+        v.date = iso_date(v.date)
+        v.next_due = iso_date(v.next_due)
     for r in doc.lab_results:
         m = VALUE_FLAG.match(str(r.value or ""))
         if m:

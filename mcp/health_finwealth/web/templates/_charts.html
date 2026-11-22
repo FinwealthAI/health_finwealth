@@ -33,39 +33,6 @@
 </ul>
 {% endmacro %}
 
-{% macro columns(c, label, unit='lần khám') %}
-<div class="viz scroll-end">
-<svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ label }}">
-  {% for t in c.yticks %}<line class="gl" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
-  <text class="tick" x="{{ c.left - 6 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
-  {% for col in c.cols %}
-  <g class="col" tabindex="0" data-v="{{ col.total }} {{ unit }}" data-l="{{ col.tip }}" data-rows='{{ col.detail|tojson }}'>
-    <rect class="hit" x="{{ col.x }}" y="{{ c.top }}" width="{{ col.w }}" height="{{ c.bottom - c.top }}"/>
-    {% for s in col.segs %}<path class="seg f-{{ s.slot }}" d="{{ s.d }}"/>{% endfor %}
-    {% if col.show_cap %}<text class="cap" x="{{ col.cx }}" y="{{ col.cap.y }}">{{ col.total }}</text>{% endif %}
-    <text class="tick" x="{{ col.cx }}" y="{{ c.h - 6 }}" text-anchor="middle">{{ col.label }}</text>
-    <title>{{ col.tip }}: {{ col.total }} {{ unit }}</title>
-  </g>
-  {% endfor %}
-  <line class="base" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"/>
-</svg>
-</div>
-{% if c.legend|length > 1 %}<ul class="legend">{% for s in c.legend %}<li><span class="sw bg-{{ s.slot }}"></span>{{ s.name }}</li>{% endfor %}</ul>{% endif %}
-{% if c.table %}
-<details><summary>Xem dạng bảng</summary>
-  <div style="overflow-x:auto"><table class="table"><thead><tr><th>Tháng</th>{% for n in c.names %}<th class="r">{{ n|short_name }}</th>{% endfor %}<th class="r">Tổng</th></tr></thead>
-  <tbody>{% for r in c.table %}<tr><td class="nowrap">{{ r.month }}</td>{% for v in r.cells %}<td class="r num">{{ v }}</td>{% endfor %}<td class="r num"><b>{{ r.total }}</b></td></tr>{% endfor %}</tbody></table></div>
-</details>
-{% endif %}
-{% endmacro %}
-
-{% macro barlist(items) %}
-<div class="barlist">
-  {% for b in items %}<div class="r" title="{{ b.label }}: {{ b.value }}"><span class="t">{{ b.label }}</span>
-    <span><span class="b" style="display:block;width:{{ b.pct }}%"></span></span><span class="n">{{ b.value|num }}</span></div>{% endfor %}
-</div>
-{% endmacro %}
-
 {% macro segbar(parts, fmt) %}
 <div class="segbar" role="img" aria-label="{% for p in parts %}{{ p.name }} {{ p.pct|round|int }}%{{ ', ' if not loop.last }}{% endfor %}">
   {% for p in parts %}<span class="bg-{{ p.slot }}" style="flex:{{ p.pct }}" tabindex="0" data-v="{{ fmt(p.value) }}" data-l="{{ p.name }} · {{ p.pct|round|int }}%"></span>{% endfor %}

@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from .. import ledger
 from ..compact import fold
 from ..dates import check_day, days_between, is_day, now_iso, today_iso
-from ..fmt import short_name
+from ..fmt import dmy, short_name
 
 # Buổi uống — so trên chữ CÓ DẤU: bỏ dấu thì "tối" trùng "tới", "sáng" trùng "sang", "chiều" trùng "chiếu".
 # Chữ gõ không dấu ("sang 1 vien, toi 1 vien") vẫn nhận, vì không phân biệt được thì đó là cách hiểu hợp lý nhất.
@@ -397,13 +397,25 @@ def _fold(line: str) -> str:
     return "\r\n".join(out)
 
 
-def ics(rows: list[dict], today: date | None = None) -> str:
-    today = today or date.today()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+def _calendar(name: str, events: list[list[str]]) -> str:
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Health Finwealth//Nhac uong thuoc//VI", "CALSCALE:GREGORIAN",
-             "X-WR-CALNAME:Nhắc uống thuốc", "X-WR-TIMEZONE:Asia/Ho_Chi_Minh",
+             f"X-WR-CALNAME:{name}", "X-WR-TIMEZONE:Asia/Ho_Chi_Minh",
              "BEGIN:VTIMEZONE", "TZID:Asia/Ho_Chi_Minh", "BEGIN:STANDARD", "DTSTART:19700101T000000",
              "TZOFFSETFROM:+0700", "TZOFFSETTO:+0700", "TZNAME:+07", "END:STANDARD", "END:VTIMEZONE"]
+    for e in events:
+        lines += e
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_fold(x) for x in lines) + "\r\n"
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ics(rows: list[dict], today: date | None = None) -> str:
+    today = today or date.today()
+    stamp = _stamp()
+    events = []
     for r in rows:
         if not r["active"] or (r["end_date"] and r["end_date"] < today.isoformat()):
             continue
@@ -415,13 +427,37 @@ def ics(rows: list[dict], today: date | None = None) -> str:
             start = f"{first:%Y%m%d}T{hh}{mm}00"
             end_dt = datetime(first.year, first.month, first.day, int(hh), int(mm)) + timedelta(minutes=10)
             desc = " · ".join(x for x in (r.get("dosage"), r.get("note"), r.get("conditions") and f"Điều trị: {r['conditions']}") if x)
-            lines += ["BEGIN:VEVENT", f"UID:hf-thuoc-{r['id']}-{hh}{mm}@health-finwealth", f"DTSTAMP:{stamp}",
-                      f"DTSTART;TZID=Asia/Ho_Chi_Minh:{start}",
-                      f"DTEND;TZID=Asia/Ho_Chi_Minh:{end_dt:%Y%m%dT%H%M%S}",
-                      "RRULE:FREQ=DAILY" + (f";COUNT={count}" if count else ""),
-                      f"SUMMARY:{_ics_escape(f'Uống thuốc ({who}): {r['med_name']}')}",
-                      f"DESCRIPTION:{_ics_escape(desc)}", "BEGIN:VALARM", "ACTION:DISPLAY",
-                      f"DESCRIPTION:{_ics_escape(f'{who}: uống {r['med_name']}')}", "TRIGGER:PT0M", "END:VALARM",
-                      "END:VEVENT"]
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(_fold(x) for x in lines) + "\r\n"
+            events.append(["BEGIN:VEVENT", f"UID:hf-thuoc-{r['id']}-{hh}{mm}@health-finwealth", f"DTSTAMP:{stamp}",
+                           f"DTSTART;TZID=Asia/Ho_Chi_Minh:{start}",
+                           f"DTEND;TZID=Asia/Ho_Chi_Minh:{end_dt:%Y%m%dT%H%M%S}",
+                           "RRULE:FREQ=DAILY" + (f";COUNT={count}" if count else ""),
+                           f"SUMMARY:{_ics_escape(f'Uống thuốc ({who}): {r['med_name']}')}",
+                           f"DESCRIPTION:{_ics_escape(desc)}", "BEGIN:VALARM", "ACTION:DISPLAY",
+                           f"DESCRIPTION:{_ics_escape(f'{who}: uống {r['med_name']}')}", "TRIGGER:PT0M", "END:VALARM",
+                           "END:VEVENT"])
+    return _calendar("Nhắc uống thuốc", events)
+
+
+def followups_ics(items: list[dict]) -> str:
+    """Lịch tái khám sắp tới → file lịch: mỗi hẹn một sự kiện 1 giờ (giờ trên phiếu, mặc định 08:00), báo trước 1 ngày
+    và trước 1 giờ. items: health_view.followups()["upcoming"] kèm member_name."""
+    stamp = _stamp()
+    events = []
+    for a in items:
+        who = short_name(a["member_name"])
+        hh, mm = (a.get("time") or "08:00").split(":")
+        start = datetime.fromisoformat(f"{a['date']}T{hh}:{mm}")
+        uid = re.sub(r"[^A-Za-z0-9-]", "", f"{a.get('sid')}-{a.get('rid')}")[:60]
+        desc = " · ".join(x for x in (a.get("for") and "Khám lại: " + ", ".join(a["for"]),
+                                      a.get("from") and f"Hẹn từ lần khám {dmy(a['from'])}") if x)
+        alarm = _ics_escape(f"{who}: tái khám {start:%d/%m} lúc {hh}:{mm}")
+        events.append(["BEGIN:VEVENT", f"UID:hf-taikham-{uid}@health-finwealth", f"DTSTAMP:{stamp}",
+                       f"DTSTART;TZID=Asia/Ho_Chi_Minh:{start:%Y%m%dT%H%M%S}",
+                       f"DTEND;TZID=Asia/Ho_Chi_Minh:{start + timedelta(hours=1):%Y%m%dT%H%M%S}",
+                       f"SUMMARY:{_ics_escape(f'Tái khám ({who})' + (': ' + a['facility'] if a.get('facility') else ''))}"]
+                      + ([f"LOCATION:{_ics_escape(a['facility'])}"] if a.get("facility") else [])
+                      + [f"DESCRIPTION:{_ics_escape(desc)}",
+                         "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{alarm}", "TRIGGER:-P1D", "END:VALARM",
+                         "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{alarm}", "TRIGGER:-PT1H", "END:VALARM",
+                         "END:VEVENT"])
+    return _calendar("Lịch tái khám", events)

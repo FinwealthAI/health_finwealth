@@ -40,9 +40,9 @@ from ..vn_import import extract_ai, importer
 from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from ..vn_import.validate import LEVELS
-from . import auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
-from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_view, original_files, qual_strip,
-                          timeline)
+from . import actions, auth, charts, dashboard, fhir_view, forms, history, practitioners, reminders, watch
+from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_followups, member_view,
+                          original_files, qual_strip, timeline)
 from .icons import icon
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def static_url(name: str) -> str:
 # ------------------------------------------------------------------ template: MỌI bộ lọc / biến chung ở đây
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 templates.env.filters.update(
-    dmy=fmt.dmy, vnd=fmt.vnd, num=fmt.num, short_name=fmt.short_name, fold=compact.fold,
+    dmy=fmt.dmy, wdmy=fmt.weekday_dmy, vnd=fmt.vnd, num=fmt.num, short_name=fmt.short_name, fold=compact.fold,
     days_until=lambda iso: days_between(date.today(), iso),
     basename=lambda p: os.path.basename(str(p)),
     urlq=lambda s: quote(str(s), safe=""),
@@ -94,7 +94,7 @@ templates.env.globals.update(
     CLAIM_STATUS=ledger.CLAIM_STATUS, TYPE_LABEL=fhir_view.TYPE_LABEL, WARN_LEVELS=LEVELS,
     ALLERGY_CAT=fhir_view.ENUMS["category"], CRITICALITY=fhir_view.ENUMS["criticality"],
     CLINICAL=fhir_view.ENUMS["clinicalStatus"], GENDER=fhir_view.ENUMS["gender"],
-    WIDGETS=dashboard.WIDGETS, SERIES=charts.SERIES,
+    WIDGETS=dashboard.WIDGETS, SERIES=charts.SERIES, ACTION_LEVELS=actions.LEVELS,
     ai_providers=extract_ai.providers, ai_default=extract_ai.default_choice)
 
 
@@ -270,6 +270,7 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/khac": ("GET",),
     "/nhac-thuoc": ("GET",),                         # chỉ thuốc của người được xem (Ctx.meds_scope), không sửa được
     "/nhac-thuoc/lich.ics": ("GET",),
+    "/tai-kham.ics": ("GET",),                       # lịch tái khám của người được xem
     "/nhac-thuoc/uong": ("POST",),                   # đánh dấu "đã uống" — thao tác ghi duy nhất, chỉ liều của người được xem
     "/doi-mat-khau": ("GET", "POST"),
 }
@@ -392,16 +393,17 @@ def build(settings: Settings):
     async def home(request: Request, ctx: Ctx) -> Response:
         members = await ctx.members()
         if ctx.viewer:   # bảng cố định dựng từ hồ sơ người được xem; không tuỳ chỉnh, không đọc sổ của chủ kho
-            widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(members), ctx.user, members,
-                                            meds=await ctx.meds_scope())
+            widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(), ctx.user, members,
+                                            meds=await ctx.meds_scope(), readonly=True)
             return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=[], drafts=[],
                           edit=False)
         with ledger.connect() as conn:
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
-        widgets = await dashboard.build(ctx.records, layout, ctx.user, members)
+        drafts = importer.list_drafts(ctx.user)
+        widgets = await dashboard.build(ctx.records, layout, ctx.user, members, drafts=len(drafts))
         return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=open_claims,
-                      drafts=importer.list_drafts(ctx.user), edit=request.query_params.get("sua") == "1")
+                      drafts=drafts, edit=request.query_params.get("sua") == "1")
 
     async def tracking_page(request: Request, ctx: Ctx) -> Response:
         """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan).
@@ -1024,6 +1026,19 @@ def build(settings: Settings):
         return Response(reminders.ics(rows), media_type="text/calendar; charset=utf-8",
                         headers={"Content-Disposition": content_disposition("inline", name), "Cache-Control": "no-store"})
 
+    async def followups_ics(request: Request, ctx: Ctx) -> Response:
+        """Lịch tái khám sắp tới của những người tài khoản này được xem → file lịch (điện thoại tự nhắc trước 1 ngày)."""
+        members = await ctx.members()
+        fus = await asyncio.gather(*[member_followups(ctx.records, m) for m in members])
+        items = sorted(({**a, "member_name": m["name"]} for m, f in zip(members, fus) for a in f["upcoming"]),
+                       key=lambda a: a["date"])
+        if not items:
+            return render(request, "error.html", ctx, status=404,
+                          message="Chưa có lịch tái khám nào sắp tới — ngày hẹn được lấy từ phiếu khám đã nhập.")
+        return Response(reminders.followups_ics(items), media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": content_disposition("inline", "lich-tai-kham.ics"),
+                                 "Cache-Control": "no-store"})
+
     def _serve(files: list[str], idx: int) -> Response:
         """Chỉ phục vụ file nằm trong danh sách của bản nháp/hồ sơ — không nhận đường dẫn tự do. Loại file theo NỘI DUNG;
         ảnh/PDF xem tại chỗ, loại khác tải về; CSP sandbox + nosniff để file HTML/SVG không chạy script trên app."""
@@ -1058,6 +1073,7 @@ def build(settings: Settings):
         ("/nhac-thuoc/tao", meds_new, ("GET", "POST")),
         ("/nhac-thuoc/uong", meds_dose, ("POST",)),
         ("/nhac-thuoc/lich.ics", meds_ics, ("GET",)),
+        ("/tai-kham.ics", followups_ics, ("GET",)),
         ("/nhac-thuoc/{rid:int}", meds_update, ("POST",)),
         ("/thanh-vien/{mid}/xet-nghiem", member_labs, ("GET",)),
         ("/thanh-vien/{mid}/bao-hiem", member_insurance, ("POST",)),

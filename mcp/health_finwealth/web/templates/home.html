@@ -9,13 +9,15 @@
   </div>{% endif %}
 </div>
 
-{% set urgent = open_claims | selectattr('status', 'equalto', 'chua_nop') | list %}
+{# Hạn nộp bồi thường, phiếu chưa lưu nằm trong ô "Việc cần làm"; bảng đã bỏ ô đó thì báo ở đây #}
+{% set has_actions = widgets | selectattr('kind', 'equalto', 'actions') | list %}
+{% set urgent = [] if has_actions else open_claims | selectattr('status', 'equalto', 'chua_nop') | list %}
 {% for c in urgent if c.days_left is not none and c.days_left <= 7 %}
   <div class="alert warn ic-row">{{ icon('clock') }}<div>Hồ sơ bồi thường {{ c.insurer }} của {{ c.member_name }} (khám {{ c.visit_date|dmy }})
     {% if c.days_left < 0 %}đã quá hạn nộp {{ -c.days_left }} ngày{% else %}còn {{ c.days_left }} ngày để nộp{% endif %} —
     <a href="/boi-thuong">xem</a></div></div>
 {% endfor %}
-{% if drafts %}<div class="alert info ic-row">{{ icon('file') }}<div>Có {{ drafts|length }} phiếu chưa lưu vào hồ sơ — <a href="/nhap-phieu">xem và lưu</a></div></div>{% endif %}
+{% if drafts and not has_actions %}<div class="alert info ic-row">{{ icon('file') }}<div>Có {{ drafts|length }} phiếu chưa lưu vào hồ sơ — <a href="/nhap-phieu">xem và lưu</a></div></div>{% endif %}
 {% if edit %}<div class="alert info ic-row">{{ icon('info') }}<div>Đang tuỳ chỉnh: kéo tay cầm {{ icon('grip') }} để sắp xếp (trên điện thoại dùng nút
   {{ icon('up') }}{{ icon('down') }}), {{ icon('resize') }} đổi cỡ, {{ icon('x') }} bỏ ô. Thêm ô mới ở cuối trang. Bố cục lưu riêng cho tài khoản này.</div></div>{% endif %}
 

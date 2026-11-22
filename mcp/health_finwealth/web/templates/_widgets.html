@@ -124,8 +124,47 @@
 </article>
 {% endmacro %}
 
+{# Một việc cần làm: cả hàng là liên kết; màu theo mức (làm ngay / trong tuần / nên làm), người + hạn ở cuối #}
+{% macro action_row(a) %}
+<li class="act a-{{ a.level }}"><a href="{{ a.href or '#' }}">
+  <span class="act-ic" title="{{ a.level_label }}">{{ icon(a.icon) }}</span>
+  <span class="act-t"><b>{{ a.title }}</b>
+    <span class="act-d">{% if a.member %}<span class="who {{ a.slot }}">{{ a.member.name|short_name }}</span>{% endif %}{{ a.detail }}</span></span>
+  {% if a.badge %}<span class="act-due{{ ' late' if a.late }}">{{ a.badge }}</span>{% endif %}
+  {{ icon('chevron', 'go') }}</a></li>
+{% endmacro %}
+
+{# Sức khoẻ MỘT người trên Tổng quan: các hàng có nhãn — bệnh nguy hiểm cao, bệnh cần theo dõi, chỉ số, dị ứng, sắp tới #}
+{% macro health_card(c) %}{% set v = c.v %}{% set w = c.w %}{% set m = v.member %}
+<article class="card hcard lv-{{ c.level }}">
+  <a class="watch-h" href="/thanh-vien/{{ m.id }}">
+    <span class="avatar {{ c.slot }}">{{ (m.name|short_name)[:1] }}</span>
+    <span class="who-t"><b>{{ m.name }}</b><span class="small muted">{{ GENDER.get(m.gender, '') }}{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}</span></span>
+    {{ icon('chevron', 'go') }}
+  </a>
+  <dl class="hrows">
+    {% if c.danger %}<div class="hr danger"><dt>{{ icon('alert') }}Nguy hiểm cao</dt><dd>{% for t in c.danger %}<a class="dz danger" href="/thanh-vien/{{ m.id }}/tien-su"
+      title="{{ t.names|join(' · ') }} — ghi nhận lần cuối {{ t.last|dmy }}">{{ t.label }}</a>{% endfor %}</dd></div>{% endif %}
+    {% if c.watch %}<div class="hr"><dt>{{ icon('clipboard') }}Cần theo dõi</dt><dd>{% for t in c.watch %}<a class="dz" href="/thanh-vien/{{ m.id }}/tien-su"
+      title="{{ t.names|join(' · ') }} — ghi nhận lần cuối {{ t.last|dmy }}">{{ t.label }}</a>{% endfor %}</dd></div>{% endif %}
+    {% if not c.danger and not c.watch %}<div class="hr"><dt>{{ icon('clipboard') }}Bệnh</dt><dd class="muted">Chưa ghi nhận bệnh cần theo dõi</dd></div>{% endif %}
+    <div class="hr"><dt>{{ icon('activity') }}Chỉ số</dt><dd>{{ status_pill(w) }}
+      {% for x in c.out %}{% if x.kind == 'panel' %}<a class="hv" href="/thanh-vien/{{ m.id }}/nhom-xet-nghiem/{{ x.key }}">{{ x.label }} <b>{{ x.n_out or x['items']|length }} chỉ số</b></a>
+      {% else %}<a class="hv" href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ x.key|urlq }}">{{ x.label }} <b class="num">{{ x.value }}</b></a>{% endif %}{% endfor %}
+      {% if not c.out %}<span class="small muted">{% if w.level == 'good' %}đo gần nhất {{ w.last|dmy }}{% elif w.level == 'stale' %}số liệu từ {{ w.last|dmy }}{% elif w.level == 'unknown' %}chưa có số đo{% elif w.border %}giáp ngưỡng: {{ w.border|map(attribute='label')|join(', ') }}{% endif %}</span>{% endif %}
+    </dd></div>
+    {% if v.active_allergies %}{% set high = v.active_allergies|selectattr('criticality', 'equalto', 'high')|list %}
+    <div class="hr{{ ' danger' if high }}"><dt>{{ icon('alert') }}Dị ứng</dt><dd>{{ v.active_allergies|map(attribute='name')|join(', ') }}</dd></div>{% endif %}
+    {% if c.missed or c.next or w.doses_today %}<div class="hr"><dt>{{ icon('calendar') }}Sắp tới</dt><dd class="txt">
+      {% if c.missed %}<span class="late">Quá hẹn tái khám {{ c.missed[0].date|dmy }}</span>{% elif c.next %}Tái khám {{ c.next.date|wdmy }}{% endif %}
+      {% if w.doses_today %}{% if c.missed or c.next %} · {% endif %}<a href="/nhac-thuoc">Thuốc hôm nay {{ w.taken_today }}/{{ w.doses_today }}</a>{% if w.late_doses %} <span class="late">({{ w.late_doses }} quá giờ)</span>{% endif %}{% endif %}
+    </dd></div>{% endif %}
+  </dl>
+</article>
+{% endmacro %}
+
 {% macro render_widget(it, edit, members) %}
-{% set w = it.w %}{% set k = it.kind %}{% set bare = k in ('stats', 'members') %}{% set d = it.data %}
+{% set w = it.w %}{% set k = it.kind %}{% set bare = k in ('members', 'health') %}{% set d = it.data %}
 <section class="w w-{{ w.w }}{{ '' if bare else ' card' }}" id="w-{{ w.id }}" data-wid="{{ w.id }}" aria-label="{{ it.title }}">
   {% if edit %}
   <div class="wtools">
@@ -150,13 +189,13 @@
 
   {% if not bare %}
   <div class="card-h">
-    <span class="chip-ic{{ ' warn' if k in ('abnormal', 'allergies') and d }}">{{ icon(it.icon) }}</span>
+    {% set urgent = k == 'actions' and d['items']|selectattr('level', 'equalto', 'urgent')|list %}
+    <span class="chip-ic{{ ' warn' if (k in ('abnormal', 'allergies') and d) or urgent else ' ok' if k == 'actions' and not d['items'] }}">{{ icon(it.icon) }}</span>
     <h3>{{ it.title }}{% if it.member %} <span class="small muted" style="font-weight:400">· {{ it.member.name }}</span>{% endif %}</h3>
     {% set m = it.member %}
     {% set more = {'meds_today': '/nhac-thuoc', 'claims': '/boi-thuong',
                    'metrics': m and '/thanh-vien/' ~ m.id ~ '/xet-nghiem', 'meds': m and '/nhac-thuoc',
                    'problems': m and '/thanh-vien/' ~ m.id ~ '/tien-su', 'immunizations': m and '/thanh-vien/' ~ m.id ~ '#tiem-chung',
-                   'records': m and '/thanh-vien/' ~ m.id ~ '/dong-thoi-gian',
                    'chart': m and d and d.g and '/thanh-vien/' ~ m.id ~ '/xet-nghiem/' ~ (d.g.key|urlq)}.get(k) %}
     {% if more %}<a class="more" href="{{ more }}">Xem {{ icon('chevron') }}</a>{% endif %}
   </div>
@@ -164,27 +203,21 @@
 
   {% if it.error %}<div class="empty">{{ icon('info') }}{{ it.error }}</div>
 
-  {% elif k == 'stats' %}
-  <div class="kpis">
-    <a class="kpi" href="/theo-doi"><span class="chip-ic">{{ icon('users') }}</span><div class="body">
-      <div class="lbl">{{ 'Hồ sơ được xem' if readonly else 'Thành viên' }}</div><div class="val">{{ d.members }}</div><div class="sub">{{ 'người' if readonly else 'trong tài khoản này' }}</div></div></a>
-    <div class="kpi"><span class="chip-ic info">{{ icon('hospital') }}</span><div class="body">
-      <div class="lbl">Lần khám 12 tháng qua</div><div class="val">{{ d.visits }}</div>{{ ch.spark(d.visits_spark) }}</div></div>
-    <a class="kpi" href="/theo-doi"><span class="chip-ic {{ 'warn' if d.attention else 'amber' if d.watching else 'ok' }}">{{ icon('activity') }}</span><div class="body">
-      <div class="lbl">Cần chú ý</div><div class="val">{{ d.attention }}<span class="muted" style="font-size:16px"> người</span></div>
-      {% if d.attention %}<div class="status bad">{{ icon('alert') }} Có chỉ số ngoài ngưỡng</div>
-      {% elif d.watching %}<div class="status warn">{{ icon('activity') }} {{ d.watching }} người nên theo dõi</div>
-      {% else %}<div class="status good">{{ icon('check') }} Không ai cần chú ý</div>{% endif %}</div></a>
-    <a class="kpi" href="/nhac-thuoc"><span class="chip-ic">{{ icon('pill') }}</span><div class="body">
-      <div class="lbl">Uống thuốc hôm nay</div>
-      {% if d.doses and d.doses.total %}<div data-doses-mirror><div class="val"><span data-dose-taken>{{ d.doses.taken }}</span><span class="muted" style="font-size:16px">/{{ d.doses.total }}</span></div>
-      <div class="meter{{ ' done' if d.doses.taken == d.doses.total }}"><span style="width:{{ d.doses.pct }}%"></span></div></div>
-      {% else %}<div class="val">—</div><div class="sub">Chưa có lịch nhắc</div>{% endif %}</div></a>
-    {% if not readonly %}{# bồi thường là sổ của chủ kho — tài khoản chỉ xem không có #}
-    <a class="kpi" href="/boi-thuong"><span class="chip-ic {{ 'amber' if d.open_claims }}">{{ icon('receipt') }}</span><div class="body">
-      <div class="lbl">Bồi thường đang mở</div><div class="val">{{ d.open_claims }}</div>
-      <div class="sub">{% if d.open_claims %}yêu cầu {{ d.claimed|vnd }}{% else %}không có hồ sơ chờ{% endif %}</div></div></a>
-    {% endif %}
+  {% elif k == 'actions' %}
+  {% if d['items'] %}
+  <div class="act-sum">{% for c in d.counts %}<span class="act-n a-{{ c.level }}">{{ c.n }} {{ c.label|lower }}</span>{% endfor %}</div>
+  <ul class="acts">{% for a in d['items'][:8] %}{{ action_row(a) }}{% endfor %}</ul>
+  {% if d['items']|length > 8 %}<details class="acts-more"><summary>Xem thêm {{ d['items']|length - 8 }} việc</summary>
+    <ul class="acts">{% for a in d['items'][8:] %}{{ action_row(a) }}{% endfor %}</ul></details>{% endif %}
+  {% else %}<div class="empty">{{ icon('check') }}Không có việc gì cần làm lúc này: không quá hẹn tái khám, không liều thuốc quá giờ, không chỉ số nào cần hỏi bác sĩ.</div>{% endif %}
+
+  {% elif k == 'health' %}
+  <div class="watch-head"><h2>{{ icon('heart') }} Sức khoẻ cả nhà</h2>
+    <a class="small" href="/theo-doi">Chỉ số chi tiết từng người {{ icon('chevron') }}</a></div>
+  <div class="hgrid">
+    {% for c in d %}{{ health_card(c) }}
+    {% else %}<div class="card"><p>{% if readonly %}Tài khoản này chưa được xem hồ sơ của ai — nhờ người quản trị cấp quyền.
+      {% else %}Chưa có thành viên nào. <a href="/nhap-phieu">Nhập phiếu khám đầu tiên</a> để bắt đầu.{% endif %}</p></div>{% endfor %}
   </div>
 
   {% elif k == 'meds_today' %}
@@ -192,9 +225,14 @@
   {% else %}<div class="empty">{{ icon('pill') }}Hôm nay không có liều nào.{% if not readonly %} <a href="/nhac-thuoc">Lập lịch nhắc</a>{% endif %}</div>{% endif %}
 
   {% elif k == 'appointments' %}
-  {% if d %}<ul class="plain">{% for a in d %}<li class="row"><span><b class="num">{{ a.date|dmy }}</b> · {{ a.member.name|short_name }} — {{ a.what }}</span>
-    <span class="badge {{ 'amber' if (a.date|days_until) <= 3 else 'info' }}">{% set n = a.date|days_until %}{{ 'Hôm nay' if n == 0 else 'còn ' ~ n ~ ' ngày' }}</span></li>{% endfor %}</ul>
-  {% else %}<div class="empty">{{ icon('calendar') }}Không có lịch hẹn.</div>{% endif %}
+  {% if d.rows %}<ul class="plain appts">{% for a in d.rows %}<li class="row{{ ' missed' if a.missed }}">
+    <span><b>{{ a.date|wdmy }}</b> · <span class="who {{ a.slot }}">{{ a.member.name|short_name }}</span>
+      <span class="small muted" style="display:block">{{ a.what }}{% if a.facility %} tại {{ a.facility }}{% endif %}{% if a['for'] %} · khám lại: {{ a['for']|join(', ') }}{% endif %}{% if a['from'] %} · hẹn từ lần khám {{ a['from']|dmy }}{% endif %}</span></span>
+    <span class="badge {{ 'warn' if a.missed else 'amber' if a.days <= 3 else 'info' }}">{% if a.missed %}Quá hẹn {{ -a.days }} ngày{% elif a.days == 0 %}Hôm nay{% elif a.days == 1 %}Ngày mai{% else %}còn {{ a.days }} ngày{% endif %}</span></li>{% endfor %}</ul>
+  {% if d.more %}<div class="small muted">+ {{ d.more }} hẹn khác</div>{% endif %}
+  {% if d.ics %}<p class="small" style="margin:10px 0 0"><a href="/tai-kham.ics">{{ icon('download') }} Thêm vào lịch điện thoại</a>
+    <span class="muted">— điện thoại tự nhắc trước 1 ngày</span></p>{% endif %}
+  {% else %}<div class="empty">{{ icon('calendar') }}Không có lịch tái khám nào sắp tới — ngày hẹn lấy từ phiếu khám đã nhập.</div>{% endif %}
 
   {% elif k == 'abnormal' %}
   {% if d %}<ul class="plain">{% for x in d %}{% if x.kind == 'panel' %}<li class="row"><span><a href="/thanh-vien/{{ x.member.id }}/nhom-xet-nghiem/{{ x.key }}">{{ icon('layers') }} {{ x.label }}</a>
@@ -205,10 +243,6 @@
     <span class="small muted">· {{ x.member.name|short_name }} · {{ x.date|dmy }}</span></span>
     <b class="num" style="color:var(--warn);white-space:nowrap">{{ icon('alert') }} {{ x.value }}</b></li>{% endif %}{% endfor %}</ul>
   {% else %}<div class="empty">{{ icon('check') }}Không có chỉ số nào ngoài ngưỡng.</div>{% endif %}
-
-  {% elif k == 'visits_chart' %}
-  {% if d %}{{ ch.columns(d, 'Số lần khám mỗi tháng trong 12 tháng qua, chia theo thành viên') }}
-  {% else %}<div class="empty">{{ icon('bars') }}Chưa có lần khám nào trong 12 tháng qua.</div>{% endif %}
 
   {% elif k == 'claims' %}
   {% if d.open %}<ul class="plain">{% for c in d.open[:5] %}<li class="row"><span><span class="badge {{ 'amber' if c.status == 'chua_nop' else 'info' }}">{{ c.status_label }}</span>
@@ -254,15 +288,16 @@
   {% else %}<div class="empty">{{ icon('pill') }}Không có thuốc đang dùng.</div>{% endif %}
 
   {% elif k == 'problems' %}
-  {% if d %}<ul class="plain">{% for c in d %}<li>{{ icon('clipboard') }} {{ c.name }}</li>{% endfor %}</ul>
-  {% else %}<div class="empty">{{ icon('check') }}Không có bệnh mạn tính ghi nhận.</div>{% endif %}
+  {% if d %}<ul class="plain">{% for t in d %}<li class="row"><span>{{ icon('alert' if t.tier == 'danger' else 'clipboard') }} <b>{{ t.label }}</b>
+    <span class="small muted" style="display:block">{% if t.names[0]|fold != t.label|fold %}{{ t.names[:2]|join(' · ') }} · {% endif %}lần cuối ghi nhận {{ t.last|dmy }}</span></span>
+    <span class="badge {{ 'warn' if t.tier == 'danger' else 'amber' }}">{{ t.tier_label }}</span></li>{% endfor %}</ul>
+  {% else %}<div class="empty">{{ icon('check') }}Chưa ghi nhận bệnh nào cần theo dõi.</div>{% endif %}
 
   {% elif k == 'immunizations' %}
-  {% if d %}{% for g in d %}<div class="imm">{{ icon('syringe') }}<span class="n">{{ g.name }}<span class="small muted"> · gần nhất {{ g.last|dmy }}</span></span><span class="cnt">{{ g.count }} mũi</span></div>{% endfor %}
+  {% for x in d.due %}<div class="alert info ic-row">{{ icon('calendar') }}<div>Hẹn mũi tiếp theo {{ x.name }}: <b>{{ x.date|wdmy }}</b></div></div>{% endfor %}
+  {% if d.groups %}{% for g in d.groups %}<div class="imm">{{ icon('syringe') }}<span class="n">{{ g.name }}<span class="small muted"> · gần nhất {{ g.last|dmy }}</span></span><span class="cnt">{{ g.count }} mũi</span></div>{% endfor %}
   {% else %}<div class="empty">{{ icon('syringe') }}Chưa có thông tin tiêm chủng.</div>{% endif %}
 
-  {% elif k == 'records' %}
-  {% if d %}{{ ch.barlist(d) }}{% else %}<div class="empty">{{ icon('folder') }}Chưa có bản ghi.</div>{% endif %}
   {% endif %}
 </section>
 {% endmacro %}

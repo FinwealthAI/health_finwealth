@@ -367,8 +367,9 @@ def test_failed_create_keeps_what_admin_typed_except_passwords(family):
 
 
 def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_customised(family):
-    """Tổng quan của tài khoản chỉ xem: uống thuốc hôm nay + Chỉ số chính của từng người được xem + các ô cả nhà dựng
-    từ hồ sơ của họ. Lịch thuốc là của chủ kho nhưng chỉ của người được xem; không có ô bồi thường, không tuỳ chỉnh."""
+    """Tổng quan của tài khoản chỉ xem: việc cần làm, sức khoẻ từng người được xem, uống thuốc hôm nay, lịch tái khám —
+    dựng từ hồ sơ của họ. Lịch thuốc là của chủ kho nhưng chỉ của người được xem; không có bồi thường / phiếu chưa lưu /
+    đặt nhắc (sổ của chủ kho), không tuỳ chỉnh."""
     from health_finwealth.web import dashboard, reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
@@ -384,16 +385,18 @@ def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_custo
         page = noi.get(url).text
         sections = re.findall(r'<section class="w [^"]*" id="w-([^"]+)"[^>]*aria-label="([^"]+)"', page)
         titles = [t for _, t in sections]
-        assert titles.count("Chỉ số chính") == 2                               # mỗi người được xem một ô
-        assert re.search(r'Uống thuốc hôm nay</div>\s*<div data-doses-mirror><div class="val"><span data-dose-taken>0</span>'
-                         r'<span class="muted" style="font-size:16px">/1</span>', page)
+        assert titles == ["Việc cần làm", "Sức khoẻ cả nhà", "Uống thuốc hôm nay", "Lịch tái khám"]
+        assert page.count('class="card hcard') == 2                             # mỗi người được xem một thẻ
+        assert "1 liều thuốc đã quá giờ, chưa uống" in page and "Thuốc hôm nay 0/1" in page   # họ tự đánh dấu được
+        assert "Đặt nhắc uống thuốc" not in page and "phiếu chưa lưu" not in page   # việc trong sổ của chủ kho
+        assert "Lần khám 12 tháng qua" not in page and "Hồ sơ được xem" not in page
         assert "ThuocCuaOngNoi" in page and "ThuocNguoiKhac" not in page and "Bồi thường" not in page
         assert "Tuỳ chỉnh bảng" not in page and "/bang-dieu-khien" not in page and "wtools" not in page
         for name in ("Trần Văn Nội", "Lê Thị Nội"):
             assert name in page
         for other in ("Ngoại", "Trần Bé", "Trần Văn Bố"):
             assert other not in page
-    assert {w["kind"] for w in dashboard.viewer_layout(list(members.values()))} <= dashboard.VIEWER_KINDS
+    assert {w["kind"] for w in dashboard.viewer_layout()} <= dashboard.VIEWER_KINDS
     assert "meds_today" in dashboard.VIEWER_KINDS and not dashboard.VIEWER_KINDS & {"claims", "meds"}
     assert "1 liều thuốc hôm nay đã quá giờ chưa uống" in noi.get("/theo-doi").text   # họ tự đánh dấu → "quá giờ" có nghĩa
     tabs = re.search(r'<nav class="tabbar".*?</nav>', noi.get("/").text, re.S).group(0)

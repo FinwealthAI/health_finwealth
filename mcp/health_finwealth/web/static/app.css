@@ -239,11 +239,6 @@ a.kpi:hover{border-color:var(--brand)}
 .viz .xhair.on{opacity:.55}
 .viz .hit{fill:transparent;cursor:crosshair;outline:none}
 .viz .hit:focus-visible{fill:var(--soft);opacity:.5}
-.viz .seg{transition:opacity .12s}
-.viz .col:hover .seg,.viz .col:focus .seg{opacity:.82}
-.viz .col{outline:none}
-.viz .cap{fill:var(--ink);font-size:11.5px;font-weight:600;text-anchor:middle}
-.f-s1{fill:var(--s1)}.f-s2{fill:var(--s2)}.f-s3{fill:var(--s3)}.f-s4{fill:var(--s4)}.f-s5{fill:var(--s5)}.f-s6{fill:var(--s6)}.f-other{fill:var(--other)}
 .bg-s1{background:var(--s1)}.bg-s2{background:var(--s2)}.bg-s3{background:var(--s3)}.bg-s4{background:var(--s4)}
 .bg-s5{background:var(--s5)}.bg-s6{background:var(--s6)}.bg-other{background:var(--other)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
@@ -259,11 +254,6 @@ a.kpi:hover{border-color:var(--brand)}
 .tip .row b{margin-left:auto;font-variant-numeric:tabular-nums}
 .tip .key{width:12px;height:2px;border-radius:2px;flex:none}
 /* thanh ngang (số bản ghi theo loại) */
-.barlist{display:grid;gap:7px;margin:2px 0 0}
-.barlist .r{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:10px;align-items:center;font-size:13.5px}
-.barlist .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
-.barlist .b{height:10px;border-radius:0 4px 4px 0;background:var(--s1);min-width:2px}
-.barlist .n{font-variant-numeric:tabular-nums;font-weight:600;min-width:2.5em;text-align:right}
 /* thanh chia phần mảnh + đồng hồ tiến độ */
 .segbar{display:flex;gap:2px;height:8px;margin:10px 0 4px}
 .segbar span{border-radius:99px;min-width:4px}
@@ -599,3 +589,64 @@ nav.watch-go.four{grid-template-columns:repeat(4,minmax(0,1fr))}
   .mhead .basics>:last-child:nth-child(odd),.kpis>:last-child:nth-child(odd){grid-column:1/-1}
 }
 @media (max-width:620px){nav.watch-go.four a{font-size:12.5px;padding:9px 2px 8px}nav.watch-go.four a span{white-space:nowrap}}
+
+/* ---- Tổng quan: Việc cần làm — mỗi việc một hàng bấm được; màu theo mức (làm ngay / trong tuần / nên làm) */
+.act-sum{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 10px}
+.act-n{font-size:12.5px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.act-n.a-urgent{background:var(--warn-soft);color:var(--warn)}
+.act-n.a-soon{background:var(--amber-soft);color:var(--amber)}
+.acts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.act>a{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 9px;border:1px solid var(--line);border-left:4px solid var(--line);
+  border-radius:12px;text-decoration:none;color:var(--ink);background:var(--card);min-height:48px}
+.act>a:hover{border-color:var(--brand)}
+.act.a-urgent>a{border-left-color:var(--st-critical)}
+.act.a-soon>a{border-left-color:var(--st-warning)}
+.act-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;flex:none;background:var(--soft);color:var(--muted)}
+.act-ic .ic{width:16px;height:16px}
+.a-urgent .act-ic{background:var(--warn-soft);color:var(--warn)}
+.a-soon .act-ic{background:var(--amber-soft);color:var(--amber)}
+.act-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}
+.act-t b{font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+.act-d{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.act-due{flex:none;font-size:12px;font-weight:600;white-space:nowrap;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.act-due.late{background:var(--warn-soft);color:var(--warn)}
+.a-urgent .act-due:not(.late){background:var(--amber-soft);color:var(--amber)}
+.acts-more{margin-top:8px}
+.acts-more summary{cursor:pointer;font-size:13.5px;color:var(--brand);padding:4px 0}
+.acts-more .acts{margin-top:6px}
+/* tên người kèm chấm màu nhận diện (cố định theo người, như avatar) */
+.who{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--ink);margin-right:6px}
+.who::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--other);flex:none}
+.who.s1::before{background:var(--s1)}.who.s2::before{background:var(--s2)}.who.s3::before{background:var(--s3)}
+.who.s4::before{background:var(--s4)}.who.s5::before{background:var(--s5)}.who.s6::before{background:var(--s6)}
+@media (max-width:520px){.act-due{display:none}.act-t b{font-size:14px}}
+
+/* ---- Tổng quan: Sức khoẻ cả nhà — thẻ từng người, các hàng có nhãn */
+.hgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-items:start}
+.card.hcard{border-top:3px solid var(--line);padding-top:13px}
+.card.hcard.lv-critical{border-top-color:var(--st-critical)}
+.card.hcard.lv-warning{border-top-color:var(--st-warning)}
+.card.hcard.lv-good{border-top-color:var(--st-good)}
+.hcard .watch-h{align-items:center;justify-content:flex-start;text-decoration:none;color:inherit}
+.hcard .watch-h .who-t{flex:1}
+.hcard .watch-h:hover b{color:var(--brand)}
+.hrows{margin:10px 0 0;display:grid;gap:7px}
+.hr{display:grid;grid-template-columns:118px 1fr;gap:8px;align-items:baseline;font-size:13.5px}
+.hr dt{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.hr dt .ic{width:14px;height:14px}
+.hr.danger dt{color:var(--warn);font-weight:600}
+.hr dd{margin:0;display:flex;flex-wrap:wrap;gap:5px 6px;align-items:center;min-width:0}
+.hr dd.txt{display:block;line-height:1.5}
+.dz{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12.5px;font-weight:600;text-decoration:none;
+  background:var(--amber-soft);color:var(--amber)}
+.dz.danger{background:var(--warn-soft);color:var(--warn)}
+.dz:hover{text-decoration:underline}
+.hv{font-size:13px;color:var(--ink);text-decoration:none;border-bottom:1px dashed var(--line)}
+.hv b{color:var(--warn);font-weight:600}
+.hv:hover{color:var(--brand)}
+.hr .late,.appts .late{color:var(--warn);font-weight:600}
+.hr dd a{color:inherit}
+.hr .status-pill{font-size:12px;padding:1px 8px 1px 6px}
+@media (max-width:400px){.hr{grid-template-columns:1fr;gap:2px}}
+.appts .row{align-items:flex-start}
+.appts .row .badge{flex:none;margin-top:2px}

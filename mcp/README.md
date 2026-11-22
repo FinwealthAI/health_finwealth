@@ -30,9 +30,9 @@ hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đ
 
 **Tài khoản chỉ xem** (cho ông bà, con cái…): quản trị viên tạo ở trang Người dùng, tick những người tài khoản đó được
 xem trong kho của mình. Tài khoản chỉ xem thấy đúng hồ sơ những người đó (tổng quan, xét nghiệm, dòng thời gian, tiền sử,
-tài liệu, bản ghi gốc, thẻ bảo hiểm, uống thuốc), không nhập hay sửa được gì. Trang Tổng quan của họ là bảng cố định
-(`dashboard.viewer_layout`): uống thuốc hôm nay, Chỉ số chính của từng người được xem cùng các ô cả nhà dựng từ hồ sơ của họ;
-không có ô bồi thường, không tuỳ chỉnh được. Lịch nhắc thuốc là của chủ kho nhưng họ chỉ thấy lịch của người được xem
+tài liệu, bản ghi gốc, thẻ bảo hiểm, uống thuốc, lịch tái khám), không nhập hay sửa được gì. Trang Tổng quan của họ là bảng cố định
+(`dashboard.viewer_layout`): việc cần làm, sức khoẻ từng người được xem, uống thuốc hôm nay, lịch tái khám — dựng từ hồ sơ
+của họ; không có việc trong sổ của chủ kho (bồi thường, phiếu chưa lưu, đặt nhắc), không tuỳ chỉnh được. Lịch nhắc thuốc là của chủ kho nhưng họ chỉ thấy lịch của người được xem
 (`Ctx.meds_scope`), và **thao tác ghi duy nhất** của họ là đánh dấu "đã uống" cho những người đó (chủ kho thấy ngay);
 sửa / dừng / xoá / lập lịch vẫn bị chặn; mọi trang khác bị chặn, kể cả trang thêm sau này
 (`web/app.VIEWER_PAGES`). Quản trị viên đổi người được xem, đặt lại mật khẩu, khoá / mở khoá ngay trên trang đó; thay
@@ -65,6 +65,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 | `health_finwealth/analytes.py` | **Danh mục xét nghiệm duy nhất** (tên, mã LOINC, đơn vị, quy đổi) + chỉ số sinh tồn (`VITALS`); `identify`/`key` lúc đọc, `loinc_for` lúc nhập |
 | `health_finwealth/labvalues.py` | Đọc giá trị xét nghiệm: số kiểu VN, khoảng tham chiếu, đánh giá H/L/Cao/Thấp → trạng thái chuẩn, kết quả định tính, huyết áp |
 | `health_finwealth/compact.py` | Rút gọn FHIR cho model; quy ước trạng thái (bệnh đang có, thuốc còn dùng, dị ứng) và khoá một lần khám (`visit_key`) |
+| `health_finwealth/conditions.py` | Bệnh **nguy hiểm cao** / **cần theo dõi** (theo ICD-10 rồi tên trên phiếu, kể cả viết tắt THA, ĐTĐ, VGB…), gộp theo bệnh, hạn khám định kỳ |
 | `health_finwealth/fmt.py` · `dates.py` | Hiển thị kiểu VN (ngày, số, tiền) · ngày ISO, dấu thời gian, kiểm tra ngày |
 | `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
@@ -81,6 +82,8 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | Nhận ra một xét nghiệm, gán mã LOINC lúc nhập, quy đổi đơn vị, nhóm xét nghiệm | `analytes.py` (nhóm hiển thị: `web/panels.py`) |
 | Đọc số, khoảng tham chiếu, cờ cao/thấp, kết quả định tính | `labvalues.py` |
 | Bệnh đang có / thuốc còn dùng / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
+| Bệnh nào nguy hiểm cao, bệnh nào cần theo dõi, bao lâu nên khám lại | `conditions.py` |
+| Việc cần làm trên Tổng quan (chỉ ghép từ các nơi trên, không đặt quy tắc riêng) | `web/actions.py` |
 | Ngưỡng chung khi phiếu không ghi ngưỡng, trạng thái từng người | `web/watch.py` |
 | Tên tiếng Việt của loại hồ sơ FHIR | `web/fhir_view.TYPE_LABEL` |
 | Ngày dd/mm/yyyy, số dấu phẩy, tiền | `fmt.py` (bộ lọc template `dmy`, `num`, `vnd`) |
@@ -93,7 +96,8 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 
 | Trang | Việc |
 |---|---|
-| `/` Tổng quan | **Theo dõi từng người** ở đầu trang: trạng thái (Cần chú ý / Nên theo dõi / Thiếu số liệu mới / Ổn định), lý do, ô chỉ số so với ngưỡng; bảng điều khiển tuỳ biến bên dưới |
+| `/` Tổng quan | Chỉ thông tin **có hành động**. **Việc cần làm** (làm ngay → trong tuần → nên làm): quá hẹn / sắp tái khám (kèm nơi khám, khám lại bệnh gì, mang theo kết quả nào), liều thuốc quá giờ, thuốc bệnh mạn sắp hết / đã hết, đơn chưa đặt nhắc, chỉ số ngoài ngưỡng chưa có lịch khám → hỏi bác sĩ, chỉ số cũ → đo lại, bệnh cần theo dõi lâu chưa khám lại, mũi tiêm đã hẹn, hạn nộp bồi thường, phiếu chưa lưu. **Sức khoẻ cả nhà**: mỗi người một thẻ — bệnh nguy hiểm cao, bệnh cần theo dõi, chỉ số ngoài ngưỡng, dị ứng, hẹn sắp tới. Rồi Uống thuốc hôm nay, **Lịch tái khám** (`/tai-kham.ics`: điện thoại tự nhắc trước 1 ngày). Bảng tuỳ biến được; bố cục cũ có ô số đếm tự đổi sang ô mới |
+| `/theo-doi` | Theo dõi từng người: trạng thái (Cần chú ý / Nên theo dõi / Thiếu số liệu mới / Ổn định), lý do, ô chỉ số so với ngưỡng |
 | `/thanh-vien/<id>` | Dị ứng, khối Theo dõi, thuốc & nhắc uống, tiêm chủng, lần khám, bảo hiểm |
 | `…/tien-su` · `…/xet-nghiem` · `…/dong-thoi-gian` · `…/tai-lieu` | Tiền sử theo bệnh, xét nghiệm + biểu đồ, dòng thời gian, tài liệu gốc |
 | `/nhap-phieu` Nhập hồ sơ | Một chỗ cho nhập, xem, sửa, xoá: ảnh/PDF → AI đọc → tự nhận người bệnh theo tên + năm sinh trên phiếu (chịu được AI sót dấu; khớp 1 người thì chọn, không khớp thì gợi ý người mới, mơ hồ thì hỏi) → soát cạnh ảnh gốc → ghi; file FHIR (JSON/XML) → ghi thẳng. Dưới đó là phiếu chưa lưu (sửa/xoá) và các lần đã lưu (xem/xoá) |

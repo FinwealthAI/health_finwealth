@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 _DATE = re.compile(r"^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?(?:T(\d{2}):(\d{2}))?")
@@ -32,6 +33,17 @@ def dmy_short(value: str) -> str:
     """'2026-11-12' → 12/11/26 (nhãn trục biểu đồ)."""
     y, m, d = value[:10].split("-")
     return f"{d}/{m}/{y[2:]}"
+
+
+WEEKDAYS = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
+
+
+def weekday_dmy(value: str | None) -> str:
+    """'2026-11-26' → 'Thứ Năm 26/11/2026' (lịch hẹn: người ta nhớ theo thứ); ngày thiếu / sai → như dmy."""
+    try:
+        return f"{WEEKDAYS[date.fromisoformat(str(value)[:10]).weekday()]} {dmy(value)}"
+    except ValueError:
+        return dmy(value)
 
 
 def mmyy(value: str | None, empty: str = "lần trước") -> str:
