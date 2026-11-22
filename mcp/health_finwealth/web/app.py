@@ -90,7 +90,8 @@ templates.env.filters.update(
 templates.env.globals.update(
     APP_NAME=APP_NAME, today=today_iso, icon=icon, static_url=static_url, vnd=fmt.vnd,
     # nhãn tiếng Việt — lấy từ đúng module giữ quy tắc, không chép lại
-    KIND_LABEL=KIND_LABEL, VISIT_KINDS=VISIT_LABEL, VITAL_KINDS=analytes.VITAL_LABEL, FLAGS=labvalues.FLAG_LABEL,
+    KIND_LABEL=KIND_LABEL, VISIT_KINDS=VISIT_LABEL, VISIT_NOTE_LABEL=compact.VISIT_NOTE_LABEL,
+    VITAL_KINDS=analytes.VITAL_LABEL, FLAGS=labvalues.FLAG_LABEL,
     CLAIM_STATUS=ledger.CLAIM_STATUS, TYPE_LABEL=fhir_view.TYPE_LABEL, WARN_LEVELS=LEVELS,
     ALLERGY_CAT=fhir_view.ENUMS["category"], CRITICALITY=fhir_view.ENUMS["criticality"],
     CLINICAL=fhir_view.ENUMS["clinicalStatus"], GENDER=fhir_view.ENUMS["gender"],
@@ -592,7 +593,8 @@ def build(settings: Settings):
                 member, notes = None, None
                 if draft["member"].get("auto"):
                     member, _, notes = importer.guess_member(await ctx.members(), doc)
-                importer.update_draft(did, doc, ctx.user, mode="api", meta=meta, member=member, notes=notes)
+                importer.update_draft(did, forms.keep_told(doc, f), ctx.user, mode="api", meta=meta, member=member,
+                                      notes=notes)
                 return remember_ai(RedirectResponse(f"/nhap-phieu/{did}", status_code=303), choice)
             try:
                 doc = forms.parse(f)

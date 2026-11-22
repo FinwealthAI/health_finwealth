@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import analytes, labvalues
-from ..compact import fold
+from ..compact import TOLD_FIELDS, VISIT_NOTES, fold, note_extensions
 from ..dates import parse_day
 from .schema import ExtractedDocument
 from .validate import Normalized
@@ -108,7 +108,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
     # --- Encounter: lần khám chứa mọi thứ của phiếu. Hoá đơn thuần (không nội dung y khoa) KHÔNG tạo lần khám
     # riêng — nếu không, một lần đi khám (phiếu khám + hoá đơn) thành hai lần khám trên dòng thời gian.
     clinical = any([doc.diagnoses, doc.lab_results, doc.vital_signs, doc.medications, doc.imaging_or_procedures,
-                    doc.immunizations, doc.reason, doc.conclusion])
+                    doc.immunizations, doc.reason, doc.conclusion, *(getattr(doc, k) for k in TOLD_FIELDS)])
     cls_code, cls_label = VISIT_CLASS.get(doc.visit_kind or "ngoai_tru", ("AMB", "Ngoại trú"))
     encounter: dict[str, Any] = {
         "resourceType": "Encounter", "status": "finished",
@@ -120,6 +120,9 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
         encounter["period"] = {"start": when, "end": when}
     if doc.reason:
         encounter["reasonCode"] = [{"text": doc.reason, "coding": [{"display": doc.reason}]}]
+    notes_ext = note_extensions({k: getattr(doc, k) for k, _ in VISIT_NOTES})
+    if notes_ext:
+        encounter["extension"] = notes_ext
     if org_id:
         encounter["serviceProvider"] = {**_ref(org_id), "display": doc.facility}
     if prac_id:

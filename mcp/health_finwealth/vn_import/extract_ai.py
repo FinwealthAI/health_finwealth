@@ -106,4 +106,5 @@ def extract(files: list[Path], model: str | None = None, provider_id: str | None
     else:
         raise ExtractionError("Chưa cấu hình AI đọc phiếu: mở LM Studio (model trên máy), hoặc đặt OPENROUTER_API_KEY / "
                               "GEMINI_API_KEY trong mcp/.env.")
+    doc.doctor_notes = None     # AI chỉ thấy ảnh, không nghe được lời bác sĩ: mục này chỉ người nhà điền
     return doc, {**meta, "via": p}

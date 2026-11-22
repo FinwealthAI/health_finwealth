@@ -293,6 +293,9 @@ a.kpi:hover{border-color:var(--brand)}
 .vrow>.ic{margin-top:3px;color:var(--muted)}
 .vrow a{color:var(--ink);text-decoration:none;border-bottom:1px dotted var(--muted)}
 .vrow a.flag{color:var(--warn);border-color:var(--warn)}
+.vnotes{margin:6px 0 2px;font-size:13.5px}
+.vnotes dt{color:var(--muted);font-size:12px;font-weight:600;margin-top:6px}
+.vnotes dd{margin:1px 0 0;white-space:pre-line;overflow-wrap:anywhere}
 .pill-list{display:flex;flex-wrap:wrap;gap:4px 10px}
 
 /* ================================================================ bác sĩ */

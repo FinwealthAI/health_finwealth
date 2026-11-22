@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import labvalues, ledger
-from ..compact import fold
+from ..compact import VISIT_NOTES, fold
 from ..config import env
 from ..dates import now_iso
 from ..errors import ImportFailed
@@ -352,8 +352,9 @@ def preview(draft: dict) -> str:
         lines += ["", "**Tiêm chủng:**"] + [
             f"- {x.date or doc.document_date or '?'}: {x.vaccine}" + (f" ({x.disease})" if x.disease else "")
             + (f" — {x.dose}" if x.dose else "") + (f", lô {x.lot}" if x.lot else "") for x in doc.immunizations]
-    if doc.conclusion:
-        lines.append(f"- **Kết luận/lời dặn:** {doc.conclusion}")
+    for key, label in VISIT_NOTES:
+        if text := (getattr(doc, key) or "").strip():
+            lines.append(f"- **{label}:** " + "\n  ".join(text.splitlines()))     # thụt dòng để còn trong cùng mục
     if doc.follow_up_date:
         lines.append(f"- **Hẹn tái khám:** {doc.follow_up_date}")
     if doc.billing:

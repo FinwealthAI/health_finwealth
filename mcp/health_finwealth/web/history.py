@@ -61,7 +61,8 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
         v = visits.setdefault(key, {
             "key": key, "date": x.get("date"), "facility": x.get("facility"), "types": [], "reasons": [],
             "doctors": [], "diagnoses": [], "meds": [], "procedures": [], "reports": [], "documents": [],
-            "immunizations": [], "labs": 0, "abnormal": [], "encounters": []})
+            "immunizations": [], "labs": 0, "abnormal": [], "encounters": [], "notes": [], "papers": []})
+        v["papers"].append(x)
         v["encounters"].append({"sid": r["source_id"], "rid": r["source_resource_id"]})
         _add_unique(v["types"], x.get("type"))
         _add_unique(v["reasons"], x.get("reason"))
@@ -117,6 +118,7 @@ def build_history(rows: dict[str, list[dict]]) -> dict:
                                            "panel": obs_panel(o)})
     for v in visits.values():
         v["abnormal_groups"] = panel_groups(v["abnormal"])
+        v["notes"] = compact.visit_notes(v.pop("papers"))
 
     problems: dict[str, dict] = {}
     for r in rows.get("Condition", []):  # mới → cũ

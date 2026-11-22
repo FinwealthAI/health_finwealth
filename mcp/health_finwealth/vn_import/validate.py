@@ -14,7 +14,7 @@ from datetime import date
 from typing import Any
 
 from .. import analytes, labvalues
-from ..compact import fold
+from ..compact import TOLD_FIELDS, fold
 from ..dates import parse_day
 from ..fmt import num
 from ..ledger import parse_money
@@ -118,7 +118,7 @@ def normalize(doc: ExtractedDocument, member: dict[str, Any], today: date | None
 
     # --- có gì để nhập không
     if not any([doc.lab_results, doc.diagnoses, doc.medications, doc.vital_signs, doc.imaging_or_procedures,
-                doc.immunizations, doc.conclusion, doc.billing]):
+                doc.immunizations, doc.conclusion, doc.billing, *(getattr(doc, k) for k in TOLD_FIELDS)]):
         out.warn(BLOCKING, "Không đọc được nội dung nào (không có xét nghiệm, chẩn đoán, thuốc, viện phí…).")
     if doc.billing:
         b = doc.billing

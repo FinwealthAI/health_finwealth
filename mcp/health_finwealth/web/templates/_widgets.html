@@ -301,3 +301,8 @@
   {% endif %}
 </section>
 {% endmacro %}
+
+{# diễn biến một lần khám: compact.visit_notes → [{key, label, texts}] #}
+{% macro visit_notes(notes) -%}
+<dl class="vnotes">{% for n in notes %}<dt>{{ n.label }}</dt>{% for t in n.texts %}<dd>{{ t }}</dd>{% endfor %}{% endfor %}</dl>
+{%- endmacro %}

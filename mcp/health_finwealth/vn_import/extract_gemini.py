@@ -31,6 +31,8 @@ Quy tắc bắt buộc:
 5. Mã ICD-10 chỉ điền khi giấy GHI SẴN. Mã LOINC chỉ điền khi chắc chắn.
 6. Ngày dạng YYYY-MM-DD (giấy VN ghi ngày/tháng/năm: 05/03/2026 là ngày 5 tháng 3).
 7. Không thêm lời khuyên, không diễn giải.
+8. `situation`, `symptoms` chỉ điền điều giấy có ghi. `doctor_notes` luôn để null (dành cho người nhà thuật lại);
+   lời dặn in hoặc viết tay trên giấy ghi vào `conclusion`.
 """
 
 

@@ -97,7 +97,8 @@
 <div class="card">
   {% if v.encounters %}<ul class="plain">
     {% for x in v.encounters %}<li><b class="num">{{ x.date|dmy }}</b> · {% if x.sid %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.facility or x.type or 'Lần khám' }}</a>{% else %}{{ x.facility or x.type or 'Lần khám' }}{% endif %}
-      {% if x.diagnoses %}<div class="small">{{ x.diagnoses|join(' · ') }}</div>{% elif x.reason %}<div class="small muted">{{ x.reason }}</div>{% endif %}</li>{% endfor %}
+      {% if x.diagnoses %}<div class="small">{{ x.diagnoses|join(' · ') }}</div>{% elif x.reason %}<div class="small muted">{{ x.reason }}</div>{% endif %}
+      {% if x.notes %}<details><summary>Diễn biến &amp; lời bác sĩ</summary>{{ wd.visit_notes(x.notes) }}</details>{% endif %}</li>{% endfor %}
   </ul>{% else %}<div class="empty">{{ icon('hospital') }}Chưa có lần khám nào.</div>{% endif %}
 </div>
 

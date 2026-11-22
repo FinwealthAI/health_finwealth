@@ -518,6 +518,13 @@ def _encounter_participants(raw: dict, c: LinkContext) -> list[dict]:
     return out
 
 
+def _visit_note(key: str):
+    def read(raw: dict) -> list[dict]:
+        text = compact.encounter_notes(raw).get(key)
+        return [{"text": text}] if text else []
+    return read
+
+
 # Mỗi loại: (đường dẫn | hàm, nhãn). Không liệt kê → hiển thị chung mọi trường cấp một.
 FIELDS: dict[str, list[tuple[Any, str]]] = {
     "Patient": [("name", "Họ tên"), ("gender", "Giới tính"), ("birthDate", "Ngày sinh"),
@@ -533,7 +540,8 @@ FIELDS: dict[str, list[tuple[Any, str]]] = {
     "Location": [("name", "Tên"), ("type", "Loại"), ("status", "Trạng thái"), ("address", "Địa chỉ"),
                  ("telecom", "Liên hệ"), ("managingOrganization", "Đơn vị quản lý"), ("partOf", "Thuộc")],
     "Encounter": [("period", "Thời gian"), ("class", "Hình thức"), ("type", "Loại"), ("serviceType", "Dịch vụ"),
-                  ("reasonCode", "Lý do khám"), ("reasonReference", "Lý do khám"), ("serviceProvider", "Nơi khám"),
+                  ("reasonCode", "Lý do khám"), ("reasonReference", "Lý do khám"),
+                  *[(_visit_note(key), label) for key, label in compact.VISIT_NOTES], ("serviceProvider", "Nơi khám"),
                   (_encounter_participants, "Bác sĩ / nhân viên"), ("location[].location", "Địa điểm"),
                   ("diagnosis[].condition", "Chẩn đoán"), ("hospitalization.dischargeDisposition", "Ra viện"),
                   ("status", "Trạng thái")],

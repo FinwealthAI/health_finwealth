@@ -140,6 +140,16 @@
       </div>
     </div>
 
+    <div class="card" id="dien-bien" style="margin-top:12px">
+      <h3>Diễn biến &amp; lời bác sĩ</h3>
+      <div class="small muted">Ghi theo lời người nhà. Đọc lại bằng AI không xoá phần này.</div>
+      <div class="fields" style="margin-top:8px">
+        <div class="wide"><label>{{ VISIT_NOTE_LABEL.situation }}</label><textarea name="situation" placeholder="Chuyện gì xảy ra, lúc nào, như thế nào">{{ doc.situation or '' }}</textarea></div>
+        <div class="wide"><label>{{ VISIT_NOTE_LABEL.symptoms }}</label><textarea name="symptoms" placeholder="Biểu hiện, từ bao giờ, tăng hay giảm">{{ doc.symptoms or '' }}</textarea></div>
+        <div class="wide"><label>{{ VISIT_NOTE_LABEL.doctor_notes }}</label><textarea name="doctor_notes" placeholder="Bác sĩ nói gì khi khám, dặn miệng điều gì">{{ doc.doctor_notes or '' }}</textarea></div>
+      </div>
+    </div>
+
     {{ section('sec-dx', 'Chẩn đoán', doc.diagnoses or [], dx_row) }}
     {{ section('sec-lab', 'Xét nghiệm', doc.lab_results or [], lab_row) }}
     {{ section('sec-vital', 'Chỉ số sinh tồn', doc.vital_signs or [], vital_row) }}
@@ -160,7 +170,7 @@
 
     <div class="card" style="margin-top:12px">
       <div class="fields">
-        <div class="wide"><label>Kết luận / lời dặn</label><textarea name="conclusion">{{ doc.conclusion or '' }}</textarea></div>
+        <div class="wide"><label>{{ VISIT_NOTE_LABEL.conclusion }}</label><textarea name="conclusion">{{ doc.conclusion or '' }}</textarea></div>
         <div class="wide"><label>Chỗ đọc không chắc (để nhớ kiểm lại)</label><textarea name="unreadable_notes">{{ doc.unreadable_notes or '' }}</textarea></div>
       </div>
     </div>

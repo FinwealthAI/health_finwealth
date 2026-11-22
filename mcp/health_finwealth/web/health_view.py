@@ -297,11 +297,13 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     conds = [compact.condition(r) for r in cond_rows]
     # Một lần đi khám có nhiều phiếu → mỗi phiếu một Encounter: gộp theo compact.visit_key (ngày, nơi khám).
     visits: dict[tuple, dict] = {}
+    papers: dict[tuple, list[dict]] = {}
     all_visits: set[tuple] = set()
     for r in enc_rows:
         x = compact.encounter(r)
         key = compact.visit_key(x)
         all_visits.add(key)
+        papers.setdefault(key, []).append(dict(x))
         v = visits.get(key)
         if v is None:
             if len(visits) >= encounters_limit:
@@ -311,6 +313,8 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             visits[key] = x
         elif not v.get("reason") and x.get("reason"):
             v["reason"] = x["reason"]
+    for key, v in visits.items():
+        v["notes"] = compact.visit_notes(papers[key])
     encounters = list(visits.values())
     allergies = allergy_list(alg_rows)
     facility_of = {x.get("date"): x.get("facility") for x in (compact.encounter(r) for r in enc_rows) if x.get("facility")}

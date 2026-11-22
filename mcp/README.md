@@ -82,6 +82,7 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | Nhận ra một xét nghiệm, gán mã LOINC lúc nhập, quy đổi đơn vị, nhóm xét nghiệm | `analytes.py` (nhóm hiển thị: `web/panels.py`) |
 | Đọc số, khoảng tham chiếu, cờ cao/thấp, kết quả định tính | `labvalues.py` |
 | Bệnh đang có / thuốc còn dùng / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
+| Diễn biến lần khám: tình huống, triệu chứng, lời bác sĩ, lời dặn trên phiếu (`Encounter.extension`) | `compact.VISIT_NOTES` |
 | Bệnh nào nguy hiểm cao, bệnh nào cần theo dõi, bao lâu nên khám lại | `conditions.py` |
 | Việc cần làm trên Tổng quan (chỉ ghép từ các nơi trên, không đặt quy tắc riêng) | `web/actions.py` |
 | Ghép tiền theo lần khám (hoá đơn, BHYT, bồi thường Finwealth / sổ của app, tự trả) | `web/costs.py` |
@@ -124,6 +125,13 @@ Lược đồ JSON được đưa thẳng vào lời nhắc, vì `response_forma
 PDF được đổi sang ảnh ngay trên máy bằng `pdftoppm`. Sau khi đọc, app làm sạch định dạng: đổi ngày kiểu Việt Nam
 sang ISO, tách cờ H/L đang dính vào giá trị. Nếu AI lỗi, ảnh vẫn được giữ trong bản nháp. Chỉ nhận ảnh hoặc PDF
 thật (kiểm tra theo nội dung file).
+
+**Diễn biến lần khám** lưu cùng lần khám và hiện ở trang thành viên, tiền sử, bản ghi lần khám, MCP (`encounters`):
+- `situation` (tình huống), `symptoms` (triệu chứng): phiếu có ghi hoặc người nhà kể.
+- `doctor_notes` (lời bác sĩ nói): chỉ người nhà thuật lại. AI đọc ảnh luôn để trống, đọc lại bằng AI không xoá.
+- `conclusion` (kết luận / lời dặn): chữ in hoặc viết tay trên phiếu.
+
+Phiếu nhập trước khi có mục này không có diễn biến; lời dặn cũ chỉ nằm ở mô tả tài liệu đính kèm / phiếu kết quả.
 
 Kiểm tra trước khi ghi:
 - ⛔ chặn (chỉ ghi được với force): khác người hoặc năm sinh, ngày ở tương lai, file đã nhập rồi (xét riêng từng tài khoản), phiếu trống;

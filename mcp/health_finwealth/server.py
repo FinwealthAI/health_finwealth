@@ -47,6 +47,8 @@ Nhập hồ sơ mới (ảnh/PDF phiếu khám Việt Nam) — LUÔN 2 bước, 
 1. Tự đọc file rồi gọi prepare_import (điền `document` đúng lược đồ, chép NGUYÊN VĂN số như trên giấy, chỗ không
    chắc để null + ghi unreadable_notes) — hoặc gọi extract_document để Gemini đọc thay (nếu server có khoá).
    Chọn `member` có sẵn; người chưa có thì truyền `new_member`.
+   Người dùng kể thêm thì điền `situation` (tình huống), `symptoms` (triệu chứng), `doctor_notes` (lời bác sĩ nói)
+   theo đúng lời họ; lời dặn ghi trên giấy vào `conclusion`. KHÔNG ghi nhận định của chính bạn vào hồ sơ.
 2. Đưa NGUYÊN bản xem trước cho người dùng soát. Chỉ khi họ xác nhận mới gọi commit_import. Có cảnh báo ⛔
    (sai người, ngày lạ, file đã nhập) thì hỏi rõ trước khi dùng force=true.
 
@@ -121,7 +123,8 @@ def build_server(settings: Settings) -> MCPServer:
 
         Args:
             record_type: conditions (bệnh/chẩn đoán), medications (đơn thuốc), allergies (dị ứng),
-                immunizations (tiêm chủng), encounters (lần khám/nhập viện), procedures (thủ thuật),
+                immunizations (tiêm chủng), encounters (lần khám/nhập viện, kèm situation, symptoms, doctor_notes,
+                conclusion nếu có), procedures (thủ thuật),
                 observations (xét nghiệm + chỉ số sinh tồn), diagnostic_reports (phiếu kết quả),
                 care_plans (kế hoạch điều trị), documents (tài liệu đính kèm).
             member: id/tên thành viên; bỏ trống = cả nhà.

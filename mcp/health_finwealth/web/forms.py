@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..compact import TOLD_FIELDS
 from ..vn_import.schema import ExtractedDocument
 
 LIST_SECTIONS = {
@@ -19,7 +20,7 @@ LIST_SECTIONS = {
     "billing.lines": ["description", "amount"],
 }
 SCALARS = ["document_kind", "document_date", "facility", "department", "doctor", "visit_kind", "reason",
-           "conclusion", "follow_up_date", "unreadable_notes"]
+           *TOLD_FIELDS, "conclusion", "follow_up_date", "unreadable_notes"]
 PATIENT = ["name", "birth_date", "gender", "patient_code"]
 BILLING = ["invoice_number", "invoice_date", "total_amount", "insurance_paid", "patient_paid"]
 BOOL_FIELDS = {"is_primary", "is_chronic"}
@@ -32,6 +33,11 @@ def _clean(v: Any) -> Any:
         v = v.strip()
         return v or None
     return v
+
+
+def keep_told(doc: ExtractedDocument, form) -> ExtractedDocument:
+    """AI đọc lại ảnh: phần người nhà kể đang có trên form (kể cả chưa bấm lưu) thắng bản AI đọc."""
+    return doc.model_copy(update={k: text for k in TOLD_FIELDS if (text := _clean(form.get(k)))})
 
 
 def parse(form) -> ExtractedDocument:

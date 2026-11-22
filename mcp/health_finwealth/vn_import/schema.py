@@ -123,7 +123,16 @@ class ExtractedDocument(BaseModel):
     department: Optional[str] = Field(None, description="Khoa / phòng khám.")
     doctor: Optional[str] = Field(None, description="Bác sĩ chỉ định / khám / ký phiếu.")
     visit_kind: Optional[VisitKind] = Field(None, description="Hình thức khám nếu xác định được.")
-    reason: Optional[str] = Field(None, description="Lý do khám / triệu chứng chính.")
+    reason: Optional[str] = Field(None, description="Lý do khám, một câu ngắn.")
+    situation: Optional[str] = Field(
+        None, description="Tình huống dẫn tới lần khám: chuyện gì, lúc nào, thế nào (bệnh sử trên phiếu hoặc người nhà kể). "
+                          "Chỉ ghi điều được ghi/kể, không suy đoán.")
+    symptoms: Optional[str] = Field(
+        None, description="Triệu chứng và diễn biến trước khi khám (trên phiếu hoặc người nhà kể), gồm cả dấu hiệu được "
+                          "nói rõ là KHÔNG có. Không tự thêm.")
+    doctor_notes: Optional[str] = Field(
+        None, description="Lời bác sĩ NÓI khi khám do người nhà thuật lại (nhận định, điều đã loại trừ, dặn miệng). "
+                          "Chỉ có ảnh phiếu thì để null; chữ in/viết tay trên phiếu ghi vào conclusion.")
     patient: PatientOnDocument = Field(description="Thông tin người bệnh ghi trên phiếu.")
     diagnoses: list[Diagnosis] = Field(default_factory=list, description="Chẩn đoán (kể cả bệnh kèm theo).")
     lab_results: list[LabResult] = Field(default_factory=list, description="Mọi dòng kết quả xét nghiệm, đủ cả các dòng bình thường.")
@@ -133,7 +142,8 @@ class ExtractedDocument(BaseModel):
                                                             description="Siêu âm, X-quang, nội soi, điện tim, thủ thuật.")
     immunizations: list[Immunization] = Field(default_factory=list,
                                               description="Các mũi tiêm đã tiêm (phiếu/sổ tiêm chủng), mỗi mũi một dòng.")
-    conclusion: Optional[str] = Field(None, description="Kết luận / lời dặn chung của bác sĩ.")
+    conclusion: Optional[str] = Field(
+        None, description="Kết luận / lời dặn của bác sĩ GHI TRÊN phiếu (kể cả viết tay), nguyên văn.")
     follow_up_date: Optional[str] = Field(None, description="Ngày hẹn tái khám YYYY-MM-DD nếu có.")
     billing: Optional[BillingInfo] = Field(
         None, description="Thông tin viện phí — điền khi giấy là hoá đơn/biên lai/bảng kê hoặc có phần chi phí.")

@@ -64,6 +64,49 @@ def quantity(q: dict | None) -> dict | None:
     return {"value": _num(q["value"]), "unit": q.get("unit") or q.get("code")}
 
 
+# Diễn biến của MỘT lần khám: khoá (= tên trường trong lược đồ nhập) → nhãn. FHIR R4 Encounter không có trường ghi chú
+# nên lưu bằng extension. Nhập, MCP, các trang và bản xem trước đều đọc bảng này.
+VISIT_NOTES = (("situation", "Tình huống"), ("symptoms", "Triệu chứng"),
+               ("doctor_notes", "Lời bác sĩ (người nhà thuật lại)"), ("conclusion", "Kết luận / lời dặn trên phiếu"))
+VISIT_NOTE_LABEL = dict(VISIT_NOTES)
+TOLD_FIELDS = ("situation", "symptoms", "doctor_notes")      # phần người nhà kể: AI đọc lại ảnh không được xoá
+VISIT_NOTE_URL = "urn:health-finwealth:encounter:"
+
+
+def note_extensions(values: dict) -> list[dict]:
+    """{khoá: chữ} → Encounter.extension (bỏ mục trống; giữ xuống dòng)."""
+    texts = ((key, (values.get(key) or "").replace("\r\n", "\n").strip()) for key, _ in VISIT_NOTES)
+    return [{"url": VISIT_NOTE_URL + key, "valueString": text} for key, text in texts if text]
+
+
+def encounter_notes(raw: dict) -> dict[str, str]:
+    """Encounter → {khoá: chữ}; extension lạ / sai hình dạng thì bỏ qua."""
+    out: dict[str, str] = {}
+    exts = raw.get("extension")
+    for e in exts if isinstance(exts, list) else []:
+        if not isinstance(e, dict):
+            continue
+        url, text = e.get("url"), e.get("valueString")
+        if isinstance(url, str) and isinstance(text, str) and url.startswith(VISIT_NOTE_URL):
+            key = url[len(VISIT_NOTE_URL):]
+            if key in VISIT_NOTE_LABEL:
+                out[key] = text
+    return out
+
+
+def visit_notes(encounter_items: list[dict]) -> list[dict]:
+    """Diễn biến của một lần khám gồm nhiều phiếu (kết quả encounter()) → [{key, label, texts}], chữ trùng hiện một lần."""
+    out = []
+    for key, label in VISIT_NOTES:
+        texts: dict[str, str] = {}
+        for x in encounter_items:
+            if x.get(key):
+                texts.setdefault(fold(x[key]), x[key])
+        if texts:
+            out.append({"key": key, "label": label, "texts": list(texts.values())})
+    return out
+
+
 def date_of(row: dict) -> str | None:
     d = row.get("sort_date")
     return d[:10] if d else None
@@ -174,6 +217,7 @@ def encounter(row: dict) -> dict:
         "reason": first_concept(r.get("reasonCode")),
         "facility": (r.get("serviceProvider") or {}).get("display"),
         "end": (period.get("end") or "")[:10] or None,
+        **encounter_notes(r),
     })
 
 
