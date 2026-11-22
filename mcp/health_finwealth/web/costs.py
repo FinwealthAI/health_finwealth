@@ -13,12 +13,16 @@ Người bệnh trả không có hoá đơn thì lấy số đã yêu cầu bồ
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 
 from .. import compact, finwealth, ledger
 from ..records import HealthRecords
 from .practitioners import hospital_key
 
 LOCAL_DONE = {"da_tra": "approved", "tu_choi": "rejected", "khong_nop": "skipped"}
+# Ngày khám trên hồ sơ bồi thường có thể lệch phiếu khám một vài ngày (cấp cứu đêm, phiếu ra hôm sau, ngày hoá đơn):
+# cùng nơi khám trong chừng này ngày vẫn là một lần khám.
+NEAR_DAYS = 3
 
 
 def same_place(a: str | None, b: str | None) -> bool:
@@ -41,6 +45,15 @@ async def member_visits(records: HealthRecords, members: list[dict]) -> dict[str
     return out
 
 
+def _days_outside(day: str, start: str, end: str) -> int | None:
+    """Số ngày `day` nằm ngoài [start, end] (0 nếu nằm trong); ngày sai dạng → None."""
+    try:
+        d, a, b = (date.fromisoformat(x[:10]) for x in (day, start, end))
+    except ValueError:
+        return None
+    return (a - d).days if d < a else (d - b).days if d > b else 0
+
+
 def _in_year(day: str | None, year: int | None) -> bool:
     return year is None or (day or "").startswith(f"{year}-")
 
@@ -61,11 +74,20 @@ def build(members: list[dict], keys: dict[str, str], visits: dict[str, list[dict
     by_id = {m["id"]: m for m in members}
     rows: list[dict] = []
 
-    def find(mid: str, start: str, end: str | None, facility: str | None) -> dict:
-        """Lần khám của người đó trong [start, end] cùng nơi khám (sớm nhất); chưa có thì thêm một dòng."""
-        for r in sorted(rows, key=lambda r: r["date"]):
-            if r["member"]["id"] == mid and start <= r["date"] <= (end or start) and same_place(r["facility"], facility):
+    def find(mid: str, start: str, end: str | None, facility: str | None, near: int = 0) -> dict:
+        """Lần khám của người đó trong [start, end] cùng nơi khám (sớm nhất). near > 0: không có thì lấy lần khám CÙNG NƠI
+        (biết rõ tên cả hai bên) gần nhất trong vòng `near` ngày quanh khoảng đó. Vẫn không có thì thêm một dòng."""
+        mine = sorted((r for r in rows if r["member"]["id"] == mid), key=lambda r: r["date"])
+        for r in mine:
+            if start <= r["date"] <= (end or start) and same_place(r["facility"], facility):
                 return r
+        if near and facility:
+            gap = {id(r): _days_outside(r["date"], start, end or start) for r in mine
+                   if r["facility"] and same_place(r["facility"], facility)}
+            best = min((r for r in mine if gap.get(id(r)) is not None and gap[id(r)] <= near),
+                       key=lambda r: gap[id(r)], default=None)
+            if best:
+                return best
         r = {"member": by_id[mid], "date": start, "facility": facility, "visit": False, "invoices": [], "fw": [],
              "local": []}
         rows.append(r)
@@ -84,7 +106,7 @@ def build(members: list[dict], keys: dict[str, str], visits: dict[str, list[dict
     for c in fw.get("claims") or []:
         m = owners.get(c["contract_id"])
         if m and c.get("date") and _in_year(c["date"], year):
-            r = find(m["id"], c["date"], c.get("end"), c.get("facility"))
+            r = find(m["id"], c["date"], c.get("end"), c.get("facility"), near=NEAR_DAYS)
             r["fw"].append(c)
             r["facility"] = r["facility"] or c.get("facility")
     for c in local_claims:
@@ -152,15 +174,17 @@ def _totals(rows: list[dict]) -> dict:
 
 
 def superseded(members: list[dict], keys: dict[str, str], local_claims: list[dict], fw: dict | None) -> set[int]:
-    """Hồ sơ trong sổ của app mà bên Finwealth đã có hồ sơ cho cùng người, cùng lần khám (ngày trong khoảng điều trị,
-    cùng nơi) → đã nộp / đã có kết quả: không nhắc nộp nữa."""
+    """Hồ sơ trong sổ của app mà bên Finwealth đã có hồ sơ cho cùng người, cùng lần khám (ngày trong khoảng điều trị —
+    hoặc lệch ≤ NEAR_DAYS ngày khi biết rõ cùng nơi) → đã nộp / đã có kết quả: không nhắc nộp nữa."""
     fw = fw or {}
     owners = finwealth.match_members(fw.get("contracts") or [], members)
     by_key = {keys[m["id"]]: m for m in members}
     out = set()
     for c in local_claims:
         m, day = by_key.get(c["member_key"]), (c.get("visit_date") or "")[:10]
-        if m and day and any(owners.get(x["contract_id"]) is m and x.get("date") and x["date"] <= day <= (x.get("end") or x["date"])
-                             and same_place(x.get("facility"), c.get("facility")) for x in fw.get("claims") or []):
+        if m and day and any(owners.get(x["contract_id"]) is m and x.get("date") and same_place(x.get("facility"), c.get("facility"))
+                             and (_days_outside(day, x["date"], x.get("end") or x["date"]) or 0)
+                             <= (NEAR_DAYS if x.get("facility") and c.get("facility") else 0)
+                             for x in fw.get("claims") or []):
             out.add(c["id"])
     return out

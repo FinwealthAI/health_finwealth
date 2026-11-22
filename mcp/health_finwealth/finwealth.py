@@ -137,11 +137,17 @@ def clear_cache() -> None:
     _cache["data"], _cache["at"] = None, 0.0
 
 
+def person_name(insured: str | None) -> str:
+    """'Phan Tấn Vinh (ba)' → 'Phan Tấn Vinh': Finwealth hay ghi vai vế / biệt danh trong ngoặc sau tên người được bảo hiểm."""
+    return re.sub(r"\s*\([^)]*\)", " ", insured or "").strip()
+
+
 def match_members(contracts: list[dict], members: list[dict]) -> dict:
-    """Hợp đồng Finwealth → thành viên trong hồ sơ: theo họ tên bỏ dấu; trùng tên thì theo tuổi. → {contract_id: member}"""
+    """Hợp đồng Finwealth → thành viên trong hồ sơ: theo họ tên bỏ dấu (bỏ ghi chú trong ngoặc); trùng tên thì theo tuổi.
+    → {contract_id: member}"""
     out = {}
     for c in contracts:
-        same = [m for m in members if fold(m.get("name")) == fold(c.get("insured"))]
+        same = [m for m in members if fold(m.get("name")) == fold(person_name(c.get("insured")))]
         if len(same) > 1 and c.get("insured_age") is not None:
             same = [m for m in same if m.get("age") == c["insured_age"]] or same
         if len(same) == 1:

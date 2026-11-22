@@ -141,3 +141,34 @@ def test_claims_page_shows_costs_from_finwealth(fw_server, tmp_path, monkeypatch
     assert page.status_code == 200
     assert "Chi phí từng lần khám" in page.text and "lấy từ <b>Finwealth</b>" in page.text
     assert "Phan Tấn Vinh" in page.text and "chưa khớp được với ai" in page.text      # kho trống: hợp đồng chưa khớp ai
+
+
+def test_insured_names_with_notes_and_claim_dates_a_day_off_still_match():
+    """Dữ liệu thật 22/11/2026: Finwealth ghi 'Phan Tấn Vinh (ba)', 'Phan Hà Thiện Khôi (Sonic)'; hồ sơ của Khôi ghi khám
+    01/11 ở Nhi Đồng 1 trong khi phiếu khám ghi 02/11 (cùng nơi) → vẫn là lần khám đó; lần 07/11 cùng nơi thì quá xa."""
+    khoi = {"id": "khoi", "name": "Phan Hà Thiện Khôi", "age": 1}
+    vinh2 = {"id": "vinh2", "name": "Phan Tấn Vinh", "age": 65}
+    other = {"id": "khoi2", "name": "Phan Hà Thiện Khôi", "age": 30}                   # trùng tên → phân biệt theo tuổi
+    contracts = [{"id": 8, "insured": "Phan Hà Thiện Khôi (Sonic)", "insured_age": 1, "start": "2026-10-01", "end": "2027-09-30"},
+                 {"id": 6, "insured": "Phan Tấn Vinh (ba)", "insured_age": 65}]
+    assert finwealth.person_name("Lê Thị Lệ Ảnh (mẹ)") == "Lê Thị Lệ Ảnh"
+    assert {k: m["id"] for k, m in finwealth.match_members(contracts, [khoi, vinh2, other]).items()} == {8: "khoi", 6: "vinh2"}
+    fw = {"contracts": contracts, "claims": [
+        {"contract_id": 8, "date": "2026-11-01", "end": "2026-11-01", "facility": "Bệnh viện Nhi Đồng 1", "claimed": 1100000,
+         "approved": 1000000, "status": "partial", "status_label": "Duyệt một phần", "insurer": "PTICARE"},
+        {"contract_id": 6, "date": "2026-11-03", "end": None, "facility": "Bệnh viện Đa khoa Hồng Hưng", "claimed": 832718,
+         "approved": 465438, "status": "partial", "status_label": "Duyệt một phần", "insurer": "PJICO"}]}
+    keys = {"khoi": "k1", "vinh2": "k2", "khoi2": "k3"}
+    visits = {"khoi": [{"date": "2026-11-07", "facility": "Bệnh viện Nhi Đồng 1"},
+                       {"date": "2026-11-03", "facility": "Phòng khám Đa khoa Tâm Anh Quận 7"},
+                       {"date": "2026-11-02", "facility": "Bệnh viện Nhi Đồng 1"}],
+              "vinh2": [{"date": "2026-11-03", "facility": "Bệnh viện Đa khoa Hồng Hưng"}]}
+    local = [{"id": 1, "member_key": "k1", "visit_date": "2026-11-02", "facility": "Bệnh viện Nhi Đồng 1", "amount_claimed": 1100000,
+              "status": "chua_nop", "status_label": "Chưa nộp"},
+             {"id": 2, "member_key": "k1", "visit_date": "2026-11-03", "facility": "Phòng khám Đa khoa Tâm Anh Quận 7",
+              "amount_claimed": 500000, "status": "chua_nop", "status_label": "Chưa nộp"}]
+    t = costs.build([khoi, vinh2, other], keys, visits, [], local, fw, 2026)
+    got = {(r["member"]["id"], r["date"]): (r["private"], r["claim_status"]) for r in t["rows"] if r["fw"]}
+    assert got == {("khoi", "2026-11-02"): (1000000, "Duyệt một phần"), ("vinh2", "2026-11-03"): (465438, "Duyệt một phần")}
+    assert not any(r["date"] == "2026-11-01" for r in t["rows"])                       # không tách thành dòng riêng
+    assert t["superseded"] == {1} and t["unmatched"] == [] and t["totals"]["private"] == 1465438
