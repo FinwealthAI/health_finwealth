@@ -84,6 +84,7 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | Bệnh đang có / thuốc còn dùng / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
 | Bệnh nào nguy hiểm cao, bệnh nào cần theo dõi, bao lâu nên khám lại | `conditions.py` |
 | Việc cần làm trên Tổng quan (chỉ ghép từ các nơi trên, không đặt quy tắc riêng) | `web/actions.py` |
+| Ghép tiền theo lần khám (hoá đơn, BHYT, bồi thường Finwealth / sổ của app, tự trả) | `web/costs.py` |
 | Ngưỡng chung khi phiếu không ghi ngưỡng, trạng thái từng người | `web/watch.py` |
 | Tên tiếng Việt của loại hồ sơ FHIR | `web/fhir_view.TYPE_LABEL` |
 | Ngày dd/mm/yyyy, số dấu phẩy, tiền | `fmt.py` (bộ lọc template `dmy`, `num`, `vnd`) |
@@ -102,7 +103,8 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | `…/tien-su` · `…/xet-nghiem` · `…/dong-thoi-gian` · `…/tai-lieu` | Tiền sử theo bệnh, xét nghiệm + biểu đồ, dòng thời gian, tài liệu gốc |
 | `/nhap-phieu` Nhập hồ sơ | Một chỗ cho nhập, xem, sửa, xoá: ảnh/PDF → AI đọc → tự nhận người bệnh theo tên + năm sinh trên phiếu (chịu được AI sót dấu; khớp 1 người thì chọn, không khớp thì gợi ý người mới, mơ hồ thì hỏi) → soát cạnh ảnh gốc → ghi; file FHIR (JSON/XML) → ghi thẳng. Dưới đó là phiếu chưa lưu (sửa/xoá) và các lần đã lưu (xem/xoá) |
 | `/nhac-thuoc` Uống thuốc | Trên cùng là mục **Đang uống**: liều hôm nay, lịch nhắc đang chạy, đơn còn trong đợt chưa đặt nhắc. Dưới là **đơn thuốc theo lần khám**, mỗi lần một thẻ: buổi uống kèm liều đúng như ghi trên đơn, số ngày, còn / hết đợt. Lọc theo người; xuất lịch `.ics`. Đơn đã hết đợt không bị nhắc lập lịch |
-| `/bac-si` · `/boi-thuong` · `/nguoi-dung` | Danh bạ bác sĩ, bồi thường, tài khoản (tạo, chọn người được xem, đặt lại mật khẩu, khoá) |
+| `/boi-thuong` Chi phí khám & bồi thường | Theo năm, lọc theo người: **chi phí từng lần khám** — tổng chi phí, BHYT trả, bảo hiểm tư nhân trả, tự trả, tình trạng hồ sơ bồi thường; tổng theo người. Lần khám có tiền mà chưa có hồ sơ (người có hợp đồng còn hiệu lực) ghi "Chưa có hồ sơ bồi thường". Bên dưới là hồ sơ cần xử lý / đã xong |
+| `/bac-si` · `/nguoi-dung` | Danh bạ bác sĩ, tài khoản (tạo, chọn người được xem, đặt lại mật khẩu, khoá) |
 
 **Ngưỡng của chỉ số** lấy theo thứ tự: đánh giá ghi trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng tham khảo
 chung cho người lớn (huyết áp dưới 140/90; BMI theo chuẩn châu Á; HbA1c; mỡ máu; đường huyết lúc đói). Giao diện
@@ -149,6 +151,21 @@ lên nhà cung cấp model mà client đang dùng. claude.ai web/mobile không v
 - **Bảo hiểm tư nhân**: mỗi kỳ hợp đồng là một bản ghi. Nhập hoá đơn có tiền gia đình trả, khi hợp đồng còn hiệu lực
   vào ngày khám, thì app tự mở hồ sơ bồi thường (hạn nộp, danh sách giấy tờ). Hoá đơn trùng số không bị cộng hai lần.
 - Trạng thái: Chưa nộp → Đã nộp → Chờ bổ sung → Đã chi trả / Bị từ chối / Không nộp. Hạn mức còn lại tính theo kỳ hợp đồng.
+
+### Nối Finwealth (kết quả duyệt bảo hiểm tư nhân)
+
+Hồ sơ bồi thường bảo hiểm sức khoẻ tư nhân được ghi ở Finwealth (Tài khoản › Bảo hiểm › hợp đồng sức khoẻ). Trang Bồi
+thường đọc lại qua cổng MCP của Finwealth (`finwealth.py`), **chỉ đọc**, bằng token do Finwealth cấp và tự giới hạn quyền
+xem. Hai app chạy cùng máy nên mặc định gọi `http://127.0.0.1:8082/mcp`.
+
+- Ghép theo người (họ tên người được bảo hiểm trùng họ tên trên phiếu khám; trùng tên thì theo tuổi), rồi theo ngày khám
+  (nằm viện: lần khám đầu trong khoảng ngày điều trị) và nơi khám (chi nhánh cùng hệ thống là một nơi) — `web/costs.py`.
+- Lần khám đã có hồ sơ bên Finwealth thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
+  (cả ở "Việc cần làm"). Chưa có thì dùng sổ của app.
+- Kết quả giữ 10 phút trong bộ nhớ (nút "Cập nhật lại" đọc ngay). Trang Tổng quan chỉ dùng bản đã có, đọc lại trong nền.
+- Tạo token (trên máy chạy Finwealth) và ghi thẳng vào `.env`, token không hiện ra màn hình:
+  `TOKEN=$(docker exec wallet_mcp node mcp-admin.js token --email <email Finwealth> --label "Sức khoẻ nhà" --days 365 | grep -o 'fwmcp_[A-Za-z0-9_-]*' | head -1) && printf 'FINWEALTH_MCP_TOKEN=%s\n' "$TOKEN" >> .env`.
+  Token hết hạn sau tối đa 365 ngày; thu hồi bằng `mcp-admin.js revoke`.
 
 ## Bảo mật
 

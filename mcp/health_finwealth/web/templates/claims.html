@@ -1,24 +1,83 @@
 {% extends "base.html" %}
 {% block title %}Bồi thường · {{ APP_NAME }}{% endblock %}
+{% macro money(v) %}{% if v is none %}<span class="muted">—</span>{% else %}{{ v|vnd }}{% endif %}{% endmacro %}
 {% block main %}
-<div class="page-h"><h1>Bồi thường bảo hiểm</h1></div>
-<div class="stats">
-  {% for k, label in [('total_cost', 'Tổng viện phí'), ('bhyt_paid', 'BHYT đã trả'), ('family_paid', 'Gia đình đã trả'),
-                      ('private_reimbursed', 'Bảo hiểm tư nhân đã hoàn'), ('private_pending', 'Đang chờ hoàn'), ('out_of_pocket', 'Thực chi từ túi')] %}
-  <div class="stat"><span>{{ label }} {{ year }}</span><b class="num">{{ money[k]|vnd }}</b></div>
-  {% endfor %}
-</div>
-<p class="small muted">Chỉ tính hoá đơn đã nhập. <a href="?nam={{ year - 1 }}">{{ icon('back') }} Năm {{ year - 1 }}</a>
-  {% if year < today()[:4]|int %} · <a href="?nam={{ year + 1 }}">Năm {{ year + 1 }} {{ icon('chevron') }}</a>{% endif %}</p>
+{% set t = table.totals %}{% set q = ('&nguoi=' ~ who) if who else '' %}
+<div class="page-h"><h1>Chi phí khám &amp; bồi thường</h1></div>
 
-<h2 style="display:flex;align-items:center;gap:8px">{{ icon('clock') }} Cần xử lý</h2>
+<div class="stats">
+  <div class="stat"><span>Tổng chi phí {{ year }}</span><b class="num">{{ t.total|vnd }}</b></div>
+  <div class="stat"><span>BHYT trả</span><b class="num">{{ t.bhyt|vnd }}</b></div>
+  <div class="stat"><span>Bảo hiểm tư nhân trả</span><b class="num">{{ t.private|vnd }}</b>
+    {% if t.pending %}<span>chờ duyệt {{ t.pending|vnd }}</span>{% endif %}</div>
+  <div class="stat"><span>Tự trả</span><b class="num">{{ t.self|vnd }}</b>
+    {% if t.pending %}<span>gồm {{ t.pending|vnd }} đang chờ duyệt</span>{% endif %}</div>
+</div>
+<p class="small muted">Tổng chi phí và BHYT theo hoá đơn đã nhập; tự trả = người bệnh trả − bảo hiểm tư nhân đã duyệt.
+  <a href="?nam={{ year - 1 }}{{ q }}">{{ icon('back') }} Năm {{ year - 1 }}</a>
+  {% if year < today()[:4]|int %} · <a href="?nam={{ year + 1 }}{{ q }}">Năm {{ year + 1 }} {{ icon('chevron') }}</a>{% endif %}</p>
+
+{% if fw.status == 'ok' %}
+<p class="small fw-src">{{ icon('link') }} Bảo hiểm tư nhân: lấy từ <b>Finwealth</b> — {{ fw.claims|length }} hồ sơ bồi thường của
+  {{ fw.contracts|length }} hợp đồng sức khoẻ · <a href="?nam={{ year }}{{ q }}&lam-moi=1">Cập nhật lại</a></p>
+{% elif fw.status == 'error' %}
+<div class="alert warn ic-row">{{ icon('alert') }}<div>{{ fw.error }} Đang dùng sổ bồi thường của app.
+  <a href="?nam={{ year }}{{ q }}&lam-moi=1">Thử lại</a></div></div>
+{% else %}
+<div class="alert info ic-row">{{ icon('link') }}<div>Chưa nối Finwealth: kết quả duyệt bảo hiểm tư nhân đang lấy từ sổ của app.
+  Nối bằng token chỉ đọc <code>FINWEALTH_MCP_TOKEN</code> (xem README).</div></div>
+{% endif %}
+{% for c in table.unmatched %}<div class="alert amber ic-row">{{ icon('info') }}<div>Hợp đồng <b>{{ c.name }}</b> ({{ c.insured }}) bên Finwealth
+  chưa khớp được với ai trong hồ sơ — tên người được bảo hiểm phải trùng họ tên trên phiếu khám.</div></div>{% endfor %}
+
+{% if table.people|length > 1 or who %}
+<nav class="chips" aria-label="Lọc theo người">
+  <a class="chip{{ ' on' if not who }}" href="?nam={{ year }}">Cả nhà</a>
+  {% for m in members %}<a class="chip{{ ' on' if who == m.id }}" href="?nam={{ year }}&nguoi={{ m.id }}">{{ m.name|short_name }}</a>{% endfor %}
+</nav>{% endif %}
+{% if table.people|length > 1 %}
+<table class="table costs costs-sum">
+  <thead><tr><th>Người</th><th class="r">Lần khám</th><th class="r">Tổng chi phí</th><th class="r">BHYT trả</th><th class="r">Tư nhân trả</th><th class="r">Tự trả</th></tr></thead>
+  <tbody>{% for p in table.people %}<tr>
+    <td class="c-who"><a class="who-n" href="?nam={{ year }}&nguoi={{ p.member.id }}">{{ p.member.name }}</a></td>
+    <td class="r num" data-l="Lần khám">{{ p.visits }}</td>
+    <td class="r num" data-l="Tổng chi phí">{{ p.total|vnd }}</td><td class="r num" data-l="BHYT trả">{{ p.bhyt|vnd }}</td>
+    <td class="r num" data-l="Tư nhân trả"><span>{{ p.private|vnd }}{% if p.pending %} <span class="muted">(chờ {{ p.pending|vnd }})</span>{% endif %}</span></td>
+    <td class="r num" data-l="Tự trả"><b>{{ p.self|vnd }}</b></td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
+{% set costed, bare = table.costed, table.bare %}
+<h2 class="h-ic">{{ icon('receipt') }} Chi phí từng lần khám</h2>
+{% if costed %}
+<table class="table costs">
+  <thead><tr><th>Ngày</th><th>Người · nơi khám</th><th class="r">Tổng chi phí</th><th class="r">BHYT trả</th>
+    <th class="r">Tư nhân trả</th><th class="r">Tự trả</th><th>Hồ sơ bồi thường</th></tr></thead>
+  <tbody>{% for r in costed %}<tr>
+    <td class="nowrap c-date"><b>{{ r.date|dmy }}</b></td>
+    <td class="c-who"><span class="who-n">{{ r.member.name|short_name }}</span>{% if r.facility %} · {{ r.facility }}{% endif %}</td>
+    <td class="r num" data-l="Tổng chi phí">{{ money(r.total) }}</td>
+    <td class="r num" data-l="BHYT trả">{{ money(r.bhyt) }}</td>
+    <td class="r num" data-l="Tư nhân trả">{% if r.pending %}<span class="muted">chờ {{ r.pending|vnd }}</span>{% elif r.claim_level %}{{ r.private|vnd }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="r num" data-l="Tự trả"><b>{{ money(r.self) }}</b></td>
+    <td class="c-st" data-l="Hồ sơ">{% if r.claim_status %}<span class="badge {{ {'approved': 'ok', 'pending': 'info', 'rejected': 'warn', 'missing': 'amber', 'skipped': ''}.get(r.claim_level, '') }}">{{ r.claim_status }}</span>
+      {% if r.claim_source %}<span class="small muted">{{ r.insurer or '' }}{% if r.claim_source == 'Finwealth' %} · Finwealth{% endif %}</span>{% endif %}{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="card empty">{{ icon('receipt') }}Chưa có hoá đơn hay hồ sơ bồi thường nào trong năm {{ year }}.</div>{% endif %}
+{% if bare %}<details class="bare-visits"><summary>{{ bare|length }} lần khám chưa có chi phí (chưa nhập hoá đơn)</summary>
+  <ul class="plain">{% for r in bare %}<li><b class="num">{{ r.date|dmy }}</b> · {{ r.member.name|short_name }}{% if r.facility %} — {{ r.facility }}{% endif %}</li>{% endfor %}</ul>
+</details>{% endif %}
+
+<h2 class="h-ic">{{ icon('clock') }} Cần xử lý</h2>
+{% if settled %}<p class="small muted">{{ settled }} hồ sơ trong sổ của app đã có kết quả bên Finwealth — không cần nộp lại.</p>{% endif %}
 <div class="grid">
   {% for c in open_claims %}{% with back = '/boi-thuong' %}{% include "_claim.html" %}{% endwith %}{% else %}
   <div class="card empty">{{ icon('check') }}Không có hồ sơ nào đang mở. Hồ sơ tự mở khi bạn nhập hoá đơn của người có bảo hiểm tư nhân.</div>
   {% endfor %}
 </div>
 {% if done %}
-<h2 style="display:flex;align-items:center;gap:8px">{{ icon('check') }} Đã xong</h2>
+<h2 class="h-ic">{{ icon('check') }} Đã xong</h2>
 <div class="grid">{% for c in done %}{% with back = '/boi-thuong' %}{% include "_claim.html" %}{% endwith %}{% endfor %}</div>
 {% endif %}
 {% endblock %}

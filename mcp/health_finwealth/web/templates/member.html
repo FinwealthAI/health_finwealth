@@ -102,6 +102,7 @@
 </div>
 
 <h2 id="bao-hiem" style="display:flex;align-items:center;gap:8px">{{ icon('shield') }} Bảo hiểm</h2>
+{% if not readonly %}<p class="small"><a href="/boi-thuong?nguoi={{ m.id }}">{{ icon('receipt') }} Chi phí từng lần khám: BHYT, bảo hiểm tư nhân, tự trả {{ icon('chevron') }}</a></p>{% endif %}
 <div class="grid">
   {% for c in covs %}
   <div class="card">

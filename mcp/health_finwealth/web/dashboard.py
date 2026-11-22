@@ -16,10 +16,10 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .. import ledger
+from .. import finwealth, ledger
 from ..dates import now_iso
 from ..records import HealthRecords
-from . import actions, charts, reminders, watch
+from . import actions, charts, costs, reminders, watch
 from .health_view import chart, lab_history, member_view
 from .panels import group_tiles
 
@@ -245,8 +245,10 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
         if kind == "actions":
             items = [a for v in family for a in actions.member_actions(
                 v, watches[v["member"]["id"]], doses, today, slots[v["member"]["id"]], covered)]
-            if not readonly:
-                items += actions.owner_actions(claims, drafts)
+            if not readonly:   # hồ sơ đã có kết quả bên Finwealth (bản đã đọc gần nhất, không chờ mạng) thì không nhắc nộp
+                keys = {m["id"]: ledger.member_key(m["name"], m.get("birth_date"), owner) for m in members}
+                done = costs.superseded(members, keys, claims or [], finwealth.peek())
+                items += actions.owner_actions([c for c in claims or [] if c["id"] not in done], drafts)
             items = actions.sort(items)
             counts = Counter(a["level"] for a in items)
             item["data"] = {"items": items, "counts": [{"level": lv, "label": lab, "n": counts[lv]}

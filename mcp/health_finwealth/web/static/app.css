@@ -650,3 +650,27 @@ nav.watch-go.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:400px){.hr{grid-template-columns:1fr;gap:2px}}
 .appts .row{align-items:flex-start}
 .appts .row .badge{flex:none;margin-top:2px}
+
+/* ---- Chi phí từng lần khám (trang Bồi thường): bảng trên máy tính, mỗi lần khám một thẻ trên điện thoại */
+.fw-src{color:var(--muted)}
+table.costs{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+table.costs th,table.costs td{padding:8px 10px}
+table.costs th{width:auto}
+table.costs .c-st{min-width:150px}
+table.costs .c-st .small{display:block;margin-top:2px}
+.who-n{font-weight:600}
+table.costs-sum{margin-bottom:6px}
+.bare-visits{margin-top:10px}
+.bare-visits summary{cursor:pointer;color:var(--muted);font-size:13.5px}
+@media (max-width:720px){
+  table.costs,table.costs tbody,table.costs tr,table.costs td{display:block;width:100%}
+  table.costs{border:0;background:none}
+  table.costs thead{display:none}
+  table.costs tr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:8px}
+  table.costs td{border:0;padding:2px 0;text-align:left}
+  table.costs td[data-l]{display:flex;justify-content:space-between;gap:12px}
+  table.costs td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:12.5px;font-weight:400}
+  table.costs td.c-who{margin-bottom:4px;color:var(--muted);font-size:13.5px}
+  table.costs td.c-st{display:block;margin-top:4px}
+  table.costs td.c-st::before{content:none}
+}
