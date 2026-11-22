@@ -16,6 +16,8 @@ import asyncio
 from datetime import date
 
 from .. import compact, finwealth, ledger
+from ..dates import is_day
+from ..fmt import dmy
 from ..records import HealthRecords
 from .practitioners import hospital_key
 
@@ -54,8 +56,47 @@ def _days_outside(day: str, start: str, end: str) -> int | None:
     return (a - d).days if d < a else (d - b).days if d > b else 0
 
 
-def _in_year(day: str | None, year: int | None) -> bool:
-    return year is None or (day or "").startswith(f"{year}-")
+def _in_range(day: str | None, start: str | None, end: str | None) -> bool:
+    d = (day or "")[:10]
+    return bool(d) and (not start or d >= start) and (not end or d <= end)
+
+
+# ------------------------------------------------------------------ kỳ xem (bộ lọc thời gian của trang Bồi thường)
+def _month_start(d: date, back: int) -> date:
+    """Ngày 1 của tháng cách `d` `back` tháng về trước."""
+    m = d.year * 12 + d.month - 1 - back
+    return date(m // 12, m % 12 + 1, 1)
+
+
+def presets(today: date) -> list[dict]:
+    """Các kỳ chọn nhanh: {key, label, start, end} (ISO, None = không giới hạn)."""
+    y = today.year
+    return [{"key": "thang", "label": "Tháng này", "start": _month_start(today, 0).isoformat(), "end": today.isoformat()},
+            {"key": "3thang", "label": "3 tháng gần đây", "start": _month_start(today, 2).isoformat(), "end": today.isoformat()},
+            {"key": "12thang", "label": "12 tháng qua", "start": _month_start(today, 11).isoformat(), "end": today.isoformat()},
+            {"key": "nam", "label": f"Năm {y}", "start": f"{y}-01-01", "end": f"{y}-12-31"},
+            {"key": "namtruoc", "label": f"Năm {y - 1}", "start": f"{y - 1}-01-01", "end": f"{y - 1}-12-31"},
+            {"key": "tatca", "label": "Tất cả", "start": None, "end": None}]
+
+
+def period(params, today: date) -> dict:
+    """Kỳ xem từ query: ?tu=&den= (ngày tự chọn, thiếu một đầu = không giới hạn đầu đó) → ?nam=YYYY → ?ky=<preset> →
+    mặc định năm nay. → {key, label, start, end, query} — query: tham số để giữ kỳ này trên các liên kết khác."""
+    tu, den = params.get("tu") or "", params.get("den") or ""
+    tu, den = (tu if is_day(tu) else ""), (den if is_day(den) else "")
+    if tu or den:
+        if tu and den and tu > den:
+            tu, den = den, tu
+        label = f"{dmy(tu)} – {dmy(den)}" if tu and den else f"Từ {dmy(tu)}" if tu else f"Đến {dmy(den)}"
+        return {"key": "tuy-chon", "label": label, "start": tu or None, "end": den or None,
+                "query": {"tu": tu or None, "den": den or None}}
+    nam = params.get("nam") or ""
+    if nam.isdigit() and 1900 <= int(nam) <= 2100:
+        return {"key": f"nam-{nam}", "label": f"Năm {nam}", "start": f"{nam}-01-01", "end": f"{nam}-12-31",
+                "query": {"nam": nam}}
+    opts = presets(today)
+    p = next((o for o in opts if o["key"] == params.get("ky")), opts[3])
+    return {**p, "query": {"ky": p["key"]}}
 
 
 def _sum(xs) -> int | None:
@@ -64,8 +105,10 @@ def _sum(xs) -> int | None:
 
 
 def build(members: list[dict], keys: dict[str, str], visits: dict[str, list[dict]], invoices: list[dict],
-          local_claims: list[dict], fw: dict | None, year: int | None = None, who: str | None = None) -> dict:
-    """→ {rows, costed (có hoá đơn / hồ sơ bồi thường), bare (chưa có chi phí), totals, people, superseded, unmatched}. keys: {member_id: khoá sổ (ctx.key)}; fw: finwealth.health_claims().
+          local_claims: list[dict], fw: dict | None, start: str | None = None, end: str | None = None,
+          who: str | None = None) -> dict:
+    """Lần khám trong [start, end] (ISO, None = không giới hạn).
+    → {rows, costed (có hoá đơn / hồ sơ bồi thường), bare (chưa có chi phí), totals, people, superseded, unmatched}. keys: {member_id: khoá sổ (ctx.key)}; fw: finwealth.health_claims().
     superseded: id hồ sơ trong sổ của app đã có kết quả bên Finwealth (không nhắc nộp nữa)."""
     by_key = {keys[m["id"]]: m for m in members}
     order = {m["id"]: i for i, m in enumerate(members)}
@@ -95,23 +138,23 @@ def build(members: list[dict], keys: dict[str, str], visits: dict[str, list[dict
 
     for m in members:
         for v in visits.get(m["id"]) or []:
-            if _in_year(v["date"], year):
+            if _in_range(v["date"], start, end):
                 find(m["id"], v["date"], None, v["facility"])["visit"] = True
     for i in invoices:
         m = by_key.get(i["member_key"])
-        if m and i.get("visit_date") and _in_year(i["visit_date"], year):
+        if m and i.get("visit_date") and _in_range(i["visit_date"], start, end):
             r = find(m["id"], i["visit_date"][:10], None, i.get("facility"))
             r["invoices"].append(i)
             r["facility"] = r["facility"] or i.get("facility")
     for c in fw.get("claims") or []:
         m = owners.get(c["contract_id"])
-        if m and c.get("date") and _in_year(c["date"], year):
+        if m and c.get("date") and _in_range(c["date"], start, end):
             r = find(m["id"], c["date"], c.get("end"), c.get("facility"), near=NEAR_DAYS)
             r["fw"].append(c)
             r["facility"] = r["facility"] or c.get("facility")
     for c in local_claims:
         m = by_key.get(c["member_key"])
-        if m and c.get("visit_date") and _in_year(c["visit_date"], year):
+        if m and c.get("visit_date") and _in_range(c["visit_date"], start, end):
             find(m["id"], c["visit_date"][:10], None, c.get("facility"))["local"].append(c)
 
     for r in rows:

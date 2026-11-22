@@ -674,3 +674,10 @@ table.costs-sum{margin-bottom:6px}
   table.costs td.c-st{display:block;margin-top:4px}
   table.costs td.c-st::before{content:none}
 }
+/* bộ lọc thời gian trang Bồi thường */
+.period{margin:0 0 6px}
+.period .chips{margin-bottom:8px}
+.period-custom{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.period-custom label{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--muted)}
+.period-custom input[type=date]{min-width:150px}
+.period-now{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 8px;font-size:14.5px}

@@ -2,27 +2,38 @@
 {% block title %}Bồi thường · {{ APP_NAME }}{% endblock %}
 {% macro money(v) %}{% if v is none %}<span class="muted">—</span>{% else %}{{ v|vnd }}{% endif %}{% endmacro %}
 {% block main %}
-{% set t = table.totals %}{% set q = ('&nguoi=' ~ who) if who else '' %}
+{% set t = table.totals %}{% set pq = per.query %}
+{% macro link(extra) %}?{{ dict(pq, nguoi=who, **extra)|qs }}{% endmacro %}
 <div class="page-h"><h1>Chi phí khám &amp; bồi thường</h1></div>
 
+<form class="period" method="get" action="/boi-thuong" aria-label="Chọn khoảng thời gian">
+  <nav class="chips">{% for o in presets %}<a class="chip{{ ' on' if per.key == o.key }}" href="?{{ {'ky': o.key, 'nguoi': who}|qs }}">{{ o.label }}</a>{% endfor %}</nav>
+  <div class="period-custom">
+    <label>Từ ngày <input type="date" name="tu" value="{{ per.start or '' }}"></label>
+    <label>Đến ngày <input type="date" name="den" value="{{ per.end or '' }}"></label>
+    {% if who %}<input type="hidden" name="nguoi" value="{{ who }}">{% endif %}
+    <button class="btn sm">{{ icon('search') }} Xem</button>
+  </div>
+</form>
+
+<p class="period-now">{{ icon('calendar') }} <b>{{ per.label }}</b>{% if per.start and per.end and per.label != (per.start|dmy ~ ' – ' ~ per.end|dmy) %}
+  <span class="muted">({{ per.start|dmy }} – {{ per.end|dmy }})</span>{% elif not per.start and not per.end %} <span class="muted">(mọi lần khám)</span>{% endif %}</p>
 <div class="stats">
-  <div class="stat"><span>Tổng chi phí {{ year }}</span><b class="num">{{ t.total|vnd }}</b></div>
+  <div class="stat"><span>Tổng chi phí</span><b class="num">{{ t.total|vnd }}</b></div>
   <div class="stat"><span>BHYT trả</span><b class="num">{{ t.bhyt|vnd }}</b></div>
   <div class="stat"><span>Bảo hiểm tư nhân trả</span><b class="num">{{ t.private|vnd }}</b>
     {% if t.pending %}<span>chờ duyệt {{ t.pending|vnd }}</span>{% endif %}</div>
   <div class="stat"><span>Tự trả</span><b class="num">{{ t.self|vnd }}</b>
     {% if t.pending %}<span>gồm {{ t.pending|vnd }} đang chờ duyệt</span>{% endif %}</div>
 </div>
-<p class="small muted">Tổng chi phí và BHYT theo hoá đơn đã nhập; tự trả = người bệnh trả − bảo hiểm tư nhân đã duyệt.
-  <a href="?nam={{ year - 1 }}{{ q }}">{{ icon('back') }} Năm {{ year - 1 }}</a>
-  {% if year < today()[:4]|int %} · <a href="?nam={{ year + 1 }}{{ q }}">Năm {{ year + 1 }} {{ icon('chevron') }}</a>{% endif %}</p>
+<p class="small muted">Tổng chi phí và BHYT theo hoá đơn đã nhập; tự trả = người bệnh trả − bảo hiểm tư nhân đã duyệt.</p>
 
 {% if fw.status == 'ok' %}
 <p class="small fw-src">{{ icon('link') }} Bảo hiểm tư nhân: lấy từ <b>Finwealth</b> — {{ fw.claims|length }} hồ sơ bồi thường của
-  {{ fw.contracts|length }} hợp đồng sức khoẻ · <a href="?nam={{ year }}{{ q }}&lam-moi=1">Cập nhật lại</a></p>
+  {{ fw.contracts|length }} hợp đồng sức khoẻ · <a href="{{ link({'lam-moi': 1}) }}">Cập nhật lại</a></p>
 {% elif fw.status == 'error' %}
 <div class="alert warn ic-row">{{ icon('alert') }}<div>{{ fw.error }} Đang dùng sổ bồi thường của app.
-  <a href="?nam={{ year }}{{ q }}&lam-moi=1">Thử lại</a></div></div>
+  <a href="{{ link({'lam-moi': 1}) }}">Thử lại</a></div></div>
 {% else %}
 <div class="alert info ic-row">{{ icon('link') }}<div>Chưa nối Finwealth: kết quả duyệt bảo hiểm tư nhân đang lấy từ sổ của app.
   Nối bằng token chỉ đọc <code>FINWEALTH_MCP_TOKEN</code> (xem README).</div></div>
@@ -32,14 +43,14 @@
 
 {% if table.people|length > 1 or who %}
 <nav class="chips" aria-label="Lọc theo người">
-  <a class="chip{{ ' on' if not who }}" href="?nam={{ year }}">Cả nhà</a>
-  {% for m in members %}<a class="chip{{ ' on' if who == m.id }}" href="?nam={{ year }}&nguoi={{ m.id }}">{{ m.name|short_name }}</a>{% endfor %}
+  <a class="chip{{ ' on' if not who }}" href="?{{ pq|qs }}">Cả nhà</a>
+  {% for m in members %}<a class="chip{{ ' on' if who == m.id }}" href="?{{ dict(pq, nguoi=m.id)|qs }}">{{ m.name|short_name }}</a>{% endfor %}
 </nav>{% endif %}
 {% if table.people|length > 1 %}
 <table class="table costs costs-sum">
   <thead><tr><th>Người</th><th class="r">Lần khám</th><th class="r">Tổng chi phí</th><th class="r">BHYT trả</th><th class="r">Tư nhân trả</th><th class="r">Tự trả</th></tr></thead>
   <tbody>{% for p in table.people %}<tr>
-    <td class="c-who"><a class="who-n" href="?nam={{ year }}&nguoi={{ p.member.id }}">{{ p.member.name }}</a></td>
+    <td class="c-who"><a class="who-n" href="?{{ dict(pq, nguoi=p.member.id)|qs }}">{{ p.member.name }}</a></td>
     <td class="r num" data-l="Lần khám">{{ p.visits }}</td>
     <td class="r num" data-l="Tổng chi phí">{{ p.total|vnd }}</td><td class="r num" data-l="BHYT trả">{{ p.bhyt|vnd }}</td>
     <td class="r num" data-l="Tư nhân trả"><span>{{ p.private|vnd }}{% if p.pending %} <span class="muted">(chờ {{ p.pending|vnd }})</span>{% endif %}</span></td>
@@ -64,7 +75,7 @@
       {% if r.claim_source %}<span class="small muted">{{ r.insurer or '' }}{% if r.claim_source == 'Finwealth' %} · Finwealth{% endif %}</span>{% endif %}{% endif %}</td>
   </tr>{% endfor %}</tbody>
 </table>
-{% else %}<div class="card empty">{{ icon('receipt') }}Chưa có hoá đơn hay hồ sơ bồi thường nào trong năm {{ year }}.</div>{% endif %}
+{% else %}<div class="card empty">{{ icon('receipt') }}Chưa có hoá đơn hay hồ sơ bồi thường nào trong khoảng thời gian này.</div>{% endif %}
 {% if bare %}<details class="bare-visits"><summary>{{ bare|length }} lần khám chưa có chi phí (chưa nhập hoá đơn)</summary>
   <ul class="plain">{% for r in bare %}<li><b class="num">{{ r.date|dmy }}</b> · {{ r.member.name|short_name }}{% if r.facility %} — {{ r.facility }}{% endif %}</li>{% endfor %}</ul>
 </details>{% endif %}

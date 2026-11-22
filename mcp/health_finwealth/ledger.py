@@ -609,14 +609,17 @@ def claims(conn: sqlite3.Connection, *, owner: str | None, status: str | None = 
     return [get_claim(conn, r["id"], owner=owner) for r in conn.execute(q, args)]
 
 
-def invoices(conn: sqlite3.Connection, *, owner: str | None, year: int | None = None) -> list[dict]:
-    """Hoá đơn đã nhập (mỗi phiếu có tiền một dòng): tổng chi phí, BHYT trả, người bệnh trả — trang Bồi thường ghép theo
-    lần khám (web/costs.py)."""
+def invoices(conn: sqlite3.Connection, *, owner: str | None, start: str | None = None, end: str | None = None) -> list[dict]:
+    """Hoá đơn đã nhập (mỗi phiếu có tiền một dòng) có ngày khám trong [start, end] (ISO, None = không giới hạn): tổng chi
+    phí, BHYT trả, người bệnh trả — trang Bồi thường ghép theo lần khám (web/costs.py)."""
     clause, args = _owner_clause(owner)
     q = "SELECT * FROM invoice WHERE 1=1" + clause
-    if year:
-        q += " AND visit_date LIKE ?"
-        args = [*args, f"{year}-%"]
+    if start:
+        q += " AND substr(visit_date, 1, 10) >= ?"
+        args = [*args, start]
+    if end:
+        q += " AND substr(visit_date, 1, 10) <= ?"
+        args = [*args, end]
     return [dict(r) for r in conn.execute(q + " ORDER BY visit_date DESC, id", args)]
 
 

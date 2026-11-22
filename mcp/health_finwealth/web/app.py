@@ -631,8 +631,7 @@ def build(settings: Settings):
     async def claims_page(request: Request, ctx: Ctx) -> Response:
         """Chi phí từng lần khám (tổng, BHYT, tư nhân, tự trả) + hồ sơ bồi thường. Kết quả duyệt bảo hiểm tư nhân đọc từ
         Finwealth (finwealth.py, chỉ đọc); hồ sơ trong sổ của app đã có kết quả bên đó thì không nhắc nộp nữa."""
-        nam = request.query_params.get("nam") or ""
-        year = int(nam) if nam.isdigit() and 1900 <= int(nam) <= 2100 else date.today().year
+        per = costs.period(request.query_params, date.today())
         members = await ctx.members()
         who = request.query_params.get("nguoi")
         who = who if who in {m["id"] for m in members} else None
@@ -640,12 +639,13 @@ def build(settings: Settings):
                                           costs.member_visits(ctx.records, members))
         with ledger.connect() as conn:
             all_claims = ledger.claims(conn, owner=ctx.user)
-            invoices = ledger.invoices(conn, owner=ctx.user, year=year)
-        table = costs.build(members, {m["id"]: ctx.key(m) for m in members}, visits, invoices, all_claims, fw, year, who)
+            invoices = ledger.invoices(conn, owner=ctx.user, start=per["start"], end=per["end"])
+        table = costs.build(members, {m["id"]: ctx.key(m) for m in members}, visits, invoices, all_claims, fw,
+                            per["start"], per["end"], who)
         open_claims = [c for c in all_claims if c["status"] in ledger.OPEN_STATUSES and c["id"] not in table["superseded"]]
         done = [c for c in all_claims if c["status"] not in ledger.OPEN_STATUSES]
-        return render(request, "claims.html", ctx, open_claims=open_claims, done=done, year=year, who=who,
-                      members=members, table=table, fw=fw,
+        return render(request, "claims.html", ctx, open_claims=open_claims, done=done, per=per,
+                      presets=costs.presets(date.today()), who=who, members=members, table=table, fw=fw,
                       settled=sum(1 for c in all_claims if c["id"] in table["superseded"] and c["status"] in ledger.OPEN_STATUSES))
 
     async def claim_update(request: Request, ctx: Ctx) -> Response:

@@ -100,7 +100,7 @@ def test_costs_per_visit_bhyt_private_and_self_paid(fw_server):
               "amount_claimed": 1500000, "amount_paid": None, "status": "chua_nop", "status_label": "Chưa nộp", "insurer": "PJICO"},
              {"id": 8, "member_key": KEYS["anh"], "visit_date": "2026-02-01", "facility": "Phòng khám Thu Cúc",
               "amount_claimed": 900000, "amount_paid": 720000, "status": "da_tra", "status_label": "Đã chi trả", "insurer": "PTI"}]
-    t = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, 2026)
+    t = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31")
     rows = {(r["member"]["id"], r["date"]): r for r in t["rows"]}
     a = rows[("vinh", "2026-03-10")]
     assert (a["total"], a["bhyt"], a["paid"], a["private"], a["self"], a["claim_status"], a["claim_source"]) == \
@@ -119,7 +119,7 @@ def test_costs_per_visit_bhyt_private_and_self_paid(fw_server):
                            "self": 10740000, "with_cost": 5}
     assert [(p["member"]["id"], p["visits"], p["private"]) for p in t["people"]] == [("vinh", 5, 1700000), ("anh", 1, 720000)]
     assert t["superseded"] == {7} and [c["insured"] for c in t["unmatched"]] == ["Nguyễn Văn Lạ"]
-    only = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, 2026, who="anh")
+    only = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31", who="anh")
     assert [r["member"]["id"] for r in only["rows"]] == ["anh"]
 
 
@@ -167,8 +167,47 @@ def test_insured_names_with_notes_and_claim_dates_a_day_off_still_match():
               "status": "chua_nop", "status_label": "Chưa nộp"},
              {"id": 2, "member_key": "k1", "visit_date": "2026-11-03", "facility": "Phòng khám Đa khoa Tâm Anh Quận 7",
               "amount_claimed": 500000, "status": "chua_nop", "status_label": "Chưa nộp"}]
-    t = costs.build([khoi, vinh2, other], keys, visits, [], local, fw, 2026)
+    t = costs.build([khoi, vinh2, other], keys, visits, [], local, fw, "2026-01-01", "2026-12-31")
     got = {(r["member"]["id"], r["date"]): (r["private"], r["claim_status"]) for r in t["rows"] if r["fw"]}
     assert got == {("khoi", "2026-11-02"): (1000000, "Duyệt một phần"), ("vinh2", "2026-11-03"): (465438, "Duyệt một phần")}
     assert not any(r["date"] == "2026-11-01" for r in t["rows"])                       # không tách thành dòng riêng
     assert t["superseded"] == {1} and t["unmatched"] == [] and t["totals"]["private"] == 1465438
+
+
+def test_period_filter_presets_custom_range_and_links():
+    from datetime import date
+    today = date(2026, 11, 22)
+    assert {o["key"]: (o["start"], o["end"]) for o in costs.presets(today)} == {
+        "thang": ("2026-11-01", "2026-11-22"), "3thang": ("2026-09-01", "2026-11-22"), "12thang": ("2025-12-01", "2026-11-22"),
+        "nam": ("2026-01-01", "2026-12-31"), "namtruoc": ("2025-01-01", "2025-12-31"), "tatca": (None, None)}
+    assert costs.period({}, today)["key"] == "nam"                                   # mặc định: năm nay
+    p = costs.period({"tu": "2026-11-30", "den": "2026-06-01"}, today)              # gõ ngược → tự đảo
+    assert (p["start"], p["end"], p["label"], p["query"]) == ("2026-06-01", "2026-11-30", "01/06/2026 – 30/11/2026",
+                                                              {"tu": "2026-06-01", "den": "2026-11-30"})
+    assert costs.period({"tu": "2026-10-01", "den": "sai"}, today)["label"] == "Từ 01/10/2026"
+    assert costs.period({"nam": "2024"}, today)["query"] == {"nam": "2024"}
+    assert costs.period({"ky": "hack"}, today)["key"] == "nam"
+    fw = {"contracts": [{"id": 6, "insured": "Phan Tấn Vinh (ba)"}], "claims": [
+        {"contract_id": 6, "date": "2026-11-03", "facility": "BV A", "claimed": 100, "approved": 80, "status": "partial",
+         "status_label": "Duyệt một phần", "insurer": "PJICO"},
+        {"contract_id": 6, "date": "2026-05-03", "facility": "BV A", "claimed": 50, "approved": 50, "status": "approved",
+         "status_label": "Đã duyệt", "insurer": "PJICO"}]}
+    t = costs.build([VINH], {"vinh": "k"}, {}, [], [], fw, "2026-10-01", "2026-11-30")
+    assert [r["date"] for r in t["rows"]] == ["2026-11-03"] and t["totals"]["private"] == 80
+    assert costs.build([VINH], {"vinh": "k"}, {}, [], [], fw)["totals"]["private"] == 130     # tất cả
+
+
+def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, tmp_path, monkeypatch):
+    from tests.test_viewer_access import app, login
+    from health_finwealth import ledger
+    from health_finwealth.store import users
+    monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "t.db")
+    monkeypatch.delenv("HF_DB_KEY", raising=False)
+    with ledger.connect() as conn:
+        users.create(conn, "nha", "matkhau-nha1", role="admin", full_name="Quản trị")
+    c = login(app(), "nha", "matkhau-nha1")
+    page = c.get("/boi-thuong?tu=2026-06-01&den=2026-11-30").text
+    assert "01/06/2026 – 30/11/2026" in page and 'value="2026-06-01"' in page and 'value="2026-11-30"' in page
+    assert "tu=2026-06-01&amp;den=2026-11-30&amp;lam-moi=1" in page                    # cập nhật lại giữ nguyên kỳ
+    assert 'class="chip on" href="?ky=tatca"' in c.get("/boi-thuong?ky=tatca").text
+    assert c.get("/boi-thuong?tu=abc&den=").status_code == 200
