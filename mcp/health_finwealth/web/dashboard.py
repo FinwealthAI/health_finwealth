@@ -197,10 +197,11 @@ def _chart_choice(labs: list[dict], wanted: str | None) -> dict | None:
 
 async def build(records: HealthRecords, layout: list[dict], owner: str, members: list[dict],
                 today: date | None = None, meds: tuple[str, set[str] | None] | None = None,
-                readonly: bool = False, drafts: int = 0) -> list[dict]:
+                readonly: bool = False, drafts: int = 0, skipped: dict[str, set[str]] | None = None) -> list[dict]:
     """meds: (chủ sổ nhắc thuốc, giới hạn người) — tài khoản chỉ xem đọc lịch của chủ kho, chỉ người được xem.
     readonly: tài khoản chỉ xem — không đọc sổ của chủ kho (bồi thường, lịch đã đặt nhắc), không có việc của chủ kho.
-    drafts: số phiếu chưa lưu (việc cần làm của chủ kho)."""
+    drafts: số phiếu chưa lưu (việc cần làm của chủ kho). skipped: việc đã "Bỏ qua" của kho (actions.skipped —
+    Ctx.skipped()), tài khoản chỉ xem cũng không thấy lại."""
     today = today or date.today()
     by_id = {m["id"]: m for m in members}
     kinds = {w["kind"] for w in layout}
@@ -208,11 +209,14 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
     wanted = {w.get("member") for w in layout if WIDGETS[w["kind"]].scope == "member"}
     targets = members if need_all else [m for m in members if m["id"] in wanted]
     views = dict(zip([m["id"] for m in targets],
-                     await asyncio.gather(*[member_view(records, m, encounters_limit=5, today_d=today) for m in targets])))
+                     await asyncio.gather(*[member_view(records, m, encounters_limit=5, today_d=today,
+                                                         skipped=(skipped or {}).get(m["id"], frozenset()))
+                                             for m in targets])))
     chart_members = {w["member"] for w in layout if w["kind"] == "chart" and w.get("member") in by_id}
     labs = dict(zip(chart_members, await asyncio.gather(*[lab_history(records, by_id[mid]) for mid in chart_members])))
 
     claims = money = doses = covered = None
+    skip_list: list[dict] = []
     with ledger.connect() as conn:
         if kinds & {"claims", "actions"} and not readonly:
             claims = ledger.claims(conn, owner=owner, open_only=True)
@@ -223,6 +227,7 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
                                             member_ids=meds_only)
         if "actions" in kinds and not readonly:
             covered = reminders.covered_refs(conn, owner)
+            skip_list = actions.skipped_list(conn, owner, members)   # để "Nhắc lại" khi lỡ bỏ qua
 
     family = [views[m["id"]] for m in members if m["id"] in views]
     # màu nhận diện theo THỨ TỰ thành viên (cố định theo người), không theo mức độ
@@ -245,14 +250,15 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
         if kind == "actions":
             items = [a for v in family for a in actions.member_actions(
                 v, watches[v["member"]["id"]], doses, today, slots[v["member"]["id"]], covered)]
-            if not readonly:   # hồ sơ đã có kết quả bên Finwealth (bản đã đọc gần nhất, không chờ mạng) thì không nhắc nộp
+            if not readonly:   # hồ sơ đã có kết quả bên Finwealth (đọc thẳng file, vài mili giây) thì không nhắc nộp
                 keys = {m["id"]: ledger.member_key(m["name"], m.get("birth_date"), owner) for m in members}
-                done = costs.superseded(members, keys, claims or [], finwealth.peek())
+                done = costs.superseded(members, keys, claims or [], finwealth.read())
                 items += actions.owner_actions([c for c in claims or [] if c["id"] not in done], drafts)
             items = actions.sort(items)
             counts = Counter(a["level"] for a in items)
             item["data"] = {"items": items, "counts": [{"level": lv, "label": lab, "n": counts[lv]}
-                                                       for lv, (lab, _) in actions.LEVELS.items() if counts.get(lv)]}
+                                                       for lv, (lab, _) in actions.LEVELS.items() if counts.get(lv)],
+                            "skipped": [{**g, "slot": slots.get(g["member"]["id"], "other")} for g in skip_list]}
         elif kind == "health":
             item["data"] = sorted((health_card(v, watches[v["member"]["id"]], slots[v["member"]["id"]]) for v in family),
                                   key=lambda c: watch.STATUS[c["level"]][2])

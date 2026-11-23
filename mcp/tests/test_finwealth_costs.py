@@ -1,81 +1,98 @@
-"""Chi phí từng lần khám: đọc kết quả bồi thường bảo hiểm tư nhân từ Finwealth (MCP, chỉ đọc) và ghép với lần khám,
-hoá đơn (BHYT, người bệnh trả), sổ bồi thường của app → tổng chi phí, BHYT, tư nhân, tự trả."""
+"""Chi phí từng lần khám: đọc kết quả bồi thường bảo hiểm tư nhân thẳng từ file SQLite của Finwealth (chỉ đọc) và ghép
+với lần khám, hoá đơn (BHYT, người bệnh trả), sổ bồi thường của app → tổng chi phí, BHYT, tư nhân, tự trả."""
 import asyncio
-import json
+import hashlib
+import sqlite3
+from datetime import date
 
-import httpx
 import pytest
 
 from health_finwealth import finwealth
 from health_finwealth.web import costs
 
-CONTRACTS = [
-    {"id": 6, "name": "PJICO sức khoẻ ba", "kind": "health", "insurer": "PJICO", "insured": "Phan Tấn Vinh",
-     "insuredAge": 66, "startDate": "2025-12-01", "endDate": "2027-11-30", "status": "active"},
-    {"id": 9, "name": "PTI người lạ", "kind": "health", "insurer": "PTI", "insured": "Nguyễn Văn Lạ", "insuredAge": 40},
-    {"id": 2, "name": "Nhân thọ", "kind": "life", "insurer": "Manulife", "insured": "Phan Tấn Vinh"},
+# Đúng tên các cột Finwealth đang có (WalletUIClone/db.js) — Finwealth đổi cột nào app đang đọc thì test này phải đổi theo.
+SCHEMA = """
+CREATE TABLE insurance_contracts (id INTEGER PRIMARY KEY, profile_id TEXT, kind TEXT, name TEXT, insurer TEXT, policy_no TEXT,
+  policyholder TEXT, insured TEXT, insured_birth TEXT, start_date TEXT, end_date TEXT, status TEXT, premium_amount REAL);
+CREATE TABLE insurance_claims (id INTEGER PRIMARY KEY, contract_id INTEGER, claim_no TEXT, treatment_date TEXT, end_date TEXT,
+  approved_date TEXT, facility TEXT, diagnosis TEXT, claimed REAL, approved REAL, status TEXT, note TEXT, source TEXT,
+  created_at TEXT, updated_at TEXT);
+"""
+CONTRACTS = [  # id, kind, name, insurer, insured, insured_birth, start, end, status
+    (6, "health", "PJICO sức khoẻ ba", "PJICO", "Phan Tấn Vinh", "1960-01-05", "2025-12-01", "2027-11-30", "active"),
+    (9, "health", "PTI người lạ", "PTI", "Nguyễn Văn Lạ", "1986-03-01", None, None, "active"),
+    (2, "life", "Nhân thọ", "Manulife", "Phan Tấn Vinh", "1960-01-05", None, None, "active"),
 ]
-CLAIMS = {6: [
-    {"id": 1, "claimNo": "HS-1", "treatmentDate": "2026-03-10", "facility": "Bệnh viện Hồng Ngọc", "claimed": 1500000,
-     "approved": 1200000, "status": "partial", "note": "đồng chi trả 20%"},
-    {"id": 2, "treatmentDate": "2026-07-01", "endDate": "2026-07-04",
-     "facility": "Bệnh viện Đa khoa Hồng Ngọc - Phúc Trường Minh", "claimed": 10000000, "approved": 0, "status": "pending"},
-    {"id": 3, "treatmentDate": "2026-08-20", "facility": "Vinmec Times City", "claimed": 600000, "approved": 500000,
-     "status": "partial"},
-    {"id": 4, "treatmentDate": "2025-12-20", "facility": "Vinmec", "claimed": 300000, "approved": 300000, "status": "approved"}],
-    9: []}
+CLAIMS = [  # id, contract_id, claim_no, treatment_date, end_date, facility, claimed, approved, status, note
+    (1, 6, "HS-1", "2026-03-10", None, "Bệnh viện Hồng Ngọc", 1500000, 1200000, "partial", "đồng chi trả 20%"),
+    (2, 6, None, "2026-07-01", "2026-07-04", "Bệnh viện Đa khoa Hồng Ngọc - Phúc Trường Minh", 10000000, 0, "pending", None),
+    (3, 6, None, "2026-08-20", None, "Vinmec Times City", 600000, 500000, "partial", None),
+    (4, 6, None, "2025-12-20", None, "Vinmec", 300000, 300000, "approved", None),
+    (5, 2, None, "2026-08-01", None, "Nhân thọ — không phải sức khoẻ", 1, 1, "approved", None),
+]
 
 
-def mcp_server(calls):
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"] == "Bearer fwmcp_test"
-        assert request.headers["mcp-protocol-version"] == finwealth.PROTOCOL
-        msg = json.loads(request.content)
-        assert msg["method"] == "tools/call"
-        name, args = msg["params"]["name"], msg["params"]["arguments"]
-        calls.append((name, args))
-        data = {"asOf": "2026-11-22", "contracts": CONTRACTS} if name == "get_insurance" else \
-            {**next(c for c in CONTRACTS if c["id"] == args["contract_id"]), "claims": CLAIMS[args["contract_id"]]}
-        text = f'<ket_qua_cong_cu ten="{name}">\n{json.dumps(data, ensure_ascii=False).replace("<", chr(92) + "u003c")}\n</ket_qua_cong_cu>'
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"],
-                                         "result": {"content": [{"type": "text", "text": text}], "isError": False}})
-    return handler
+def make_db(path):
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)
+    conn.executemany("INSERT INTO insurance_contracts (id, kind, name, insurer, insured, insured_birth, start_date, end_date, "
+                     "status) VALUES (?,?,?,?,?,?,?,?,?)", CONTRACTS)
+    conn.executemany("INSERT INTO insurance_claims (id, contract_id, claim_no, treatment_date, end_date, facility, claimed, "
+                     "approved, status, note) VALUES (?,?,?,?,?,?,?,?,?,?)", CLAIMS)
+    conn.execute("PRAGMA journal_mode=WAL")                    # như file thật của Finwealth
+    conn.commit()
+    conn.close()
+    return path
 
 
 @pytest.fixture
-def fw_server(monkeypatch):
-    calls = []
-    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", "fwmcp_test")
-    monkeypatch.setattr(finwealth, "_transport", httpx.MockTransport(mcp_server(calls)))
-    finwealth.clear_cache()
-    yield calls
-    finwealth.clear_cache()
+def fw_server(tmp_path, monkeypatch):
+    """File Finwealth giả (đúng cột thật) cho app đọc."""
+    path = make_db(tmp_path / "wallet-ui.db")
+    monkeypatch.setenv("FINWEALTH_DB", str(path))
+    return path
 
 
-def test_reads_only_health_contracts_and_their_claims(fw_server):
-    data = asyncio.run(finwealth.fetch())
+def test_reads_only_health_contracts_and_their_claims_without_touching_the_file(fw_server):
+    before = hashlib.sha256(fw_server.read_bytes()).hexdigest()
+    data = finwealth.read(today=date(2026, 11, 22))
     assert data["status"] == "ok" and [c["id"] for c in data["contracts"]] == [6, 9]      # hợp đồng nhân thọ bỏ qua
-    assert sorted(a.get("contract_id", 0) for _, a in fw_server) == [0, 6, 9]           # chỉ đọc chi tiết hợp đồng sức khoẻ
-    first = data["claims"][0]
+    assert {c["contract_id"] for c in data["claims"]} == {6}                             # hồ sơ nhân thọ bỏ qua
+    first = next(c for c in data["claims"] if c["claim_no"] == "HS-1")
     assert (first["insured"], first["date"], first["claimed"], first["approved"], first["status_label"], first["insurer"]) == \
         ("Phan Tấn Vinh", "2026-03-10", 1500000, 1200000, "Duyệt một phần", "PJICO")
-    asyncio.run(finwealth.health_claims())
-    asyncio.run(finwealth.health_claims())                                             # lần hai lấy từ bộ nhớ
-    assert len(fw_server) == 6 and finwealth.peek()["status"] == "ok"
+    vinh = data["contracts"][0]
+    assert (vinh["insured_birth"], vinh["insured_age"], vinh["start"], vinh["end"]) == ("1960-01-05", 66, "2025-12-01", "2027-11-30")
+    assert asyncio.run(finwealth.health_claims())["status"] == "ok"
+    assert hashlib.sha256(fw_server.read_bytes()).hexdigest() == before                  # chỉ đọc, không đổi gì
 
 
-def test_not_configured_or_bad_token_degrades_to_a_message(monkeypatch):
-    monkeypatch.delenv("FINWEALTH_MCP_TOKEN", raising=False)
-    assert asyncio.run(finwealth.fetch())["status"] == "off"
-    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", "fwmcp_het_han")
-    monkeypatch.setattr(finwealth, "_transport", httpx.MockTransport(lambda r: httpx.Response(401, json={})))
-    out = asyncio.run(finwealth.fetch())
-    assert out["status"] == "error" and "hết hạn" in out["error"] and out["claims"] == []
+def test_off_missing_file_or_changed_columns_degrade_to_a_message(fw_server, monkeypatch, tmp_path):
+    monkeypatch.setenv("FINWEALTH_DB", "off")
+    assert finwealth.read()["status"] == "off" and not finwealth.configured()
+    monkeypatch.delenv("FINWEALTH_DB")                                                   # không đặt, chỗ mặc định không có file
+    monkeypatch.setattr(finwealth, "DEFAULT_DB", tmp_path / "khong-co.db")
+    assert finwealth.read()["status"] == "off"
+    monkeypatch.setattr(finwealth, "DEFAULT_DB", fw_server)                              # chỗ mặc định có file → tự nối
+    assert finwealth.read()["status"] == "ok"
+    monkeypatch.setenv("FINWEALTH_DB", str(tmp_path / "da-chuyen-cho.db"))              # đặt rõ mà không thấy file → báo lỗi
+    out = finwealth.read()
+    assert out["status"] == "error" and "Không thấy file" in out["error"] and out["claims"] == []
+    assert not (tmp_path / "da-chuyen-cho.db").exists()                                  # mode=ro: không tạo file mới
+    conn = sqlite3.connect(fw_server)
+    conn.execute("ALTER TABLE insurance_claims RENAME COLUMN approved TO approved_amount")  # Finwealth đổi tên cột
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("FINWEALTH_DB", str(fw_server))
+    out = finwealth.read()
+    assert out["status"] == "error" and "đổi cấu trúc" in out["error"]
 
-    def boom(request):
-        raise httpx.ConnectError("refused")
-    monkeypatch.setattr(finwealth, "_transport", httpx.MockTransport(boom))
-    assert "Không kết nối được Finwealth" in asyncio.run(finwealth.fetch())["error"]
+
+def test_same_name_contracts_match_by_birth_date_first():
+    a = {"id": "a", "name": "Phan Văn Tí", "age": 30, "birth_date": "1996-01-01"}
+    b = {"id": "b", "name": "Phan Văn Tí", "age": 30, "birth_date": "1996-02-02"}
+    contracts = [{"id": 1, "insured": "Phan Văn Tí (em)", "insured_birth": "1996-02-02", "insured_age": 30}]
+    assert finwealth.match_members(contracts, [a, b])[1]["id"] == "b"
 
 
 VINH = {"id": "vinh", "name": "Phan Tấn Vinh", "age": 66}
@@ -89,7 +106,7 @@ def inv(key, day, facility, total, bhyt, paid):
 
 
 def test_costs_per_visit_bhyt_private_and_self_paid(fw_server):
-    fw = asyncio.run(finwealth.fetch())
+    fw = finwealth.read(today=date(2026, 11, 22))
     visits = {"vinh": [{"date": "2026-03-10", "facility": "BV Hồng Ngọc"}, {"date": "2026-04-15", "facility": "BV Bạch Mai"},
                        {"date": "2026-05-02", "facility": "PK Medlatec"}, {"date": "2026-07-02", "facility": "BV Hồng Ngọc"}],
               "anh": [{"date": "2026-02-01", "facility": "Phòng khám Thu Cúc"}]}
@@ -208,6 +225,10 @@ def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, t
     c = login(app(), "nha", "matkhau-nha1")
     page = c.get("/boi-thuong?tu=2026-06-01&den=2026-11-30").text
     assert "01/06/2026 – 30/11/2026" in page and 'value="2026-06-01"' in page and 'value="2026-11-30"' in page
-    assert "tu=2026-06-01&amp;den=2026-11-30&amp;lam-moi=1" in page                    # cập nhật lại giữ nguyên kỳ
+    assert "lấy từ <b>Finwealth</b>" in page and "lam-moi" not in page               # đọc thẳng, luôn mới: không cần "Cập nhật lại"
+    broken = fw_server.with_name("khac.db")
+    monkeypatch.setenv("FINWEALTH_DB", str(broken))
+    err = c.get("/boi-thuong?tu=2026-06-01&den=2026-11-30").text
+    assert "Không thấy file dữ liệu Finwealth" in err and 'href="?tu=2026-06-01&amp;den=2026-11-30">Thử lại' in err   # thử lại giữ kỳ
     assert 'class="chip on" href="?ky=tatca"' in c.get("/boi-thuong?ky=tatca").text
     assert c.get("/boi-thuong?tu=abc&den=").status_code == 200

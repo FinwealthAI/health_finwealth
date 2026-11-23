@@ -285,7 +285,10 @@ def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date) -
     return out
 
 
-async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6, today_d: date | None = None) -> dict:
+async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6, today_d: date | None = None,
+                      skipped: set[str] | frozenset[str] = frozenset()) -> dict:
+    """Hồ sơ một người cho các trang. skipped: khoá các việc cần làm người này đã "Bỏ qua" (actions.skipped) — hẹn đã
+    bỏ qua không còn trong lịch hẹn / quá hẹn; các việc khác actions.member_actions tự lọc theo v["skipped"]."""
     obs_rows, med_rows, enc_rows, cond_rows, appt_rows, alg_rows, imm_rows = await asyncio.gather(
         records.rows(m, "Observation"), records.rows(m, "MedicationRequest"), records.rows(m, "Encounter"),
         records.rows(m, "Condition"), records.rows(m, "Appointment"), records.rows(m, "AllergyIntolerance"),
@@ -321,14 +324,14 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     facility_of = {x.get("date"): x.get("facility") for x in (compact.encounter(r) for r in enc_rows) if x.get("facility")}
     visit_dates = sorted(d for d, _ in all_visits if d)
     tracked = conditions.tracked(cond_rows)
-    fu = followups(appt_rows, enc_rows, conds, today_d)
+    fu = followups(appt_rows, enc_rows, conds, today_d, skipped)
     rx = prescription_days(med_rows, facility_of, conds, tracked, today_d)
     vdue = vaccines_due(imm_rows)
     soon = date.fromordinal(today_d.toordinal() + VACCINE_SOON_DAYS).isoformat()
     return {"member": m, "metrics": metrics, "basics": basics(observations, m.get("age")), "meds": meds[:10],
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
                                                      if compact.condition_active(c) and c.get("name"))],
-            "tracked": tracked,
+            "tracked": tracked, "skipped": skipped,
             "appointments": fu["upcoming"][:5], "missed": fu["missed"], "encounters": encounters,
             "notable": notable,
             "abnormal": [x for x in metrics if x["flag"]] + [x for x in notable if not x["stale"]],
@@ -361,10 +364,19 @@ def followed_up(src: str | None, place: str | None, start: str, visits: set[tupl
     return any(day == start or (key == place and (not src or day > src)) for day, key in visits)
 
 
-def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], today_d: date) -> dict:
+def visit_skip_key(day: str, facility: str | None) -> str:
+    """Khoá "Bỏ qua" của MỘT hẹn: ngày hẹn + nơi hẹn (theo hệ thống bệnh viện). Hai phiếu của cùng lần khám cùng ghi một
+    hẹn → cùng khoá, bỏ qua một lần là hết cả hai."""
+    return f"hen:{day}:{practitioners.hospital_key(facility) or ''}"
+
+
+def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], today_d: date,
+              skipped: set[str] | frozenset[str] = frozenset()) -> dict:
     """Lịch hẹn (tái khám ghi trên phiếu) → {upcoming, missed}. Mỗi hẹn kèm nơi khám và chẩn đoán của lần khám đã hẹn
     (Appointment do trình nhập sinh ra nằm CÙNG lần nhập với phiếu khám đó) — để biết đi đâu, khám lại bệnh gì.
-    Hẹn đã qua ≤ MISSED_DAYS ngày mà chưa tái khám (followed_up) → missed."""
+    Hẹn đã qua ≤ MISSED_DAYS ngày mà chưa tái khám (followed_up) → missed. Cùng ngày, cùng nơi (hai phiếu của một lần
+    khám cùng ghi hẹn) → một hẹn. Hẹn người dùng đã "Bỏ qua" (khoá visit_skip_key trong `skipped`) → bỏ hẳn: không còn
+    trong việc cần làm, lịch tái khám, thẻ sức khoẻ, file lịch."""
     today = today_d.isoformat()
     cutoff = date.fromordinal(today_d.toordinal() - MISSED_DAYS).isoformat()
     encs = [(r.get("source_id"), compact.encounter(r)) for r in enc_rows]
@@ -373,12 +385,17 @@ def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], to
         visit_of.setdefault(sid, x)
     visits = {(x["date"], practitioners.hospital_key(x.get("facility"))) for _, x in encs if x.get("date")}
     upcoming, missed = [], []
+    seen: set[str] = set()
     for r in appt_rows:
         a = r["resource_raw"]
         start = (a.get("start") or "")[:10]
         if not start or a.get("status") not in APPT_OPEN or start < cutoff:
             continue
         v = visit_of.get(r.get("source_id")) or {}
+        key = visit_skip_key(start, v.get("facility"))
+        if key in skipped or key in seen:
+            continue
+        seen.add(key)
         src = v.get("date")
         # hẹn của PHIẾU TIÊM CHỦNG (vd "6 trong 1 mũi 4") là lịch tiêm, không phải tái khám
         vac = slip_vaccine(v, start)
@@ -387,7 +404,8 @@ def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], to
                 "vaccine": vac,
                 "facility": v.get("facility"), "from": src if src and src < start else None,
                 "for": _unique(c["name"] for c in conds if src and c.get("date") == src and c.get("name"))[:3],
-                "days": days_between(today, start), "sid": r.get("source_id"), "rid": r.get("source_resource_id")}
+                "days": days_between(today, start), "sid": r.get("source_id"), "rid": r.get("source_resource_id"),
+                "key": key}
         if start >= today:
             upcoming.append(item)
         elif not followed_up(src, practitioners.hospital_key(v.get("facility")), start, visits):
@@ -397,11 +415,12 @@ def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], to
     return {"upcoming": upcoming, "missed": missed}
 
 
-async def member_followups(records: HealthRecords, m: dict, today_d: date | None = None) -> dict:
+async def member_followups(records: HealthRecords, m: dict, today_d: date | None = None,
+                           skipped: set[str] | frozenset[str] = frozenset()) -> dict:
     """Chỉ lịch tái khám của một người (file lịch .ics) — đọc 3 loại bản ghi thay vì cả hồ sơ như member_view."""
     appt_rows, enc_rows, cond_rows = await asyncio.gather(
         records.rows(m, "Appointment"), records.rows(m, "Encounter"), records.rows(m, "Condition"))
-    return followups(appt_rows, enc_rows, [compact.condition(r) for r in cond_rows], today_d or date.today())
+    return followups(appt_rows, enc_rows, [compact.condition(r) for r in cond_rows], today_d or date.today(), skipped)
 
 
 def prescription_days(med_rows: list[dict], facility_of: dict[str, str], conds: list[dict], tracked: list[dict],

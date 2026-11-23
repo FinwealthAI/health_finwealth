@@ -21,6 +21,7 @@ from pathlib import Path
 
 import httpx
 
+from .. import sealed
 from ..config import env, env_flag
 from ..errors import ExtractionError
 from .extract_gemini import PROMPT
@@ -35,8 +36,14 @@ PDF_DPI = 150
 
 
 def pdf_to_images(pdf: Path, out_dir: Path, dpi: int = PDF_DPI, max_pages: int = MAX_PAGES) -> list[Path]:
-    """Mỗi trang PDF → một PNG (pdftoppm, chạy trên máy — file không rời máy ở bước này)."""
+    """Mỗi trang PDF → một PNG (pdftoppm, chạy trên máy — file không rời máy ở bước này). File gốc đã mã hoá
+    (sealed.py) → giải mã ra out_dir (thư mục tạm, xoá ngay sau khi gửi) cho pdftoppm đọc."""
     prefix = out_dir / pdf.stem.replace(" ", "_")[:40]
+    blob = pdf.read_bytes()
+    if sealed.is_sealed(blob):
+        plain = out_dir / f"{prefix.name}.src.pdf"
+        sealed.write_atomic(plain, sealed.unseal(blob))
+        pdf = plain
     try:
         subprocess.run(["pdftoppm", "-r", str(dpi), "-png", "-l", str(max_pages), str(pdf), str(prefix)],
                        check=True, capture_output=True, timeout=120)
@@ -51,7 +58,7 @@ def pdf_to_images(pdf: Path, out_dir: Path, dpi: int = PDF_DPI, max_pages: int =
 
 
 def _data_url(path: Path, mime: str) -> str:
-    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+    return f"data:{mime};base64,{base64.b64encode(sealed.read(path)).decode()}"
 
 
 def schema_text() -> str:

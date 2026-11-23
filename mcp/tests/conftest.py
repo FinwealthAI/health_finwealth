@@ -1,13 +1,9 @@
 import pytest
 
-from health_finwealth import finwealth
-
 
 @pytest.fixture(autouse=True)
 def no_real_finwealth(monkeypatch):
-    """Test không bao giờ gọi Finwealth thật (máy chủ chạy test trước khi deploy, .env ở đó có token): test nào cần thì
-    tự đặt token + transport giả (xem test_finwealth_costs.fw_server)."""
-    monkeypatch.delenv("FINWEALTH_MCP_TOKEN", raising=False)
-    finwealth.clear_cache()
+    """Test không bao giờ đọc file Finwealth thật (máy chủ chạy test trước khi deploy, file thật nằm ở chỗ mặc định): test
+    nào cần thì tự dựng file giả (xem test_finwealth_costs.fw_server)."""
+    monkeypatch.setenv("FINWEALTH_DB", "off")
     yield
-    finwealth.clear_cache()

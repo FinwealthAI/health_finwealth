@@ -8,12 +8,11 @@ import hashlib
 import json
 import os
 import secrets
-import shutil
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .. import labvalues, ledger
+from .. import labvalues, ledger, sealed
 from ..compact import VISIT_NOTES, fold
 from ..config import env
 from ..dates import now_iso
@@ -56,19 +55,24 @@ def _ensure_dir() -> Path:
 
 
 def _write_private(path: Path, data: Any) -> None:
-    ledger.write_private(path, json.dumps(data, ensure_ascii=False, indent=1).encode())
+    ledger.write_private(path, json.dumps(data, ensure_ascii=False, indent=1).encode())   # mã hoá (sealed.py)
+
+
+def _read_json(path: Path) -> Any:
+    """Bản nháp / chỉ mục đã ghi bằng _write_private (mã hoá; bản cũ chưa mã hoá vẫn đọc được)."""
+    return json.loads(sealed.read(path).decode("utf-8"))
 
 
 def _sha256(paths: list[Path]) -> str:
     h = hashlib.sha256()
     for p in sorted(paths):
-        h.update(p.read_bytes())
+        h.update(sealed.read(p))          # băm NỘI DUNG gốc: file đã mã hoá vẫn nhận ra là file đã nhập
     return h.hexdigest()
 
 
 def _imported_index() -> dict:
     f = _ensure_dir() / "imported.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    return _read_json(f) if f.is_file() else {}
 
 
 def _existing(m: dict, **extra) -> dict:
@@ -137,9 +141,8 @@ def check_files(paths: list[str] | None) -> list[Path]:
             raise ImportFailed(f"Chỉ nhận ảnh hoặc PDF (JPG/PNG/WEBP/HEIC/PDF): {f.name}")
         if f.stat().st_size > MAX_FILE_BYTES:
             raise ImportFailed(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
-        with open(f, "rb") as fh:
-            if not sniff_kind(fh.read(16)):
-                raise ImportFailed(f"Nội dung {f.name} không phải ảnh hoặc PDF.")
+        if not sniff_kind(sealed.read(f)[:16]):
+            raise ImportFailed(f"Nội dung {f.name} không phải ảnh hoặc PDF.")
         out.append(f)
     return out
 
@@ -263,10 +266,10 @@ def load_draft(draft_id: str, owner: str | None = None) -> dict:
     f = _ensure_dir() / f"{draft_id}.json"
     if not f.is_file():
         done = DRAFT_DIR / "committed" / f"{draft_id}.json"
-        if done.is_file() and (owner is None or json.loads(done.read_text(encoding="utf-8")).get("owner") == owner):
+        if done.is_file() and (owner is None or _read_json(done).get("owner") == owner):
             raise ImportFailed("Bản nháp này đã được ghi vào hồ sơ rồi.")
         raise ImportFailed(f"Không có bản nháp {draft_id}")
-    draft = json.loads(f.read_text(encoding="utf-8"))
+    draft = _read_json(f)
     if owner is not None and draft.get("owner") != owner:
         raise ImportFailed(f"Không có bản nháp {draft_id}")
     return draft
@@ -277,7 +280,7 @@ def list_drafts(owner: str | None = None) -> list[dict]:
     for f in sorted(_ensure_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         if f.name == "imported.json":
             continue
-        d = json.loads(f.read_text(encoding="utf-8"))
+        d = _read_json(f)
         if owner is not None and d.get("owner") != owner:
             continue
         out.append({"id": d["id"], "created_at": d["created_at"], "member": d["member"]["name"],
@@ -435,8 +438,7 @@ def keep_copies(draft_id: str, files: list[Path]) -> list[Path]:
             out.append(f)
             continue
         dst = target / f.name
-        shutil.copyfile(f, dst)
-        os.chmod(dst, 0o600)
+        ledger.write_private(dst, sealed.read(f))     # bản giữ lại cũng mã hoá
         out.append(dst)
     return out
 
@@ -447,7 +449,7 @@ def backfill_ledger() -> int:
     with ledger.connect() as conn:
         done = {r[0] for r in conn.execute("SELECT draft_id FROM document")}
         for f in sorted((_ensure_dir() / "committed").glob("*.json")):
-            d = json.loads(f.read_text(encoding="utf-8"))
+            d = _read_json(f)
             if d["id"] in done or not d.get("owner"):
                 continue
             doc = ExtractedDocument.model_validate(d["document"])

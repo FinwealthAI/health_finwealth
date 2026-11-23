@@ -7,4 +7,6 @@ uvicorn>=0.30
 google-genai==1.52.0
 # HF_BACKEND=local + HF_DB_KEY: mã hoá file DB (SQLCipher)
 sqlcipher3-binary==0.6.0
+# mã hoá file gốc + bản nháp ngoài DB (sealed.py, AES-256-GCM)
+cryptography>=42
 pytest>=8

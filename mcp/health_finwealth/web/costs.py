@@ -108,7 +108,7 @@ def build(members: list[dict], keys: dict[str, str], visits: dict[str, list[dict
           local_claims: list[dict], fw: dict | None, start: str | None = None, end: str | None = None,
           who: str | None = None) -> dict:
     """Lần khám trong [start, end] (ISO, None = không giới hạn).
-    → {rows, costed (có hoá đơn / hồ sơ bồi thường), bare (chưa có chi phí), totals, people, superseded, unmatched}. keys: {member_id: khoá sổ (ctx.key)}; fw: finwealth.health_claims().
+    → {rows, costed (có hoá đơn / hồ sơ bồi thường), bare (chưa có chi phí), totals, people, superseded, unmatched}. keys: {member_id: khoá sổ (ctx.key)}; fw: finwealth.read().
     superseded: id hồ sơ trong sổ của app đã có kết quả bên Finwealth (không nhắc nộp nữa)."""
     by_key = {keys[m["id"]]: m for m in members}
     order = {m["id"]: i for i, m in enumerate(members)}

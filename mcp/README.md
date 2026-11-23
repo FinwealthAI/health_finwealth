@@ -2,7 +2,8 @@
 
 Một dịch vụ Python (Starlette + Jinja2): giao diện web ở `/` và MCP server ở `/mcp`, cùng một tiến trình, chạy
 trong mạng Tailscale nội bộ. Dữ liệu nằm trong **một file SQLite** `data/family.db`, được mã hoá cả file bằng
-SQLCipher (`HF_DB_KEY`).
+SQLCipher (`HF_DB_KEY`). File nằm ngoài DB — ảnh/PDF phiếu gốc (`data/files/`) và bản nháp nhập phiếu (`drafts/`) — cũng
+được mã hoá bằng khoá đó (AES-256-GCM, `sealed.py`).
 
 ## Cài đặt
 
@@ -14,11 +15,44 @@ cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY
 .venv/bin/python -m pytest -q tests
 ../start.sh                                   # bật web + MCP (cổng MCP_PORT)
 ```
-⚠️ **Mất `HF_DB_KEY` là mất dữ liệu.** Hãy cất một bản sao khoá ở nơi an toàn. Sao lưu = chép file `data/family.db`
-(file đã mã hoá) cùng thư mục `data/files/`.
+⚠️ **Mất `HF_DB_KEY` là mất dữ liệu — cả các bản sao lưu.** Khoá cất trong trình quản lý mật khẩu, KHÔNG đi kèm bản
+sao lưu. Đối chiếu khoá đã cất: `store key-info` in dấu vân tay; tự tính trên máy mình bằng
+`read -rs K; printf %s "$K" | sha256sum | cut -c1-8; unset K`.
 
 Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
-hoá). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
+hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
+
+### Sao lưu & khôi phục
+
+Cùng cơ chế với private_finance: máy chủ tự sao lưu mỗi đêm, laptop kéo về bằng systemd timer.
+
+- **Máy chủ** — crontab user `bot`:
+  `20 2 * * * cd /home/bot/health_finwealth/mcp && .venv/bin/python -m health_finwealth.store backup >> /home/bot/logs/health_finwealth-backup.log 2>&1`
+  Ghi vào `~/backups/health_finwealth_nightly/`: `db/family-<ngày-giờ>-k<vân tay khoá>.db` (bản chụp nhất quán, mã hoá,
+  **mở thử bằng khoá mỗi đêm**, giữ 7 bản) + `files/`, `drafts/` (đồng bộ, đã mã hoá). Không kèm `.env`. Mỗi đêm một
+  dòng `OK …` trong log; lỗi thì dòng `Lỗi: …`. (Bản `pre-deploy-*.tar.gz` của tự deploy vẫn giữ riêng để quay lại.)
+- **Laptop** — `~/.config/systemd/user/hf-server-backup.{service,timer}`, 03:45 mỗi ngày: `rsync` thư mục trên về
+  `~/backups/health_finwealth_server/` **không xoá theo máy chủ** (máy chủ bị xoá / mã độc thì laptop vẫn còn); bản DB
+  trên laptop quá 14 ngày tự xoá (~0,25 GB mỗi bản). Xem: `systemctl --user list-timers hf-server-backup.timer`,
+  `journalctl --user -u hf-server-backup`.
+- **Khôi phục**: dừng web, chép `db/family-….db` → `data/family.db`, `files/` → `data/files/`, `drafts/` → `drafts/`,
+  đặt `HF_DB_KEY` có đúng vân tay `k…` trong tên file vào `.env`, bật web. Thử trước không đụng bản thật:
+  `LEDGER_DB=/tmp/thu.db .venv/bin/python -m health_finwealth.store stats` (sau khi chép bản sao vào `/tmp/thu.db`).
+
+### Đổi khoá (`store rekey`)
+
+Chỉ khi nghi khoá bị lộ. Đổi cả DB (PRAGMA rekey) lẫn mọi file mã hoá; bản chụp DB bằng khoá cũ để ở
+`~/backups/health_finwealth_nightly/db/pre-rekey-…-k<vân tay cũ>.db`. Bị ngắt giữa chừng thì chạy lại `rekey` — nó đọc
+khoá mới từ `.env.rekey-pending` và làm tiếp.
+
+```bash
+~/bin/health_finwealth-auto-deploy.sh pause && ./start.sh stop     # watchdog sẽ bật lại web nếu không tạm ngưng
+cd mcp && .venv/bin/python -m health_finwealth.store rekey --generate
+cd .. && ./start.sh && ~/bin/health_finwealth-auto-deploy.sh resume
+```
+Rồi chép khoá mới từ `mcp/.env` vào trình quản lý mật khẩu (lệnh in sẵn vân tay để đối chiếu). **Giữ khoá cũ** tới khi
+mọi bản sao lưu `k<vân tay cũ>` hết hạn (7 đêm trên máy chủ, 14 ngày trên laptop, 14 bản pre-deploy). Bản sao lưu cũ
+vẫn mở được bằng khoá cũ — khoá lộ thì xoá luôn các bản đó.
 
 **Đăng nhập**:
 - Nút con mắt để xem lại mật khẩu đang gõ.
@@ -166,18 +200,21 @@ lên nhà cung cấp model mà client đang dùng. claude.ai web/mobile không v
 
 ### Nối Finwealth (kết quả duyệt bảo hiểm tư nhân)
 
-Hồ sơ bồi thường bảo hiểm sức khoẻ tư nhân được ghi ở Finwealth (Tài khoản › Bảo hiểm › hợp đồng sức khoẻ). Trang Bồi
-thường đọc lại qua cổng MCP của Finwealth (`finwealth.py`), **chỉ đọc**, bằng token do Finwealth cấp và tự giới hạn quyền
-xem. Hai app chạy cùng máy nên mặc định gọi `http://127.0.0.1:8082/mcp`.
+Hồ sơ bồi thường bảo hiểm sức khoẻ tư nhân được ghi ở Finwealth (Tài khoản › Bảo hiểm › hợp đồng sức khoẻ). Hai app
+chạy cùng máy chủ, cùng người dùng hệ thống, nên trang Bồi thường **đọc thẳng file SQLite của Finwealth ở chế độ chỉ
+đọc** (`finwealth.py`, `mode=ro`): không token, không gọi mạng. Mặc định
+`~/private_finance/firefly-iii/import/db/wallet-ui.db`; đổi bằng `FINWEALTH_DB` (`off` = tắt). Chỉ đọc hai bảng
+`insurance_contracts` (kind = health) và `insurance_claims` — Finwealth đổi cấu trúc hai bảng này thì trang báo lỗi và
+dùng sổ của app, không hiện số sai.
 
-- Ghép theo người (họ tên người được bảo hiểm trùng họ tên trên phiếu khám; trùng tên thì theo tuổi), rồi theo ngày khám
-  (nằm viện: lần khám đầu trong khoảng ngày điều trị) và nơi khám (chi nhánh cùng hệ thống là một nơi) — `web/costs.py`.
+- Ghép theo người (họ tên người được bảo hiểm trùng họ tên trên phiếu khám; trùng tên thì theo ngày sinh, rồi tuổi), rồi
+  theo ngày khám (nằm viện: lần khám đầu trong khoảng ngày điều trị) và nơi khám (chi nhánh cùng hệ thống là một nơi) —
+  `web/costs.py`.
 - Lần khám đã có hồ sơ bên Finwealth thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
   (cả ở "Việc cần làm"). Chưa có thì dùng sổ của app.
-- Kết quả giữ 10 phút trong bộ nhớ (nút "Cập nhật lại" đọc ngay). Trang Tổng quan chỉ dùng bản đã có, đọc lại trong nền.
-- Tạo token (trên máy chạy Finwealth) và ghi thẳng vào `.env`, token không hiện ra màn hình:
-  `TOKEN=$(docker exec wallet_mcp node mcp-admin.js token --email <email Finwealth> --label "Sức khoẻ nhà" --days 365 | grep -o 'fwmcp_[A-Za-z0-9_-]*' | head -1) && printf 'FINWEALTH_MCP_TOKEN=%s\n' "$TOKEN" >> .env`.
-  Token hết hạn sau tối đa 365 ngày; thu hồi bằng `mcp-admin.js revoke`.
+- Đọc mỗi lần mở trang (vài mili giây), không bộ nhớ đệm.
+- Trước 23/11/2026 app đọc qua MCP của Finwealth bằng token; token đó bị Finwealth thu hồi khi tài khoản "Đăng xuất mọi
+  thiết bị" — lý do chuyển sang đọc file.
 
 ## Bảo mật
 
@@ -187,4 +224,5 @@ cookie. CSP chỉ cho chạy script
 từ chính trang; file đính kèm được phục vụ kèm CSP sandbox và nosniff. Dữ liệu tách theo tài khoản ở mọi truy vấn.
 Tài khoản chỉ xem: chặn mặc định mọi trang ngoài `VIEWER_PAGES`, chỉ GET (trừ đổi mật khẩu), trang bản ghi kiểm lần nhập
 thuộc người được xem (lần nhập lẫn hồ sơ người khác bị giấu cả). Tài khoản bị khoá: không đăng nhập được, phiên bị huỷ.
-DB được mã hoá cả file. Thư mục `data/` và `drafts/` cùng file `.env` có quyền 700/600 và đã gitignore.
+DB được mã hoá cả file; file gốc và bản nháp ngoài DB mã hoá bằng khoá riêng sinh từ `HF_DB_KEY` (HKDF → AES-256-GCM,
+`sealed.py`), giải mã khi xem trên web. Thư mục `data/` và `drafts/` cùng file `.env` có quyền 700/600 và đã gitignore.

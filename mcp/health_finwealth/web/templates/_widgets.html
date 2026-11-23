@@ -124,15 +124,28 @@
 </article>
 {% endmacro %}
 
-{# Một việc cần làm: cả hàng là liên kết; màu theo mức (làm ngay / trong tuần / nên làm), người + hạn ở cuối #}
-{% macro action_row(a) %}
+{# Một việc cần làm: cả hàng là liên kết; màu theo mức (làm ngay / trong tuần / nên làm), người + hạn ở cuối.
+   Nút "Bỏ qua" (chủ kho, việc có a.skip): đã biết, không làm → không nhắc nữa ở đâu cả; hoàn tác ngay ở thông báo
+   đầu ô hoặc "Nhắc lại" trong danh sách Đã bỏ qua (actions.py). #}
+{% macro action_row(a, back) %}
 <li class="act a-{{ a.level }}"><a href="{{ a.href or '#' }}">
   <span class="act-ic" title="{{ a.level_label }}">{{ icon(a.icon) }}</span>
   <span class="act-t"><b>{{ a.title }}</b>
     <span class="act-d">{% if a.member %}<span class="who {{ a.slot }}">{{ a.member.name|short_name }}</span>{% endif %}{{ a.detail }}</span></span>
   {% if a.badge %}<span class="act-due{{ ' late' if a.late }}">{{ a.badge }}</span>{% endif %}
-  {{ icon('chevron', 'go') }}</a></li>
+  {{ icon('chevron', 'go') }}</a>
+  {% if a.skip and a.member and not readonly %}<form class="act-skip" method="post" action="/viec-can-lam/bo-qua">
+    <input type="hidden" name="member" value="{{ a.member.id }}"><input type="hidden" name="title" value="{{ a.title }}">
+    <input type="hidden" name="back" value="{{ back }}">{% for k in a.skip %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}
+    <button title="Đã biết, không làm — không nhắc việc này nữa" aria-label="Bỏ qua: {{ a.title }} ({{ a.member.name|short_name }})">{{ icon('x') }}<span>Bỏ qua</span></button>
+  </form>{% endif %}</li>
 {% endmacro %}
+
+{# Hoàn tác / nhắc lại MỘT lần bỏ qua (các khoá cùng lần bấm) #}
+{% macro unskip_form(g, back, label) %}<form method="post" action="/viec-can-lam/bo-qua">
+  <input type="hidden" name="action" value="restore"><input type="hidden" name="member" value="{{ g.member.id }}">
+  <input type="hidden" name="back" value="{{ back }}">{% for k in g['keys'] %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}
+  <button class="link-btn">{{ label }}</button></form>{% endmacro %}
 
 {# Sức khoẻ MỘT người trên Tổng quan: các hàng có nhãn — bệnh nguy hiểm cao, bệnh cần theo dõi, chỉ số, dị ứng, sắp tới #}
 {% macro health_card(c) %}{% set v = c.v %}{% set w = c.w %}{% set m = v.member %}
@@ -204,12 +217,20 @@
   {% if it.error %}<div class="empty">{{ icon('info') }}{{ it.error }}</div>
 
   {% elif k == 'actions' %}
+  {% set back_skip = '/?bo-qua=1#w-' ~ w.id %}{% set back_here = '/#w-' ~ w.id %}
+  {% if just_skipped and d.skipped and not readonly %}{% set g = d.skipped[0] %}
+  <div class="skip-note" role="status">{{ icon('check') }}<span>Đã bỏ qua <b>{{ g.title }}</b> ({{ g.member.name|short_name }}) — không nhắc nữa.</span>
+    {{ unskip_form(g, back_here, 'Hoàn tác') }}</div>{% endif %}
   {% if d['items'] %}
   <div class="act-sum">{% for c in d.counts %}<span class="act-n a-{{ c.level }}">{{ c.n }} {{ c.label|lower }}</span>{% endfor %}</div>
-  <ul class="acts">{% for a in d['items'][:8] %}{{ action_row(a) }}{% endfor %}</ul>
+  <ul class="acts">{% for a in d['items'][:8] %}{{ action_row(a, back_skip) }}{% endfor %}</ul>
   {% if d['items']|length > 8 %}<details class="acts-more"><summary>Xem thêm {{ d['items']|length - 8 }} việc</summary>
-    <ul class="acts">{% for a in d['items'][8:] %}{{ action_row(a) }}{% endfor %}</ul></details>{% endif %}
+    <ul class="acts">{% for a in d['items'][8:] %}{{ action_row(a, back_skip) }}{% endfor %}</ul></details>{% endif %}
   {% else %}<div class="empty">{{ icon('check') }}Không có việc gì cần làm lúc này: không quá hẹn tái khám, không liều thuốc quá giờ, không chỉ số nào cần hỏi bác sĩ.</div>{% endif %}
+  {% if d.skipped and not readonly %}<details class="acts-more acts-skipped"><summary>Đã bỏ qua {{ d.skipped|length }} việc — không nhắc nữa</summary>
+    <ul class="skipped">{% for g in d.skipped %}<li><span class="who {{ g.slot }}">{{ g.member.name|short_name }}</span>
+      <span class="sk-t">{{ g.title }}<small>bỏ qua {{ g.day|dmy }}</small></span>{{ unskip_form(g, back_here, 'Nhắc lại') }}</li>{% endfor %}</ul>
+  </details>{% endif %}
 
   {% elif k == 'health' %}
   <div class="watch-head"><h2>{{ icon('heart') }} Sức khoẻ cả nhà</h2>

@@ -3,6 +3,8 @@ khám lại bệnh gì), tiêm nhắc, đơn thuốc bệnh mạn sắp hết, d
 import asyncio
 from datetime import date, timedelta
 
+import pytest
+
 from health_finwealth import conditions
 from health_finwealth.vn_import.schema import ExtractedDocument, Immunization, PatientOnDocument
 from health_finwealth.vn_import.tidy import tidy
@@ -246,3 +248,109 @@ def test_viewer_calendar_has_only_granted_people(family):
     home = noi.get("/").text
     assert 'href="/tai-kham.ics"' in home and "BV Ngoại" not in home
     assert "BV Ngoại" in admin.get("/tai-kham.ics").text
+
+
+# ------------------------------------------------------------------ "Bỏ qua" một việc cần làm
+def _skip_view(m, skipped, rows=ROWS):
+    v = asyncio.run(member_view(FakeRecords(rows), m, today_d=TODAY, skipped=frozenset(skipped)))
+    return v, actions.sort(actions.member_actions(v, watch.member_status(v, None, TODAY), None, TODAY, "s1", set()))
+
+
+def test_every_reminder_but_late_doses_carries_skip_keys_tied_to_its_data():
+    doses = {"slots": [{"items": [{"member_id": "binh", "late": True, "taken": False, "med_name": "Amlodipin", "slot": "07:00"}]}]}
+    _, acts = _actions(BINH, doses=doses)
+    keys = {a["title"]: a["skip"] for a in acts}
+    assert keys == {
+        "Thuốc Tăng huyết áp đã hết từ 30/10/2026": ["thuoc:2026-10-01"],
+        "Quá hẹn tái khám 10/11/2026": ["hen:2026-11-10:bach mai"],
+        "1 liều thuốc đã quá giờ, chưa uống": None,                 # đánh dấu đã uống ở trang Uống thuốc
+        "Tiêm Cúm: Thứ Tư 25/11/2026": ["tiem:Cúm:2026-11-25"],
+        "Ngoài ngưỡng: Huyết áp (cao)": ["nguong:85354-9:2026-10-01"],
+        "Khám định kỳ: Viêm gan B": [next(f"dinh-ky:{t['key']}:2025-06-01" for t in _actions(BINH)[0]["tracked"]
+                                          if t["label"] == "Viêm gan B")]}
+    assert all(k.startswith(actions.SKIP_PREFIXES) for ks in keys.values() if ks for k in ks)
+
+
+def test_skipped_visit_is_gone_everywhere_and_others_stay():
+    v, acts = _skip_view(BINH, {"hen:2026-11-10:bach mai", "thuoc:2026-10-01"})
+    assert v["missed"] == [] and v["appointments"] == []          # Lịch tái khám, thẻ sức khoẻ, file lịch dùng các list này
+    assert [a["title"] for a in acts] == ["Tiêm Cúm: Thứ Tư 25/11/2026", "Ngoài ngưỡng: Huyết áp (cao)",
+                                          "Khám định kỳ: Viêm gan B"]
+    # hẹn MỚI (ngày khác) vẫn nhắc như thường
+    rows = {**ROWS, "Appointment": ROWS["Appointment"] + [appt("a3", "2026-11-12")]}
+    v, acts = _skip_view(BINH, {"hen:2026-11-10:bach mai"}, rows)
+    assert [a["date"] for a in v["missed"]] == ["2026-11-12"]
+
+
+def test_skipped_measurement_comes_back_with_a_new_out_of_range_reading():
+    _, acts = _skip_view(BINH, {"nguong:85354-9:2026-10-01"})
+    assert not any(a["title"].startswith("Ngoài ngưỡng") for a in acts)
+    rows = {**ROWS, "Observation": [bp("o3", "2026-11-15", 160, 100)] + ROWS["Observation"]}
+    _, acts = _skip_view(BINH, {"nguong:85354-9:2026-10-01"}, rows)
+    hit = next(a for a in acts if a["title"].startswith("Ngoài ngưỡng"))
+    assert hit["skip"] == ["nguong:85354-9:2026-11-15"] and "Đo 15/11/2026" in hit["detail"]
+
+
+def test_two_slips_of_one_visit_with_the_same_appointment_show_once():
+    rows = {**ROWS, "Encounter": ROWS["Encounter"] + [enc("e1b", "2026-10-01", "Bệnh viện Bạch Mai", "s1b")],
+            "Appointment": ROWS["Appointment"] + [appt("a1b", "2026-11-10", "s1b")]}
+    v = asyncio.run(member_view(FakeRecords(rows), {**BINH, "source_ids": ["s1", "s1b"]}, today_d=TODAY))
+    assert [a["date"] for a in v["missed"]] == ["2026-11-10"]
+
+
+def test_skip_store_groups_one_tap_and_rejects_foreign_keys(family):
+    from health_finwealth import ledger
+    from health_finwealth.web import actions as acts_mod
+    members = [{"id": "binh", "name": "Nguyễn Văn Bình"}, {"id": "lan", "name": "Trần Thị Lan"}]
+    with ledger.connect() as conn:
+        acts_mod.skip(conn, "nha", "binh", ["dinh-ky:hbv:2025-06-01", "dinh-ky:tha:2026-10-01"], "Khám định kỳ: Viêm gan B, THA")
+        acts_mod.skip(conn, "nha", "lan", ["hen:2026-11-19:noi tiet"], "Tái khám 19/11")
+        acts_mod.skip(conn, "khac", "binh", ["hen:2026-11-10:bach mai"], "kho khác")
+        assert acts_mod.skipped(conn, "nha") == {"binh": {"dinh-ky:hbv:2025-06-01", "dinh-ky:tha:2026-10-01"},
+                                                 "lan": {"hen:2026-11-19:noi tiet"}}
+        listed = acts_mod.skipped_list(conn, "nha", members)
+        assert sorted((g["member"]["id"], len(g["keys"])) for g in listed) == [("binh", 2), ("lan", 1)]
+        assert acts_mod.skipped_list(conn, "nha", members[1:])[0]["member"]["id"] == "lan"   # chỉ người được thấy
+        acts_mod.unskip(conn, "nha", "binh", ["dinh-ky:hbv:2025-06-01", "dinh-ky:tha:2026-10-01"])
+        assert acts_mod.skipped(conn, "nha") == {"lan": {"hen:2026-11-19:noi tiet"}}
+        for bad in ([], ["DROP TABLE"], ["hen:" + "x" * 400]):
+            with pytest.raises(ValueError):
+                acts_mod.skip(conn, "nha", "binh", bad, "x")
+
+
+def test_skip_button_hides_the_visit_on_web_for_owner_and_viewers_and_undo_brings_it_back(family):
+    from tests.test_viewer_access import FAMILY, app, bundle, login, make_viewer, run
+    from health_finwealth.store.local import LocalStore
+    from health_finwealth.web.health_view import visit_skip_key
+    day = (date.today() - timedelta(days=10)).isoformat()
+    name, birth = FAMILY["ong_noi"]
+    ref = {"reference": "urn:uuid:ong_noi"}
+    run(LocalStore("nha").upload_bundle(bundle(
+        {"resourceType": "Patient", "id": "ong_noi", "name": [{"text": name}], "birthDate": birth},
+        {"resourceType": "Encounter", "id": "on-e", "subject": ref, "status": "finished",
+         "period": {"start": (date.today() - timedelta(days=40)).isoformat()}, "serviceProvider": {"display": "BV Nội"}},
+        {"resourceType": "Appointment", "id": "on-a", "status": "booked", "description": "Tái khám",
+         "start": f"{day}T08:00:00+07:00", "participant": [{"actor": ref, "status": "accepted"}]})))
+    asgi = app()
+    admin = login(asgi, "nha", "matkhau-nha1")
+    make_viewer(admin, "ongba_noi", family["ong_noi"])
+    noi = login(asgi, "ongba_noi", "matkhau-xem1")
+    title = f"Quá hẹn tái khám {date.fromisoformat(day).strftime('%d/%m/%Y')}"
+    key = visit_skip_key(day, "BV Nội")
+    home = admin.get("/").text
+    assert title in home and 'action="/viec-can-lam/bo-qua"' in home and f'value="{key}"' in home
+    assert title in noi.get("/").text and "/viec-can-lam/bo-qua" not in noi.get("/").text   # chỉ xem: không có nút
+    form = {"member": family["ong_noi"]["id"], "key": key, "title": title, "back": "/?bo-qua=1#w-d1"}
+    r = noi.post("/viec-can-lam/bo-qua", data=form, follow_redirects=False)
+    assert r.status_code == 403                                                  # tài khoản chỉ xem không bỏ qua được
+    r = admin.post("/viec-can-lam/bo-qua", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/?bo-qua=1#w-d1"
+    home = admin.get("/?bo-qua=1").text
+    assert "Đã bỏ qua <b>" + title in home and "Hoàn tác" in home and "Đã bỏ qua 1 việc" in home
+    assert home.count(title) == 2                                                # chỉ còn ở thông báo + danh sách đã bỏ qua
+    assert "Quá hẹn" not in noi.get("/").text                                    # người xem cũng không còn bị nhắc
+    assert "Quá hẹn" not in admin.get(f"/thanh-vien/{family['ong_noi']['id']}").text
+    r = admin.post("/viec-can-lam/bo-qua", data={**form, "action": "restore", "back": "/"}, follow_redirects=False)
+    assert r.status_code == 303 and title in admin.get("/").text.split("Đã bỏ qua")[0]
+    bad = admin.post("/viec-can-lam/bo-qua", data={**form, "key": "linh-tinh"}, follow_redirects=False)
+    assert bad.status_code == 400

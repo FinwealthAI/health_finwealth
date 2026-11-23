@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from .. import analytes, labvalues
+from .. import analytes, labvalues, sealed
 from ..compact import TOLD_FIELDS, VISIT_NOTES, fold, note_extensions
 from ..dates import parse_day
 from .schema import ExtractedDocument
@@ -299,7 +299,7 @@ def build_bundle(doc: ExtractedDocument, norm: Normalized, member: dict, files: 
             "resourceType": "DocumentReference", "status": "current", "subject": subject,
             "type": _concept(kind_label),
             "content": [{"attachment": {"contentType": mime, "title": f.name,
-                                        "data": base64.b64encode(f.read_bytes()).decode()}}],
+                                        "data": base64.b64encode(sealed.read(f)).decode()}}],
         }
         if enc_ref:
             ref["context"] = {"encounter": [enc_ref]}

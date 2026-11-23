@@ -19,6 +19,7 @@ from typing import Iterator
 from .compact import fold
 from .config import env
 from .lite import lite_json
+from . import sealed
 from .dates import check_day, days_between, now_iso, today_iso
 from .errors import DatabaseLocked
 
@@ -157,6 +158,17 @@ CREATE TABLE IF NOT EXISTS med_reminder (
     created_at TEXT NOT NULL,
     UNIQUE (owner, source_ref)
 );
+-- Việc cần làm đã "Bỏ qua" (web/actions.py): đã biết, không làm — không nhắc nữa ở đâu cả (Việc cần làm, Lịch tái khám,
+-- thẻ sức khoẻ, file lịch). owner = chủ kho: tài khoản chỉ xem cũng không còn thấy. key gắn với DỮ LIỆU gây ra nhắc
+-- (ngày hẹn + nơi hẹn, ngày đo, ngày đơn…) → có số liệu mới thì nhắc lại. Một lần bấm = các key cùng `at`.
+CREATE TABLE IF NOT EXISTS action_skip (
+    owner TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (owner, member_id, key)
+);
 CREATE TABLE IF NOT EXISTS med_dose (
     reminder_id INTEGER NOT NULL REFERENCES med_reminder(id) ON DELETE CASCADE,
     day TEXT NOT NULL,
@@ -234,10 +246,11 @@ def files_dir(*sub: str) -> Path:
 
 
 def write_private(path: Path, data: bytes) -> None:
-    """Ghi file chứa dữ liệu sức khoẻ: quyền 600 ngay từ lúc tạo (không có khoảnh khắc nào người khác đọc được)."""
+    """Ghi file chứa dữ liệu sức khoẻ: quyền 600 ngay từ lúc tạo (không có khoảnh khắc nào người khác đọc được), mã hoá
+    bằng HF_DB_KEY (sealed.py). Đọc lại bằng sealed.read()."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
+        fh.write(sealed.seal(data))
 
 
 def _owner_clause(owner: str | None) -> tuple[str, list]:
@@ -398,6 +411,73 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.commit()
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------ sao lưu, đổi khoá (store backup / rekey)
+def verify_copy(path: Path, key: str, quiet: bool = False) -> int:
+    """Mở một file DB (bản sao lưu, hoặc DB vừa đổi khoá) bằng khoá `key` y như lúc khôi phục: quick_check phải "ok"
+    → số bản ghi FHIR. Không mở được / hỏng → DatabaseLocked. quiet: đang DÒ xem khoá có đúng không (rekey) — tắt log
+    "hmac check failed" SQLCipher tự in ra stderr khi sai khoá."""
+    drv = _driver(key)
+    conn = drv.connect(path)
+    try:
+        if key:
+            if quiet:
+                conn.execute("PRAGMA cipher_log_level = NONE")
+            try:
+                _unlock(conn, key, None)
+            finally:
+                if quiet:
+                    conn.execute("PRAGMA cipher_log_level = WARN")
+        check = conn.execute("PRAGMA quick_check").fetchone()[0]
+        if check != "ok":
+            raise DatabaseLocked(f"{path.name} hỏng: {check}")
+        return int(conn.execute("SELECT count(*) FROM fhir_resource").fetchone()[0])
+    except drv.DatabaseError as exc:
+        raise DatabaseLocked(f"Không mở được {path.name} bằng khoá này ({exc}).") from exc
+    finally:
+        conn.close()
+
+
+def snapshot(dest: Path) -> int:
+    """Bản chụp NHẤT QUÁN của DB vào `dest`, chạy được khi web đang ghi: có HF_DB_KEY → sqlcipher_export sang file mới
+    mã hoá bằng CÙNG khoá (không bao giờ có bản trần); không có khoá → VACUUM INTO. Mở thử bản chụp bằng khoá, đủ số bản
+    ghi mới đổi tên từ .part → trả số bản ghi FHIR. Lỗi giữa chừng không để lại file dở."""
+    key = _db_key()
+    tmp = dest.with_name(dest.name + ".part")
+    tmp.unlink(missing_ok=True)
+    conn = open_db()
+    try:
+        if key:
+            conn.execute("ATTACH DATABASE ? AS bk KEY ?", (str(tmp), key))
+            conn.execute("SELECT sqlcipher_export('bk')")
+            conn.execute("DETACH DATABASE bk")
+        else:
+            conn.execute("VACUUM INTO ?", (str(tmp),))
+        expect = int(conn.execute("SELECT count(*) FROM fhir_resource").fetchone()[0])
+        os.chmod(tmp, 0o600)
+        got = verify_copy(tmp, key)
+        if got != expect:
+            raise DatabaseLocked(f"Bản chụp thiếu dữ liệu ({got}/{expect} bản ghi).")
+        os.replace(tmp, dest)
+        return got
+    finally:
+        conn.close()
+        tmp.unlink(missing_ok=True)
+
+
+def rekey(new_key: str) -> None:
+    """Đổi khoá DB sang `new_key` (PRAGMA rekey: mã hoá lại mọi trang trong MỘT giao dịch — hỏng giữa chừng thì DB vẫn ở
+    khoá cũ). Web phải đang dừng (store rekey kiểm tra)."""
+    if not _db_key():
+        raise DatabaseLocked("DB chưa mã hoá — dùng encrypt-db, không phải rekey.")
+    conn = open_db()
+    try:
+        conn.execute("PRAGMA rekey = '" + new_key.replace("'", "''") + "'")
+    finally:
+        conn.close()
+    _raw_keys.clear()
+    _schema_ready.clear()
 
 
 # ------------------------------------------------------------------ bảo hiểm

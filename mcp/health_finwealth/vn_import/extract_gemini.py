@@ -6,11 +6,13 @@ dùng `gemini-3.5-flash-lite` + suy nghĩ `medium`, temperature 0, ép `response
 """
 from __future__ import annotations
 
+import io
 import mimetypes
 import time
 import warnings
 from pathlib import Path
 
+from .. import sealed
 from ..config import env
 from ..errors import ExtractionError
 from .schema import ExtractedDocument
@@ -63,9 +65,9 @@ def extract(files: list[Path], model: str | None = None, api_key: str | None = N
             mime = mimetypes.guess_type(f.name)[0] or ""
             if mime not in MIME_OK:
                 raise ExtractionError(f"Định dạng không hỗ trợ: {f.name} ({mime or 'không rõ'}) — dùng PDF/JPG/PNG/WEBP/HEIC")
-            data = f.read_bytes()
+            data = sealed.read(f)                 # file gốc đã mã hoá trên đĩa → gửi nội dung gốc
             if len(data) > INLINE_LIMIT:
-                up = client.files.upload(file=str(f), config=types.UploadFileConfig(mime_type=mime))
+                up = client.files.upload(file=io.BytesIO(data), config=types.UploadFileConfig(mime_type=mime))
                 uploaded.append(up)
                 parts.append(up)
             else:

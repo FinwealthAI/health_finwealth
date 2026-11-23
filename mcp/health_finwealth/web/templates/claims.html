@@ -30,13 +30,13 @@
 
 {% if fw.status == 'ok' %}
 <p class="small fw-src">{{ icon('link') }} Bảo hiểm tư nhân: lấy từ <b>Finwealth</b> — {{ fw.claims|length }} hồ sơ bồi thường của
-  {{ fw.contracts|length }} hợp đồng sức khoẻ · <a href="{{ link({'lam-moi': 1}) }}">Cập nhật lại</a></p>
+  {{ fw.contracts|length }} hợp đồng sức khoẻ (đọc trực tiếp, luôn mới)</p>
 {% elif fw.status == 'error' %}
 <div class="alert warn ic-row">{{ icon('alert') }}<div>{{ fw.error }} Đang dùng sổ bồi thường của app.
-  <a href="{{ link({'lam-moi': 1}) }}">Thử lại</a></div></div>
+  <a href="{{ link({}) }}">Thử lại</a></div></div>
 {% else %}
 <div class="alert info ic-row">{{ icon('link') }}<div>Chưa nối Finwealth: kết quả duyệt bảo hiểm tư nhân đang lấy từ sổ của app.
-  Nối bằng token chỉ đọc <code>FINWEALTH_MCP_TOKEN</code> (xem README).</div></div>
+  App đọc thẳng file dữ liệu của Finwealth trên cùng máy chủ — đặt đường dẫn ở <code>FINWEALTH_DB</code> (xem README).</div></div>
 {% endif %}
 {% for c in table.unmatched %}<div class="alert amber ic-row">{{ icon('info') }}<div>Hợp đồng <b>{{ c.name }}</b> ({{ c.insured }}) bên Finwealth
   chưa khớp được với ai trong hồ sơ — tên người được bảo hiểm phải trùng họ tên trên phiếu khám.</div></div>{% endfor %}

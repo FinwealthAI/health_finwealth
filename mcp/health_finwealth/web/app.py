@@ -28,7 +28,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from .. import analytes, compact, finwealth, fmt, labvalues, ledger
+from .. import analytes, compact, finwealth, fmt, labvalues, ledger, sealed
 from ..config import Settings
 from ..dates import days_between, is_day, today_iso
 from ..errors import USER_ERRORS, ExtractionError, ImportFailed
@@ -178,6 +178,7 @@ class Ctx:
         self.client = LocalStore(account["vault"] if self.viewer else self.user)
         self.records = HealthRecords(self.client)
         self._members: list[dict] | None = None
+        self._skipped: dict[str, set[str]] | None = None
 
     async def members(self) -> list[dict]:
         if self._members is None:
@@ -190,6 +191,14 @@ class Ctx:
         if self.viewer:
             return self.account["vault"], {m["id"] for m in await self.members()}
         return self.user, None
+
+    def skipped(self) -> dict[str, set[str]]:
+        """Việc cần làm đã "Bỏ qua" của kho đang mở ({member_id: khoá}) — của chủ kho, nên tài khoản chỉ xem cũng không
+        thấy lại. Mọi trang dựng hồ sơ (member_view, member_followups) truyền vào để hẹn đã bỏ qua biến mất ở mọi nơi."""
+        if self._skipped is None:
+            with ledger.connect() as conn:
+                self._skipped = actions.skipped(conn, self.client.owner)
+        return self._skipped
 
     async def sources(self) -> set[str]:
         """Các lần nhập mở được: của mọi thành viên tài khoản này thấy."""
@@ -397,17 +406,17 @@ def build(settings: Settings):
         members = await ctx.members()
         if ctx.viewer:   # bảng cố định dựng từ hồ sơ người được xem; không tuỳ chỉnh, không đọc sổ của chủ kho
             widgets = await dashboard.build(ctx.records, dashboard.viewer_layout(), ctx.user, members,
-                                            meds=await ctx.meds_scope(), readonly=True)
+                                            meds=await ctx.meds_scope(), readonly=True, skipped=ctx.skipped())
             return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=[], drafts=[],
                           edit=False)
-        finwealth.warm()   # kết quả bồi thường bên Finwealth: đọc lại trong nền nếu đã cũ, trang này không chờ
         with ledger.connect() as conn:
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
         drafts = importer.list_drafts(ctx.user)
-        widgets = await dashboard.build(ctx.records, layout, ctx.user, members, drafts=len(drafts))
+        widgets = await dashboard.build(ctx.records, layout, ctx.user, members, drafts=len(drafts), skipped=ctx.skipped())
         return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=open_claims,
-                      drafts=drafts, edit=request.query_params.get("sua") == "1")
+                      drafts=drafts, edit=request.query_params.get("sua") == "1",
+                      just_skipped=request.query_params.get("bo-qua") == "1")
 
     async def tracking_page(request: Request, ctx: Ctx) -> Response:
         """Theo dõi từng người: trạng thái mỗi thành viên, lý do, chỉ số đáng chú ý lên đầu (tách khỏi Tổng quan).
@@ -415,7 +424,8 @@ def build(settings: Settings):
         members = await ctx.members()
         if ctx.viewer and len(members) == 1:
             return RedirectResponse(f"/thanh-vien/{members[0]['id']}", status_code=303)
-        widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members, meds=await ctx.meds_scope())
+        widgets = await dashboard.build(ctx.records, dashboard.tracking_layout(), ctx.user, members,
+                                        meds=await ctx.meds_scope(), skipped=ctx.skipped())
         return render(request, "tracking.html", ctx, widgets=widgets, members=members)
 
     async def dashboard_post(request: Request, ctx: Ctx) -> Response:
@@ -437,10 +447,24 @@ def build(settings: Settings):
         anchor = f"#w-{form['wid']}" if form.get("wid") and action != "remove" else ""
         return RedirectResponse("/?sua=1" + anchor, status_code=303)
 
+    async def action_skip(request: Request, ctx: Ctx) -> Response:
+        """Nút "Bỏ qua" trên một việc cần làm (đã biết, không làm → không nhắc nữa) và "Nhắc lại" để hoàn tác. Chỉ chủ
+        kho (không có trong VIEWER_PAGES). Người phải là thành viên tài khoản này thấy; khoá phải đúng dạng (actions)."""
+        f = await request.form()
+        m = await ctx.member(str(f.get("member") or ""))
+        keys = [str(k) for k in f.getlist("key")]
+        with ledger.connect() as conn:
+            if f.get("action") == "restore":
+                actions.unskip(conn, ctx.user, m["id"], keys)
+            else:
+                actions.skip(conn, ctx.user, m["id"], keys, str(f.get("title") or ""))
+        return redirect(f.get("back"), "/")
+
     # ---------------------------------------------------------- thành viên
     async def member_page(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
-        view, hist = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10),
+        view, hist = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10,
+                                                      skipped=ctx.skipped().get(m["id"], frozenset())),
                                           history.medical_history(ctx.records, m))
         key = ctx.key(m)
         owner, only = await ctx.meds_scope()   # lịch thuốc: tài khoản chỉ xem đọc của chủ kho, chỉ người được xem
@@ -639,8 +663,7 @@ def build(settings: Settings):
         members = await ctx.members()
         who = request.query_params.get("nguoi")
         who = who if who in {m["id"] for m in members} else None
-        fw, visits = await asyncio.gather(finwealth.health_claims(refresh=request.query_params.get("lam-moi") == "1"),
-                                          costs.member_visits(ctx.records, members))
+        fw, visits = await asyncio.gather(finwealth.health_claims(), costs.member_visits(ctx.records, members))
         with ledger.connect() as conn:
             all_claims = ledger.claims(conn, owner=ctx.user)
             invoices = ledger.invoices(conn, owner=ctx.user, start=per["start"], end=per["end"])
@@ -1053,7 +1076,9 @@ def build(settings: Settings):
     async def followups_ics(request: Request, ctx: Ctx) -> Response:
         """Lịch tái khám sắp tới của những người tài khoản này được xem → file lịch (điện thoại tự nhắc trước 1 ngày)."""
         members = await ctx.members()
-        fus = await asyncio.gather(*[member_followups(ctx.records, m) for m in members])
+        skipped = ctx.skipped()
+        fus = await asyncio.gather(*[member_followups(ctx.records, m, skipped=skipped.get(m["id"], frozenset()))
+                                     for m in members])
         items = sorted(({**a, "member_name": m["name"]} for m, f in zip(members, fus) for a in f["upcoming"]),
                        key=lambda a: a["date"])
         if not items:
@@ -1068,10 +1093,11 @@ def build(settings: Settings):
         ảnh/PDF xem tại chỗ, loại khác tải về; CSP sandbox + nosniff để file HTML/SVG không chạy script trên app."""
         if idx >= len(files) or not os.path.isfile(files[idx]):
             return Response("Không còn file trên máy.", status_code=404)
-        with open(files[idx], "rb") as fh:
-            kind = importer.sniff_kind(fh.read(16))
-        return FileResponse(files[idx], media_type=kind or "application/octet-stream", headers=file_headers(kind or ""),
-                            filename=os.path.basename(files[idx]), content_disposition_type="inline" if kind else "attachment")
+        data = sealed.read(files[idx])                    # file gốc mã hoá trên đĩa (sealed.py) → giải mã khi xem
+        kind = importer.sniff_kind(data[:16])
+        return Response(data, media_type=kind or "application/octet-stream", headers={
+            **file_headers(kind or ""),
+            "Content-Disposition": content_disposition("inline" if kind else "attachment", os.path.basename(files[idx]))})
 
     async def service_worker(request: Request) -> Response:
         """App cài lên màn hình chính: service worker phải nằm ở gốc để có phạm vi cả app. Không chứa dữ liệu nào."""
@@ -1087,6 +1113,7 @@ def build(settings: Settings):
     for path, handler, methods in [
         ("/", home, ("GET",)),
         ("/bang-dieu-khien", dashboard_post, ("POST",)),
+        ("/viec-can-lam/bo-qua", action_skip, ("POST",)),
         ("/theo-doi", tracking_page, ("GET",)),
         ("/thanh-vien/{mid}", member_page, ("GET",)),
         ("/thanh-vien/{mid}/tien-su", member_history, ("GET",)),
