@@ -236,6 +236,9 @@ a.kpi:hover{border-color:var(--brand)}
 .viz .line{fill:none;stroke:var(--s1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .viz .pt{fill:var(--s1);stroke:var(--card);stroke-width:2}
 .viz .pt.flag{fill:var(--critical)}
+/* dưới ngưỡng phát hiện: vòng rỗng viền màu chuỗi — ruột màu nền thẻ để thấy rõ trên đường trục đáy */
+.viz .pt.below{fill:var(--card);stroke:var(--s1);stroke-width:2.5}
+.legend .sw.sw-below{border-radius:50%;background:var(--card);box-shadow:inset 0 0 0 2px var(--s1)}
 .viz .end-l{fill:var(--ink);font-size:12px;font-weight:600}
 .viz .xhair{stroke:var(--muted);stroke-width:1;opacity:0;pointer-events:none;shape-rendering:crispEdges}
 .viz .xhair.on{opacity:.55}

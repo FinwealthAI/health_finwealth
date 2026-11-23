@@ -10,7 +10,7 @@
   <path class="area" d="{{ c.area }}"/>
   <polyline class="line" points="{{ c.polyline }}"/>
   <line class="xhair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.bottom }}"/>
-  {% for p in c.points %}<circle class="pt{{ ' flag' if p.flag }}" cx="{{ p.x }}" cy="{{ p.y }}" r="4"{% if p.below %} style="fill:var(--card)"{% endif %}/>{% endfor %}
+  {% for p in c.points %}<circle class="pt{{ ' flag' if p.flag }}{{ ' below' if p.below }}" cx="{{ p.x }}" cy="{{ p.y }}" r="{{ 5 if p.below else 4 }}"/>{% endfor %}
   <text class="end-l" x="{{ c.end.x }}" y="{{ c.end.y }}" text-anchor="{{ c.end.anchor or 'start' }}">{{ c.end.label }}</text>
   {% for hh in c.hits %}<rect class="hit" x="{{ hh.x }}" y="{{ c.top }}" width="{{ hh.w }}" height="{{ c.bottom - c.top }}"
     tabindex="0" data-cx="{{ hh.cx }}" data-v="{{ hh.value }}" data-l="{{ hh.date|dmy }}{{ ' · ngoài ngưỡng' if hh.flag }}"><title>{{ hh.date|dmy }}: {{ hh.value }}{{ ' (ngoài ngưỡng)' if hh.flag }}</title></rect>{% endfor %}
@@ -28,7 +28,7 @@
   {% if c.band %}<li><span class="sw" style="background:var(--ok-soft);outline:1px solid var(--ok)"></span>Khoảng tham chiếu</li>{% endif %}
   {% if c.points|selectattr('flag')|list %}<li><span class="sw" style="background:var(--critical);border-radius:50%"></span>{{ icon('alert') }} Ngoài ngưỡng ghi trên phiếu</li>{% endif %}
   {% if c.log %}<li>Trục log: mỗi vạch gấp 10 lần vạch dưới</li>{% endif %}
-  {% if c.points|selectattr('below')|list %}<li><span class="sw" style="border-radius:50%;outline:2px solid var(--s1)"></span>Dưới ngưỡng phát hiện (vẽ ở đáy trục)</li>{% endif %}
+  {% if c.points|selectattr('below')|list %}<li><span class="sw sw-below"></span>KPH: dưới ngưỡng phát hiện, không đo được virus (vẽ ở đáy trục)</li>{% endif %}
   {% if unit_note %}<li>{{ unit_note }}</li>{% endif %}
 </ul>
 {% endmacro %}

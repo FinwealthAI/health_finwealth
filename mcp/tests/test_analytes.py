@@ -125,9 +125,29 @@ def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
     assert new["num"] is None and new["below"]
     c = chart(g["points"], g["ref"], log=g["log"])
     assert c and c["log"] and len(c["points"]) == 3 and c["band"] is None
-    assert c["points"][-1]["y"] == c["bottom"]                             # dưới ngưỡng → đáy trục
-    assert [t["label"] for t in c["yticks"]][:2] == ["1K", "10K"] and c["yticks"][-1]["label"] == "10 Tr"
+    assert c["points"][-1]["y"] == c["bottom"] and c["points"][-1]["below"]   # dưới ngưỡng → đáy trục
+    # vạch đáy là hàng "không phát hiện", không phải 1.000 IU/mL
+    assert [t["label"] for t in c["yticks"]][:2] == ["KPH", "10K"] and c["yticks"][-1]["label"] == "10 Tr"
+    assert c["yticks"][0]["y"] == c["bottom"]
+    # không có điểm dưới ngưỡng → vạch đáy vẫn là số
+    plain = chart(g["points"][:2], g["ref"], log=True)
+    assert plain["yticks"][0]["label"] == "10K"
     assert value_text({"value": 1.02, "unit": None}) == "1,02" and value_text({"value": 250.0, "unit": "G/L"}) == "250 G/L"
+
+
+def test_undetected_point_is_drawn_visibly():
+    """Điểm "dưới ngưỡng phát hiện" là vòng rỗng viền màu (lớp .below) — trước đây tô ruột và viền cùng màu nền thẻ
+    nên tàng hình, đường chỉ cắm xuống trục."""
+    from health_finwealth.web.app import templates
+    from health_finwealth.web.health_view import chart
+    pts = [{"date": "2023-07-17", "value": "920.000 IU/mL", "num": 920000.0, "flag": False, "below": False},
+           {"date": "2025-07-14", "value": "4.722.430 IU/ml", "num": 4722430.0, "flag": True, "below": False},
+           {"date": "2026-08-08", "value": "Dưới ngưỡng phát hiện", "num": None, "flag": False, "below": True}]
+    html = templates.env.from_string('{% import "_charts.html" as ch %}{{ ch.trend(c, "HBV DNA") }}').render(
+        c=chart(pts, None, log=True))
+    assert html.count('class="pt below"') == 2                              # bản rộng + bản điện thoại
+    assert "fill:var(--card)" not in html                                  # không còn tô đè bằng màu nền
+    assert ">KPH<" in html and "KPH: dưới ngưỡng phát hiện" in html
 
 
 def test_prefix_percent_and_hash_names_join_their_series():

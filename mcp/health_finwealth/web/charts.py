@@ -49,6 +49,9 @@ def _ord(d: str) -> int:
     return date.fromisoformat(d[:10]).toordinal()
 
 
+BELOW_LABEL = "KPH"   # không phát hiện — cách phiếu xét nghiệm Việt Nam vẫn ghi
+
+
 def log_label(v: float) -> str:
     if v >= 1e6:
         return f"{v / 1e6:g} Tr"
@@ -73,13 +76,14 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
         pts = [p for p in points if p.get("num") is not None and p.get("date")]
     if len(pts) < 2 or (log and not any((p.get("num") or 0) > 0 for p in pts)):
         return None
+    has_below = log and any(p.get("below") for p in pts)
     # chừa bên phải đủ cho nhãn điểm cuối (vd "113/74 mmHg" ~ 7px/ký tự ở cỡ 12px)
     left, right, top, bottom = 44, min(150 if log else 120, 16 + 7 * len(str(pts[-1].get("value") or ""))), 14, 28
     if compact:
         left, right, top, bottom = (40 if log else 36), 10, 24, 26
     if log:
         logs = [math.log10(p["num"]) for p in pts if (p.get("num") or 0) > 0]
-        y0 = math.floor(min(logs)) - (1 if any(p.get("below") for p in pts) else 0)
+        y0 = math.floor(min(logs)) - (1 if has_below else 0)
         y1 = max(math.ceil(max(logs)), y0 + 1)
         step = max(1, math.ceil((y1 - y0) / 6))
         ticks = list(range(y0, y1 + 1, step))
@@ -131,7 +135,10 @@ def trend(points: list[dict], lo_ref: float | None, hi_ref: float | None, w: int
     last = coords[-1]
     return {"w": w, "h": h, "left": left, "right": left + pw, "top": top, "bottom": base,
             "band": band, "log": log,
-            "yticks": [{"y": round(y(t), 1), "label": log_label(10 ** t) if log else num_label(t)} for t in ticks],
+            # trục log có điểm dưới ngưỡng: vạch đáy là hàng "KPH" (không phát hiện), KHÔNG phải một giá trị — ghi
+            # "1K" sẽ đọc thành ~1.000 IU/mL trong khi phiếu ghi không đo được virus
+            "yticks": [{"y": round(y(t), 1), "label": BELOW_LABEL if log and has_below and t == y0
+                        else (log_label(10 ** t) if log else num_label(t))} for t in ticks],
             "xticks": xt, "points": coords, "polyline": line, "area": area, "hits": hits,
             "end": ({"x": last["x"], "y": last["y"] - 10 if last["y"] - 10 >= 12 else last["y"] + 20, "anchor": "end",
                      "label": last["label"]} if compact else
