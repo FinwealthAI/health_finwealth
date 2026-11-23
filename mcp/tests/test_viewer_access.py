@@ -126,7 +126,7 @@ def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
     assert 'href="/nhap-phieu' not in track and 'href="/boi-thuong' not in track   # menu chỉ còn Hồ sơ, Khác
 
     mine, other = family["ong_noi"], family["ong_ngoai"]
-    for sub in ("", "/tien-su", "/xet-nghiem", "/xet-nghiem/14749-6", "/dong-thoi-gian", "/tai-lieu"):
+    for sub in ("", "/tien-su", "/xet-nghiem", "/xet-nghiem/14749-6", "/dong-thoi-gian", "/tai-lieu", "/tiem-chung"):
         assert noi.get(f"/thanh-vien/{mine['id']}{sub}").status_code == 200, sub
         r = noi.get(f"/thanh-vien/{other['id']}{sub}")
         assert r.status_code == 400 and "Ngoại" not in r.text, sub              # báo lỗi không lộ tên người khác

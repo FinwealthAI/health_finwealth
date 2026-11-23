@@ -37,6 +37,10 @@ def test_manifest_is_installable_and_icons_match_declared_sizes():
 def test_service_worker_served_at_root_and_never_stores_records(tmp_path, monkeypatch):
     sw = (STATIC / "sw.js").read_text(encoding="utf-8")
     assert "caches" not in sw and "indexedDB" not in sw                         # không giữ hồ sơ nào trên điện thoại
+    # mở app mà máy chủ chậm → màn hình chờ thay cho màn hình tối; tải lại bằng reload() (href có #… thì replace kẹt)
+    # và nhận lại đúng response đang tải (PENDING) — máy chủ không phải dựng trang hai lần
+    assert "Đang tải…" in sw and "location.reload()" in sw and "PENDING.get(req.url)" in sw
+    assert "Tailscale" in sw.split("const LOADING")[1]                         # chờ lâu → gợi ý kiểm tra Tailscale
     from health_finwealth.config import Settings
     from health_finwealth.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")

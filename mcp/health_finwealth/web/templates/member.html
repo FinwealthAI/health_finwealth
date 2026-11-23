@@ -16,10 +16,12 @@
     <span class="basic" title="{{ b.label }} — {{ b.note ~ ', ' if b.note }}ghi ngày {{ b.date|dmy if b.date else '?' }}"><span class="small muted">{{ b.label }}</span><b>{{ b.value }}</b>{% if b.date %}<span class="small muted">{{ b.date|dmy }}</span>{% endif %}</span>{% endfor %}
   </div>{% endif %}
 </div>
-<nav class="watch-go four" aria-label="Hồ sơ của {{ m.name }}">
+<nav class="watch-go five" aria-label="Hồ sơ của {{ m.name }}">
   <a href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }}<span>Xét nghiệm</span></a>
   <a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span>Lần khám</span></a>
   <a href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }}<span>Tiền sử</span></a>
+  {# tiêm chủng: trang riêng (lộ trình, mũi kế tiếp); chấm màu khi có mũi hẹn trong 45 ngày tới / quá hẹn #}
+  <a href="/thanh-vien/{{ m.id }}/tiem-chung">{{ icon('syringe') }}<span>Tiêm chủng</span>{% if v.vaccine_soon %}<i class="go-dot" title="Có mũi tiêm sắp tới"></i>{% endif %}</a>
   <a href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }}<span>Tài liệu</span></a>
 </nav>
 {% if not readonly %}<a class="btn block" style="margin-top:8px" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>{% endif %}
@@ -82,15 +84,6 @@
       {% else %}<div class="empty">Không có.</div>{% endif %}</div>
   </div>
 
-  <div class="card" id="tiem-chung">
-    <div class="card-h"><span class="chip-ic">{{ icon('syringe') }}</span><h3>Tiêm chủng</h3></div>
-    {% if v.immunizations %}
-    {% for g in v.immunizations[:10] %}<div class="imm"><span class="n"><a href="/ban-ghi/{{ g.sid }}/{{ g.rid }}">{{ g.name }}</a>
-      <span class="small muted"> · gần nhất {{ g.last|dmy }}</span></span><span class="cnt" title="{{ g.dates|map('dmy')|join(', ') }}">{{ g.count }} mũi</span></div>{% endfor %}
-    {% if v.immunizations|length > 10 %}<details><summary>Thêm {{ v.immunizations|length - 10 }} loại</summary>
-      {% for g in v.immunizations[10:] %}<div class="imm"><span class="n">{{ g.name }}<span class="small muted"> · {{ g.last|dmy }}</span></span><span class="cnt">{{ g.count }} mũi</span></div>{% endfor %}</details>{% endif %}
-    {% else %}<div class="empty">{{ icon('syringe') }}Chưa có thông tin tiêm chủng.</div>{% endif %}
-  </div>
 </div>
 
 <h2 style="display:flex;align-items:center;gap:8px">{{ icon('hospital') }} Lần khám gần đây</h2>

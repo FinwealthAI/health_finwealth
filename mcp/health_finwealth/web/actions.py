@@ -65,20 +65,22 @@ def member_actions(v: dict, w: dict, doses: dict | None, today: date, slot: str 
 
     # --- tái khám
     for a in v.get("missed") or []:
+        if a.get("vaccine") is not None:          # hẹn của phiếu tiêm chủng → mục tiêm chủng bên dưới
+            continue
         where = " · ".join(x for x in (a.get("facility"), a.get("for") and "khám lại: " + _join(a["for"], 2)) if x)
         add("urgent", "calendar", f"Quá hẹn tái khám {dmy(a['date'])}",
             (where + " — " if where else "") + "chưa thấy quay lại nơi hẹn. Gọi đặt lại lịch; đã khám rồi thì nhập phiếu.",
             page + "/dong-thoi-gian", due=a["date"], days=a["days"])
     bring = watch.group_names(w.get("out_recent") or [], 3)
     for a in v.get("appointments") or []:
-        if a["days"] is None or a["days"] > FOLLOWUP_AHEAD:
+        if a["days"] is None or a["days"] > FOLLOWUP_AHEAD or a.get("vaccine") is not None:
             continue
         level = "urgent" if a["days"] <= 1 else "soon" if a["days"] <= 7 else "later"
         parts = [a.get("facility"), a.get("for") and "khám lại: " + _join(a["for"], 2),
                  bring and f"mang theo kết quả: {bring}"]
         add(level, "calendar", f"Tái khám {weekday_dmy(a['date'])}", " · ".join(x for x in parts if x),
             page + "/dong-thoi-gian", due=a["date"], days=a["days"])
-    next_visit = min((a["date"] for a in v.get("appointments") or []), default=None)
+    next_visit = min((a["date"] for a in v.get("appointments") or [] if a.get("vaccine") is None), default=None)
 
     # --- thuốc của bệnh cần theo dõi: sắp hết / vừa hết mà chưa có đơn mới
     rx = next((r for r in v.get("rx_days") or [] if r["chronic"]), None)
@@ -126,14 +128,20 @@ def member_actions(v: dict, w: dict, doses: dict | None, today: date, slot: str 
             f"Chưa có phiếu khám nào ghi bệnh này từ {mmyy(oldest)}. Đặt lịch khám; đã khám rồi thì nhập phiếu.",
             page + "/tien-su")
 
-    # --- tiêm chủng
-    for x in v.get("vaccines_due") or []:
+    # --- tiêm chủng: hẹn ghi ở mũi tiêm + lịch hẹn của phiếu tiêm chủng (cùng ngày thì hiện một lần)
+    slips = [a for a in (v.get("missed") or []) + (v.get("appointments") or []) if a.get("vaccine") is not None]
+    due = [{"name": a["vaccine"] or "mũi đã hẹn", "date": a["date"],
+            "note": " · ".join(x for x in (a.get("facility"), a.get("from") and f"hẹn từ phiếu tiêm {dmy(a['from'])}") if x)}
+           for a in slips]
+    due += [{"name": x["name"], "date": x["date"], "note": f"Mũi trước {dmy(x['last'])}." if x.get("last") else ""}
+            for x in v.get("vaccines_due") or [] if x["date"] not in {a["date"] for a in slips}]
+    for x in sorted(due, key=lambda x: x["date"]):
         d = days_between(today, x["date"])
         if d is None or d > VACCINE_AHEAD or d < -VACCINE_LATE:
             continue
         add("soon" if d <= 14 else "later", "syringe",
             (f"Quá hẹn tiêm {x['name']}" if d < 0 else f"Tiêm {x['name']}: {weekday_dmy(x['date'])}"),
-            f"Mũi trước {dmy(x['last'])}." if x.get("last") else "", page + "#tiem-chung", due=x["date"], days=d)
+            x["note"], page + "/tiem-chung", due=x["date"], days=d)
     return out
 
 

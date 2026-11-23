@@ -15,6 +15,7 @@ from ..records import HealthRecords
 from . import charts, fhir_view, practitioners, reminders, watch
 from .fhir_view import TYPE_LABEL
 from .panels import obs_panel, panel_groups, panel_of, report_group, series_panel
+from .vaccines import NEXT_DOSE_RE, slip_vaccine, vaccines_due  # noqa: F401 (tên cũ, module khác nhập từ đây)
 
 # Chỉ số chính (thứ tự hiện trên thẻ): (nhãn, chỉ số chuẩn analytes | None, chỉ số sinh tồn analytes.VITALS | None,
 # từ khoá tên cho bản ghi KHÔNG nhận ra được). Mã LOINC chấp nhận lấy từ danh mục, không chép lại ở đây.
@@ -322,6 +323,8 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     tracked = conditions.tracked(cond_rows)
     fu = followups(appt_rows, enc_rows, conds, today_d)
     rx = prescription_days(med_rows, facility_of, conds, tracked, today_d)
+    vdue = vaccines_due(imm_rows)
+    soon = date.fromordinal(today_d.toordinal() + VACCINE_SOON_DAYS).isoformat()
     return {"member": m, "metrics": metrics, "basics": basics(observations, m.get("age")), "meds": meds[:10],
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
                                                      if compact.condition_active(c) and c.get("name"))],
@@ -330,7 +333,10 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
             "notable": notable,
             "abnormal": [x for x in metrics if x["flag"]] + [x for x in notable if not x["stale"]],
             "allergies": allergies, "active_allergies": [a for a in allergies if a["active"]],
-            "immunizations": immunization_list(imm_rows), "vaccines_due": vaccines_due(imm_rows),
+            "immunizations": immunization_list(imm_rows), "vaccines_due": vdue,
+            # mũi đã hẹn trong VACCINE_SOON_DAYS tới hoặc đã quá hẹn → chấm màu trên nút "Tiêm chủng"
+            "vaccine_soon": any(d <= soon for d in [x["date"] for x in vdue] + [
+                a["date"] for a in fu["upcoming"] + fu["missed"] if a.get("vaccine") is not None]),
             "visit_dates": visit_dates,
             "last_rx": rx[0] if rx else None, "rx_days": rx,
             "counts": {"Observation": len(obs_rows), "MedicationRequest": len(med_rows), "Encounter": len(all_visits),
@@ -339,6 +345,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
 
 # ------------------------------------------------------------------ tái khám, tiêm nhắc, đơn thuốc theo ngày
 APPT_OPEN = ("booked", "proposed", "pending")
+VACCINE_SOON_DAYS = 45  # mũi hẹn trong chừng này ngày tới → chấm màu trên nút Tiêm chủng (như Việc cần làm)
 MISSED_DAYS = 90        # hẹn đã qua tối đa chừng này ngày mà chưa thấy tái khám → "quá hẹn"
 
 
@@ -373,7 +380,11 @@ def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], to
             continue
         v = visit_of.get(r.get("source_id")) or {}
         src = v.get("date")
-        item = {"date": start, "time": (a.get("start") or "")[11:16] or None, "what": a.get("description") or "Lịch hẹn",
+        # hẹn của PHIẾU TIÊM CHỦNG (vd "6 trong 1 mũi 4") là lịch tiêm, không phải tái khám
+        vac = slip_vaccine(v, start)
+        item = {"date": start, "time": (a.get("start") or "")[11:16] or None,
+                "what": ("Tiêm " + vac if vac else "Hẹn tiêm") if vac is not None else a.get("description") or "Lịch hẹn",
+                "vaccine": vac,
                 "facility": v.get("facility"), "from": src if src and src < start else None,
                 "for": _unique(c["name"] for c in conds if src and c.get("date") == src and c.get("name"))[:3],
                 "days": days_between(today, start), "sid": r.get("source_id"), "rid": r.get("source_resource_id")}
@@ -391,40 +402,6 @@ async def member_followups(records: HealthRecords, m: dict, today_d: date | None
     appt_rows, enc_rows, cond_rows = await asyncio.gather(
         records.rows(m, "Appointment"), records.rows(m, "Encounter"), records.rows(m, "Condition"))
     return followups(appt_rows, enc_rows, [compact.condition(r) for r in cond_rows], today_d or date.today())
-
-
-NEXT_DOSE_RE = re.compile(r"Hẹn mũi kế tiếp:\s*(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})")
-
-
-def _iso(day: str) -> str | None:
-    if "/" not in day:
-        return day
-    d, mo, y = (int(x) for x in day.split("/"))
-    try:
-        return date(y, mo, d).isoformat()
-    except ValueError:
-        return None
-
-
-def vaccines_due(imm_rows: list[dict]) -> list[dict]:
-    """Mũi tiêm kế tiếp mà phiếu đã hẹn ("Hẹn mũi kế tiếp: …" trong ghi chú của mũi MỚI NHẤT mỗi vắc-xin) — mũi mới hơn
-    đã tiêm thì hẹn cũ coi như xong. → [{name, date, last, sid, rid}], sớm trước."""
-    latest: dict[str, dict] = {}
-    for r in imm_rows:                                          # mới → cũ
-        i = compact.immunization(r)
-        if i.get("status") in ("not-done", "entered-in-error"):
-            continue
-        latest.setdefault(compact.fold(i.get("name") or "vắc-xin"), {"i": i, "r": r})
-    out = []
-    for x in latest.values():
-        for n in x["r"]["resource_raw"].get("note") or []:
-            hit = NEXT_DOSE_RE.search(n.get("text") or "")
-            due = _iso(hit.group(1)) if hit else None
-            if due:
-                out.append({"name": x["i"].get("name") or "Vắc-xin", "date": due, "last": x["i"].get("date"),
-                            "sid": x["r"].get("source_id"), "rid": x["r"].get("source_resource_id")})
-                break
-    return sorted(out, key=lambda v: v["date"])
 
 
 def prescription_days(med_rows: list[dict], facility_of: dict[str, str], conds: list[dict], tracked: list[dict],

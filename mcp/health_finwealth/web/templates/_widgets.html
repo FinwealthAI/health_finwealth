@@ -195,7 +195,7 @@
     {% set m = it.member %}
     {% set more = {'meds_today': '/nhac-thuoc', 'claims': '/boi-thuong',
                    'metrics': m and '/thanh-vien/' ~ m.id ~ '/xet-nghiem', 'meds': m and '/nhac-thuoc',
-                   'problems': m and '/thanh-vien/' ~ m.id ~ '/tien-su', 'immunizations': m and '/thanh-vien/' ~ m.id ~ '#tiem-chung',
+                   'problems': m and '/thanh-vien/' ~ m.id ~ '/tien-su', 'immunizations': m and '/thanh-vien/' ~ m.id ~ '/tiem-chung',
                    'chart': m and d and d.g and '/thanh-vien/' ~ m.id ~ '/xet-nghiem/' ~ (d.g.key|urlq)}.get(k) %}
     {% if more %}<a class="more" href="{{ more }}">Xem {{ icon('chevron') }}</a>{% endif %}
   </div>

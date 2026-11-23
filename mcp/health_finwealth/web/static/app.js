@@ -286,8 +286,54 @@ document.addEventListener("submit", (ev) => {
     .catch(() => form.submit());
 });
 
-// App cài lên màn hình chính: service worker (/sw.js) chỉ hiện trang "chưa kết nối" khi không tới được máy chủ,
-// không lưu hồ sơ vào máy. Trình duyệt chỉ cho đăng ký trên HTTPS (địa chỉ ….ts.net qua Tailscale).
+// Thanh tải trên đỉnh: bấm link / gửi form trong app mà máy chủ chưa trả trang ngay (Tailscale, mạng 4G) → thanh chạy
+// cho biết app đang tải, thay vì trang đứng im. Chỉ hiện sau 150 ms (trang về nhanh thì không loé). Trang mới thay trang
+// này là thanh tự mất; quay lại bằng nút Back (trang lấy từ bộ nhớ đệm) thì tắt ở pageshow.
+const navLoad = (() => {
+  const bar = document.createElement("div");
+  bar.className = "navload";
+  bar.setAttribute("aria-hidden", "true");
+  document.body.appendChild(bar);
+  let show, giveUp;
+  const stop = () => { clearTimeout(show); clearTimeout(giveUp); bar.classList.remove("on"); };
+  return {
+    stop,
+    // link: không biết chắc trang có được thay không (tệp tải về) → tự tắt sau 20 giây; form (AI đọc phiếu) chờ tới cùng
+    start(limit) {
+      stop();
+      show = setTimeout(() => bar.classList.add("on"), 150);
+      if (limit) giveUp = setTimeout(stop, limit);
+    },
+  };
+})();
+window.addEventListener("pageshow", navLoad.stop);
+
+// Link không thay trang hiện tại: mở tab khác, tải tệp về (lịch .ics, ?tai=1), chỉ nhảy tới mục trong trang
+function loadsPage(a) {
+  if (a.target && a.target !== "_self") return false;
+  if (a.hasAttribute("download")) return false;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin) return false;
+  if (u.pathname.endsWith(".ics") || u.searchParams.get("tai") === "1") return false;
+  return !(u.hash && u.pathname === location.pathname && u.search === location.search);
+}
+
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[href]");
+  if (!a || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  // đợi mọi bộ xử lý khác chạy xong: link do JS tự xử lý (Quay lại, xác nhận bị huỷ…) đã gọi preventDefault
+  setTimeout(() => { if (!ev.defaultPrevented && loadsPage(a)) navLoad.start(20000); }, 0);
+});
+document.addEventListener("submit", (ev) => {
+  const form = ev.target;
+  setTimeout(() => {
+    if (!ev.defaultPrevented && !(form.target && form.target !== "_self")) navLoad.start(0);
+  }, 0);
+});
+
+// App cài lên màn hình chính: service worker (/sw.js) hiện màn hình chờ khi mở app mà máy chủ chưa trả trang ngay, và
+// trang "chưa kết nối" khi không tới được máy chủ; không lưu hồ sơ vào máy. Trình duyệt chỉ cho đăng ký trên HTTPS
+// (địa chỉ ….ts.net qua Tailscale).
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }

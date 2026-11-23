@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Tiêm chủng · {{ m.name }}{% endblock %}
+{#- Trang tiêm chủng của một người (web/vaccines.py). Thứ tự: mũi kế tiếp → việc cần làm với hồ sơ → cần tiêm tiếp theo →
+    từng bệnh → đã tiêm gì theo tuổi → mốc sau này. "Chưa có trong hồ sơ" ≠ "chưa tiêm". -#}
+{% macro src_badge(n) %}{% if n.kind == 'hen' or n.source == 'hen' %}<span class="badge info">Hẹn trên phiếu</span>{% else %}<span class="badge">Lịch tham khảo</span>{% endif %}{% endmacro %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Tiêm chủng</h1></div>
+<p class="muted small" style="margin-top:-6px">{{ m.name }}{% if p.age_text %} · {{ p.age_text }}{% endif %} ·
+  {{ p.count }} mũi đã ghi{% if p.kinds %}, {{ p.kinds }} loại vắc-xin{% endif %}</p>
+
+{% set first = p.next|first %}
+{% if first %}
+{% set hlate = first.overdue and first.kind == 'hen' %}
+<section class="vx-hero{{ ' late' if hlate }}" aria-label="Mũi kế tiếp">
+  <span class="chip-ic{{ ' warn' if hlate }}">{{ icon('syringe') }}</span>
+  <div class="vx-hero-b">
+    <div class="small vx-hero-k">{% if first.overdue and first.kind == 'hen' %}Quá hẹn · {{ first.days|when }}{% elif first.overdue %}Đã tới lúc tiêm nhắc{% else %}Mũi kế tiếp · {{ first.days|when }}{% endif %}</div>
+    <div class="vx-hero-t">{{ first.labels|join(' · ') if first.labels else first.what }}</div>
+    <div><b>{{ first.date|wdmy }}</b></div>
+    <div class="small muted">{{ first.what }}{% if first.kind == 'hen' %} · hẹn {{ first['from'] }}{% else %} · theo lịch tham khảo, hỏi nơi tiêm để đặt lịch{% endif %}</div>
+  </div>
+</section>
+{% elif p.doses %}
+<div class="alert info ic-row" style="margin-top:12px">{{ icon('check') }}<div>Chưa có mũi nào được hẹn hay tới lịch trong 12 tháng tới.</div></div>
+{% endif %}
+
+{% if p.missing_before %}{% set h = p.missing_before[0].hen[0] %}
+<div class="alert amber ic-row">{{ icon('alert') }}<div>
+  <b>Hồ sơ còn thiếu mũi đã tiêm.</b> {{ h['from'][:1]|upper }}{{ h['from'][1:] }} hẹn <b>{{ h.what }}</b>, nhưng hồ sơ chưa có
+  {% for x in p.missing_before %}{{ x.missing_before }} mũi {{ x.label }}{{ ', ' if not loop.last }}{% endfor %} trước đó —
+  có lẽ trang sổ tiêm ấy chưa được chụp. {% if not readonly %}<a href="/nhap-phieu?member={{ m.id }}">Chụp và nhập trang sổ tiêm</a> để lộ trình đủ.{% endif %}
+</div></div>{% endif %}
+{% if p.gaps %}
+<div class="alert ic-row" style="background:var(--soft)">{{ icon('info') }}<div>
+  <b>Chưa có trong hồ sơ:</b> {{ p.gaps|map(attribute='label')|join(' · ') }}. Thường đã tiêm ở tuổi này — đã tiêm thì nhập sổ / phiếu
+  tiêm; chưa thì hỏi bác sĩ hoặc nơi tiêm.</div></div>{% endif %}
+
+<h2 class="h-ic">{{ icon('calendar') }} Cần tiêm tiếp theo</h2>
+{% if p.next %}
+<ol class="vx-next">
+  {% for n in p.next %}
+  <li class="{{ 'late' if n.overdue and n.kind == 'hen' }}">
+    <span class="vx-d"><b>{{ n.date|dmy }}</b><span class="small muted">{{ n.days|when if n.kind == 'hen' or not n.overdue else 'đã tới lúc' }}</span></span>
+    <span class="vx-w"><b>{{ n.labels|join(' · ') if n.labels else n.what }}</b>
+      <span class="small muted">{{ n.what }}{% if n.kind == 'hen' and n['from'] %} · hẹn {{ n['from'] }}{% endif %}</span>
+      {% if n.kind != 'hen' and n.overdue %}<span class="small" style="color:var(--amber)">Theo lịch thường đã tới lúc tiêm — xem lại sổ tiêm hoặc hỏi nơi tiêm.</span>{% endif %}</span>
+    {{ src_badge(n) }}
+  </li>{% endfor %}
+</ol>
+{% else %}<div class="card empty">{{ icon('calendar') }}Chưa có mũi nào được hẹn.{% if not p.child %} Người lớn: hẹn ghi trên phiếu tiêm sẽ hiện ở đây.{% endif %}</div>{% endif %}
+
+{% if p.series %}
+<h2 class="h-ic">{{ icon('shield') }} Lộ trình theo từng bệnh</h2>
+<div class="vx-grid">
+  {% for x in p.series %}
+  <article class="card vx-s st-{{ x.status }}">
+    <div class="row" style="align-items:flex-start;gap:8px">
+      <h3 style="margin:0">{{ x.label }}</h3>
+      <span class="badge {{ {'done': 'ok', 'repeat': 'ok', 'partial': 'info', 'none': 'amber', 'late': 'amber'}.get(x.status, '') }}">{{ x.status_text }}</span>
+    </div>
+    {% if x.names %}<div class="small muted">{{ x.names|join(' · ') }}</div>{% endif %}
+    <ol class="vx-steps">
+      {% for d in x.dots %}
+      <li class="{{ d.state }}{{ ' late' if d.overdue }}">
+        <span class="dot">{% if d.state == 'done' %}{{ icon('check') }}{% elif d.state == 'missing' %}?{% endif %}</span>
+        <span class="lb">{{ d.label }}</span>
+        <span class="small muted">{% if d.state == 'done' %}{{ d.date|dmy }}{% if d.age %}<br>{{ d.age }}{% endif %}
+          {% elif d.state == 'next' %}{{ 'hẹn ' if d.source == 'hen' else '~ ' }}{{ d.date|dmy }}
+          {% elif d.state == 'missing' %}chưa có trong hồ sơ
+          {% else %}~ {{ d.at }}{% endif %}</span>
+      </li>{% endfor %}
+    </ol>
+    {% if x.how %}<details class="vx-how"><summary>Lịch tiêm thường gặp</summary><p class="small muted">{{ x.how }}</p></details>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="h-ic">{{ icon('syringe') }} Đã tiêm</h2>
+{% if p.by_visit %}
+<ol class="vx-tl">
+  {% for v in p.by_visit|reverse %}
+  <li>
+    <div class="vx-tl-h"><b>{{ v.date|dmy if v.date else 'Không rõ ngày' }}</b>{% if v.age %}<span class="badge">{{ v.age }}</span>{% endif %}
+      {% if v.places %}<span class="small muted">{{ v.places|join(' · ') }}</span>{% endif %}</div>
+    <ul class="plain">{% for d in v['items'] %}<li><a href="/ban-ghi/{{ d.sid }}/{{ d.rid }}">{{ d.name }}</a>{% if d.dose %} <span class="small muted">· {{ d.dose }}</span>{% endif %}</li>{% endfor %}</ul>
+  </li>{% endfor %}
+</ol>
+{% else %}<div class="card empty">{{ icon('syringe') }}Chưa có thông tin tiêm chủng.{% if not readonly %} <a href="/nhap-phieu?member={{ m.id }}">Nhập sổ / phiếu tiêm</a>{% endif %}</div>{% endif %}
+
+{% if p.later %}
+<h2 class="h-ic">{{ icon('clock') }} Các mốc sau này</h2>
+<ul class="card plain vx-later">{% for x in p.later %}
+  <li><b>{{ x.label }}</b> <span class="small muted">· {{ x.next.what }} · khoảng {{ (x.next.date|dmy)[3:] }}</span>
+    {% if x.how %}<div class="small muted">{{ x.how }}</div>{% endif %}</li>{% endfor %}
+</ul>{% endif %}
+
+<p class="small muted" style="margin-top:18px">{{ icon('info') }} {% if p.child %}Lịch tham khảo tổng hợp từ lịch tiêm chủng mở rộng và các vắc-xin dịch vụ
+  phổ biến ở Việt Nam cho trẻ em; số mũi và khoảng cách có thể khác theo loại vắc-xin và tuổi bắt đầu.{% endif %}
+  Ngày tiêm chính xác theo hẹn của nơi tiêm và bác sĩ.</p>
+{% endblock %}

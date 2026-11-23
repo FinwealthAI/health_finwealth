@@ -354,11 +354,13 @@ def followups_ics(items: list[dict]) -> str:
         uid = re.sub(r"[^A-Za-z0-9-]", "", f"{a.get('sid')}-{a.get('rid')}")[:60]
         desc = " · ".join(x for x in (a.get("for") and "Khám lại: " + ", ".join(a["for"]),
                                       a.get("from") and f"Hẹn từ lần khám {dmy(a['from'])}") if x)
-        alarm = _ics_escape(f"{who}: tái khám {start:%d/%m} lúc {hh}:{mm}")
+        # hẹn của phiếu tiêm chủng: "Tiêm 6 trong 1 mũi 4", không phải "Tái khám"
+        title = a["what"] if a.get("vaccine") is not None else "Tái khám"
+        alarm = _ics_escape(f"{who}: {title[:1].lower() + title[1:]} {start:%d/%m} lúc {hh}:{mm}")
         events.append(["BEGIN:VEVENT", f"UID:hf-taikham-{uid}@health-finwealth", f"DTSTAMP:{stamp}",
                        f"DTSTART;TZID=Asia/Ho_Chi_Minh:{start:%Y%m%dT%H%M%S}",
                        f"DTEND;TZID=Asia/Ho_Chi_Minh:{start + timedelta(hours=1):%Y%m%dT%H%M%S}",
-                       f"SUMMARY:{_ics_escape(f'Tái khám ({who})' + (': ' + a['facility'] if a.get('facility') else ''))}"]
+                       f"SUMMARY:{_ics_escape(f'{title} ({who})' + (': ' + a['facility'] if a.get('facility') else ''))}"]
                       + ([f"LOCATION:{_ics_escape(a['facility'])}"] if a.get("facility") else [])
                       + [f"DESCRIPTION:{_ics_escape(desc)}",
                          "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{alarm}", "TRIGGER:-P1D", "END:VALARM",

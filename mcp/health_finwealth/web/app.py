@@ -40,7 +40,8 @@ from ..vn_import import extract_ai, importer
 from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from ..vn_import.validate import LEVELS
-from . import actions, auth, charts, costs, dashboard, fhir_view, forms, history, practitioners, reminders, watch
+from . import (actions, auth, charts, costs, dashboard, fhir_view, forms, history, practitioners, reminders, vaccines,
+               watch)
 from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_followups, member_view,
                           original_files, qual_strip, timeline)
 from .icons import icon
@@ -83,7 +84,7 @@ def static_url(name: str) -> str:
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 templates.env.filters.update(
     dmy=fmt.dmy, wdmy=fmt.weekday_dmy, vnd=fmt.vnd, num=fmt.num, short_name=fmt.short_name, fold=compact.fold,
-    days_until=lambda iso: days_between(date.today(), iso),
+    days_until=lambda iso: days_between(date.today(), iso), when=actions.when,
     basename=lambda p: os.path.basename(str(p)),
     urlq=lambda s: quote(str(s), safe=""),
     qs=lambda d: urlencode({k: v for k, v in d.items() if v is not None}))
@@ -266,6 +267,7 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}": ("GET",),
     "/thanh-vien/{mid}/dong-thoi-gian": ("GET",),
     "/thanh-vien/{mid}/tai-lieu": ("GET",),
+    "/thanh-vien/{mid}/tiem-chung": ("GET",),
     "/ban-ghi/{sid}/{rid}": ("GET",),
     "/ban-ghi/{sid}/{rid}/tep/{idx:int}": ("GET",),
     "/khac": ("GET",),
@@ -686,6 +688,14 @@ def build(settings: Settings):
         return render(request, "lab_detail.html", ctx, m=m, g=g, c=chart(g["points"], g["ref"], w=720, h=270, log=g.get("log", False)),
                       qs=qual_strip(g["points"]), originals=originals)
 
+    async def member_vaccines(request: Request, ctx: Ctx) -> Response:
+        """Tiêm chủng: lộ trình đã tiêm (theo tuổi), mũi cần tiêm tiếp theo, từng bệnh đủ mũi chưa (web/vaccines.py)."""
+        m = await ctx.member(request.path_params["mid"])
+        imm, appt, enc = await asyncio.gather(ctx.records.rows(m, "Immunization"), ctx.records.rows(m, "Appointment"),
+                                              ctx.records.rows(m, "Encounter"))
+        return render(request, "vaccines.html", ctx, m=m,
+                      p=vaccines.plan(imm, appt, enc, m.get("birth_date"), date.today()))
+
     async def member_documents(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
         rows = await ctx.records.rows(m, "DocumentReference")
@@ -1101,6 +1111,7 @@ def build(settings: Settings):
         ("/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}", member_lab_panel, ("GET",)),
         ("/thanh-vien/{mid}/xet-nghiem/{key:path}", member_lab_detail, ("GET",)),
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
+        ("/thanh-vien/{mid}/tiem-chung", member_vaccines, ("GET",)),
         ("/ban-ghi/{sid}/{rid}", record_page, ("GET",)),
         ("/ban-ghi/{sid}/{rid}/tep/{idx:int}", record_attachment, ("GET",)),
         ("/nguon", sources_page, ("GET",)),
