@@ -112,6 +112,8 @@ input[type=checkbox],input[type=radio]{width:auto;padding:0}
   .rowedit.vital{grid-template-columns:1.2fr 1fr 1fr auto}
   .rowedit.line{grid-template-columns:3fr 1fr auto}
   .rowedit.img{grid-template-columns:1.2fr 2fr 2fr auto}
+  .rowedit.imm{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .rowedit.imm .wide{grid-column:span 2}
   .rowedit .wide{grid-column:auto}
 }
 .review{display:grid;gap:16px}

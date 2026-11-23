@@ -463,6 +463,16 @@ def _reactions(raw: dict) -> list[dict]:
     return out
 
 
+def _med_status(raw: dict) -> list[dict]:
+    """Trạng thái đơn thuốc TÍNH TỚI HÔM NAY (compact.medication_status — cùng quy ước với MCP và trang thành viên),
+    kèm ngày uống cuối khi đơn cho biết số ngày."""
+    start = (raw.get("authoredOn") or ((raw.get("dispenseRequest") or {}).get("validityPeriod") or {}).get("start") or "")
+    status, end = compact.medication_status(raw, start[:10] or None)
+    if not status:
+        return []
+    return [{"text": STATUS.get(status, status) + (f" (đợt thuốc đến hết {fmt.dmy(end)})" if end else "")}]
+
+
 def _immunization_dose(raw: dict) -> list[dict]:
     out = []
     for p in raw.get("protocolApplied") or []:
@@ -565,7 +575,7 @@ FIELDS: dict[str, list[tuple[Any, str]]] = {
                           (_dosage, "Liều dùng"), ("dispenseRequest.quantity", "Số lượng"),
                           ("dispenseRequest.expectedSupplyDuration", "Đủ dùng"), ("authoredOn", "Ngày kê"),
                           ("requester", "Người kê"), ("reasonCode", "Lý do"), ("reasonReference", "Lý do"),
-                          ("encounter", "Lần khám"), ("note[].text", "Ghi chú"), ("status", "Trạng thái"),
+                          ("encounter", "Lần khám"), ("note[].text", "Ghi chú"), (_med_status, "Trạng thái"),
                           ("intent", "Loại")],
     "MedicationStatement": [("medicationCodeableConcept", "Thuốc"), ("medicationReference", "Thuốc"),
                             (_dosage, "Liều dùng"), ("effectiveDateTime", "Thời điểm"), ("effectivePeriod", "Thời gian"),

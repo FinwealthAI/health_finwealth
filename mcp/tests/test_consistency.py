@@ -3,6 +3,7 @@
 Mỗi test ở đây khoá một chỗ trước đây từng có hai cách xử lý khác nhau (bảng mã LOINC riêng lúc nhập, bộ cờ cao/thấp
 phân biệt hoa thường, bệnh "đang có" mỗi trang một định nghĩa…)."""
 import asyncio
+from datetime import date
 
 import pytest
 
@@ -122,7 +123,7 @@ def test_mcp_overview_uses_the_same_status_rules_as_the_web():
             "MedicationRequest": [_row("MedicationRequest", {"id": "m1", "status": "unknown",
                                                              "medicationCodeableConcept": {"text": "Amlodipin 5mg"}},
                                        "2026-10-01")]}
-    o = asyncio.run(HealthRecords(_Store(rows)).overview("tu"))
+    o = asyncio.run(HealthRecords(_Store(rows)).overview("tu", today=date(2026, 11, 1)))
     assert [c["name"] for c in o["active_conditions"]] == ["Tăng huyết áp"]
     assert [c["name"] for c in o["recent_visit_diagnoses"]] == ["Viêm họng"]
     assert [m["name"] for m in o["active_medications"]] == ["Amlodipin 5mg"]

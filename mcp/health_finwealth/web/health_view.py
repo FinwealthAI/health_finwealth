@@ -12,7 +12,7 @@ from .. import analyte_about, analytes, compact, conditions, labvalues
 from ..dates import days_between
 from ..labvalues import number, value_text
 from ..records import HealthRecords
-from . import charts, fhir_view, reminders, watch
+from . import charts, fhir_view, practitioners, reminders, watch
 from .fhir_view import TYPE_LABEL
 from .panels import obs_panel, panel_groups, panel_of, report_group, series_panel
 
@@ -293,7 +293,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     today_d = today_d or date.today()
     metrics = key_metrics(observations, today_d)
     notable = notable_labs(observations, {x["key"] for x in metrics}, today_d)
-    meds = [x for x in (compact.medication(r) for r in med_rows) if compact.medication_current(x)]
+    meds = [x for x in (compact.medication(r, today_d.isoformat()) for r in med_rows) if compact.medication_current(x)]
     conds = [compact.condition(r) for r in cond_rows]
     # Một lần đi khám có nhiều phiếu → mỗi phiếu một Encounter: gộp theo compact.visit_key (ngày, nơi khám).
     visits: dict[tuple, dict] = {}
@@ -320,7 +320,7 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
     facility_of = {x.get("date"): x.get("facility") for x in (compact.encounter(r) for r in enc_rows) if x.get("facility")}
     visit_dates = sorted(d for d, _ in all_visits if d)
     tracked = conditions.tracked(cond_rows)
-    fu = followups(appt_rows, enc_rows, conds, visit_dates, today_d)
+    fu = followups(appt_rows, enc_rows, conds, today_d)
     rx = prescription_days(med_rows, facility_of, conds, tracked, today_d)
     return {"member": m, "metrics": metrics, "basics": basics(observations, m.get("age")), "meds": meds[:10],
             "chronic": [{"name": n} for n in _unique(c["name"] for c in conds
@@ -339,20 +339,32 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
 
 # ------------------------------------------------------------------ tái khám, tiêm nhắc, đơn thuốc theo ngày
 APPT_OPEN = ("booked", "proposed", "pending")
-MISSED_DAYS = 90        # hẹn đã qua tối đa chừng này ngày mà chưa thấy lần khám nào từ ngày hẹn → "quá hẹn"
+MISSED_DAYS = 90        # hẹn đã qua tối đa chừng này ngày mà chưa thấy tái khám → "quá hẹn"
 
 
-def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], visit_dates: list[str],
-              today_d: date) -> dict:
+def followed_up(src: str | None, place: str | None, start: str, visits: set[tuple[str, str | None]]) -> bool:
+    """Hẹn tái khám (hẹn ngày `start` từ lần khám ngày `src` ở `place` = practitioners.hospital_key) coi như đã đi khi:
+    - đã QUAY LẠI đúng nơi hẹn (cùng hệ thống bệnh viện) sau lần khám đó, kể cả sớm hơn ngày hẹn: lần khám sau là kế
+      hoạch mới của bác sĩ (có hẹn mới thì theo hẹn mới); hoặc
+    - có lần khám ĐÚNG ngày hẹn ở bất kỳ đâu (cả nhà đổi sang nơi khác để khám lại).
+    Lần khám khác nơi, khác ngày (đi tiêm, khám bệnh khác) KHÔNG xoá "quá hẹn". Không biết hẹn từ đâu (phiếu hẹn không
+    kèm lần khám) thì lần khám nào từ ngày hẹn trở đi cũng tính. visits: {(ngày, hospital_key)} của mọi lần khám."""
+    if not place:
+        return any(day >= start for day, _ in visits)
+    return any(day == start or (key == place and (not src or day > src)) for day, key in visits)
+
+
+def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], today_d: date) -> dict:
     """Lịch hẹn (tái khám ghi trên phiếu) → {upcoming, missed}. Mỗi hẹn kèm nơi khám và chẩn đoán của lần khám đã hẹn
     (Appointment do trình nhập sinh ra nằm CÙNG lần nhập với phiếu khám đó) — để biết đi đâu, khám lại bệnh gì.
-    Hẹn đã qua ≤ MISSED_DAYS ngày mà không có lần khám nào từ ngày hẹn trở đi → missed."""
+    Hẹn đã qua ≤ MISSED_DAYS ngày mà chưa tái khám (followed_up) → missed."""
     today = today_d.isoformat()
     cutoff = date.fromordinal(today_d.toordinal() - MISSED_DAYS).isoformat()
+    encs = [(r.get("source_id"), compact.encounter(r)) for r in enc_rows]
     visit_of: dict[str, dict] = {}
-    for r in enc_rows:                                         # mới → cũ: lần khám đầu tiên gặp của mỗi lần nhập
-        visit_of.setdefault(r.get("source_id"), compact.encounter(r))
-    last_visit = visit_dates[-1] if visit_dates else ""
+    for sid, x in encs:                                        # mới → cũ: lần khám đầu tiên gặp của mỗi lần nhập
+        visit_of.setdefault(sid, x)
+    visits = {(x["date"], practitioners.hospital_key(x.get("facility"))) for _, x in encs if x.get("date")}
     upcoming, missed = [], []
     for r in appt_rows:
         a = r["resource_raw"]
@@ -367,7 +379,7 @@ def followups(appt_rows: list[dict], enc_rows: list[dict], conds: list[dict], vi
                 "days": days_between(today, start), "sid": r.get("source_id"), "rid": r.get("source_resource_id")}
         if start >= today:
             upcoming.append(item)
-        elif last_visit < start:
+        elif not followed_up(src, practitioners.hospital_key(v.get("facility")), start, visits):
             missed.append(item)
     upcoming.sort(key=lambda x: x["date"])
     missed.sort(key=lambda x: x["date"])
@@ -378,8 +390,7 @@ async def member_followups(records: HealthRecords, m: dict, today_d: date | None
     """Chỉ lịch tái khám của một người (file lịch .ics) — đọc 3 loại bản ghi thay vì cả hồ sơ như member_view."""
     appt_rows, enc_rows, cond_rows = await asyncio.gather(
         records.rows(m, "Appointment"), records.rows(m, "Encounter"), records.rows(m, "Condition"))
-    visit_dates = sorted({d for d, _ in (compact.visit_key(compact.encounter(r)) for r in enc_rows) if d})
-    return followups(appt_rows, enc_rows, [compact.condition(r) for r in cond_rows], visit_dates, today_d or date.today())
+    return followups(appt_rows, enc_rows, [compact.condition(r) for r in cond_rows], today_d or date.today())
 
 
 NEXT_DOSE_RE = re.compile(r"Hẹn mũi kế tiếp:\s*(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})")

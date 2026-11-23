@@ -94,13 +94,39 @@ def test_followups_carry_place_and_reason_and_detect_missed_visits():
                  appt("a4", "2026-11-30", "s3", status="cancelled")]
     enc_rows = [enc("e2", "2026-11-05", "PK Hoà Hảo", "s2"), enc("e1", "2026-10-01", "BV Bạch Mai", "s1")]
     conds = [{"date": "2026-10-01", "name": "Tăng huyết áp"}, {"date": "2026-11-05", "name": "Viêm dạ dày"}]
-    fu = followups(appt_rows, enc_rows, conds, ["2026-10-01", "2026-11-05"], TODAY)
+    fu = followups(appt_rows, enc_rows, conds, TODAY)
     missed = fu["missed"][0]
     assert (missed["date"], missed["facility"], missed["for"], missed["from"], missed["days"]) == \
         ("2026-11-10", "BV Bạch Mai", ["Tăng huyết áp"], "2026-10-01", -8)
     assert [(a["date"], a["facility"], a["days"]) for a in fu["upcoming"]] == [("2026-11-20", "PK Hoà Hảo", 2)]
-    # đã có lần khám từ ngày hẹn trở đi → không còn "quá hẹn"
-    assert followups(appt_rows, enc_rows, conds, ["2026-10-01", "2026-11-12"], TODAY)["missed"] == []
+    # đã quay lại đúng nơi hẹn → không còn "quá hẹn"
+    back = [enc("e3", "2026-11-12", "Bệnh viện Bạch Mai", "s4")]
+    assert followups(appt_rows, back + enc_rows, conds, TODAY)["missed"] == []
+
+
+def test_a_visit_elsewhere_for_something_else_does_not_clear_a_missed_follow_up():
+    # mẫu thật 11/2026: hẹn ở Nhi Đồng 1, sau đó chỉ đi tiêm và khám nơi khác → hẹn từng biến mất khỏi "quá hẹn"
+    enc_rows = [enc("e5", "2026-11-22", "Hệ thống Y tế Nhi đồng 315", "s5"),
+                enc("e4", "2026-11-15", "Tiêm chủng Long Châu (FPT)", "s4"),
+                enc("e3", "2026-11-07", "Bệnh viện Nhi Đồng 1", "s3"),
+                enc("e2", "2026-11-03", "Phòng khám Đa khoa Tâm Anh Quận 7", "s2"),
+                enc("e1", "2026-11-02", "Bệnh viện Nhi Đồng 1", "s1")]
+    appt_rows = [appt("a5", "2026-11-23", "s5"), appt("a4", "2026-12-08", "s4"),
+                 appt("a3", "2026-11-09", "s3"),        # quay lại Nhi Đồng 1 ngày 07/11 hẹn 09/11 → chưa thấy đi
+                 appt("a2", "2026-11-07", "s2"),        # hẹn Tâm Anh 07/11, hôm đó khám ở Nhi Đồng 1 → coi là đã đi
+                 appt("a1", "2026-11-11", "s1")]        # hẹn 11/11 từ 02/11, đã quay lại Nhi Đồng 1 sớm (07/11) → hẹn mới thay
+    fu = followups(appt_rows, enc_rows, [], date(2026, 11, 23))
+    assert [(a["date"], a["facility"], a["from"]) for a in fu["missed"]] == \
+        [("2026-11-09", "Bệnh viện Nhi Đồng 1", "2026-11-07")]
+    assert [a["date"] for a in fu["upcoming"]] == ["2026-11-23", "2026-12-08"]
+    # đi tái khám đúng nơi (ghi tên khác, kèm địa chỉ) sau ngày hẹn → hết "quá hẹn" ở đó; hẹn 23/11 ở nơi khác thì vẫn còn
+    back = [enc("e6", "2026-11-24", "BV Nhi Đồng 1 (341 Sư Vạn Hạnh)", "s6")]
+    assert [(a["date"], a["facility"]) for a in followups(appt_rows, back + enc_rows, [], date(2026, 11, 25))["missed"]] == \
+        [("2026-11-23", "Hệ thống Y tế Nhi đồng 315")]
+    # phiếu hẹn không kèm lần khám (không biết nơi hẹn): lần khám nào từ ngày hẹn trở đi cũng tính
+    orphan = [appt("a9", "2026-11-10", "s9")]
+    assert followups(orphan, enc_rows, [], date(2026, 11, 23))["missed"] == []
+    assert followups(orphan, enc_rows[3:], [], date(2026, 11, 23))["missed"][0]["date"] == "2026-11-10"
 
 
 def test_vaccine_next_dose_from_note_and_done_when_a_newer_dose_exists():

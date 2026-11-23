@@ -59,6 +59,21 @@
   {{ delbox('imaging_or_procedures.' ~ i) }}
 </div>
 {%- endmacro %}
+{% macro imm_row(i, r) -%}
+<div class="rowedit imm">
+  {{ inp('immunizations.' ~ i ~ '.vaccine', r.vaccine, ph='Tên vắc-xin', cls='wide') }}
+  {{ inp('immunizations.' ~ i ~ '.disease', r.disease, ph='Phòng bệnh', cls='wide') }}
+  {{ inp('immunizations.' ~ i ~ '.date', r.date, 'Ngày tiêm', type='date') }}
+  {{ inp('immunizations.' ~ i ~ '.dose', r.dose, 'Mũi', ph='Mũi 1, Nhắc lại…') }}
+  {{ inp('immunizations.' ~ i ~ '.dose_ml', r.dose_ml, 'Liều (ml)', mode='decimal') }}
+  {{ inp('immunizations.' ~ i ~ '.lot', r.lot, 'Số lô') }}
+  {{ inp('immunizations.' ~ i ~ '.manufacturer', r.manufacturer, 'Nơi sản xuất') }}
+  {{ inp('immunizations.' ~ i ~ '.route_site', r.route_site, 'Đường / vị trí tiêm') }}
+  {{ inp('immunizations.' ~ i ~ '.next_due', r.next_due, 'Hẹn mũi kế tiếp', type='date') }}
+  {{ inp('immunizations.' ~ i ~ '.note', r.note, 'Ghi chú', cls='wide') }}
+  {{ delbox('immunizations.' ~ i) }}
+</div>
+{%- endmacro %}
 {% macro line_row(i, r) -%}
 <div class="rowedit line">
   {{ inp('billing.lines.' ~ i ~ '.description', r.description, ph='Nội dung', cls='wide') }}
@@ -103,7 +118,7 @@
       <summary>{{ icon('sparkles') }} {{ 'Đọc lại bằng AI khác' if draft.mode == 'api' else 'Để AI đọc phiếu này' }}</summary>
       {{ ai_picker(ai_opts, ai_default(ai_opts, request.cookies.get('hf_ai')), 'Đọc bằng', False) }}
       <button class="btn" name="action" value="ai" formnovalidate data-busy="AI đang đọc… (model trên máy có thể mất 1–2 phút)"
-        {% if doc.lab_results or doc.diagnoses or doc.medications %}data-confirm="AI sẽ đọc lại ảnh và THAY nội dung đang có trong bản nháp. Tiếp tục?"{% endif %}>{{ icon('sparkles') }} Đọc bằng AI đã chọn</button>
+        {% if doc.lab_results or doc.diagnoses or doc.medications or doc.immunizations %}data-confirm="AI sẽ đọc lại ảnh và THAY nội dung đang có trong bản nháp. Tiếp tục?"{% endif %}>{{ icon('sparkles') }} Đọc bằng AI đã chọn</button>
     </details>
     {% endif %}
     <div class="card">
@@ -155,6 +170,7 @@
     {{ section('sec-vital', 'Chỉ số sinh tồn', doc.vital_signs or [], vital_row) }}
     {{ section('sec-med', 'Thuốc', doc.medications or [], med_row) }}
     {{ section('sec-img', 'Chẩn đoán hình ảnh / thăm dò', doc.imaging_or_procedures or [], img_row) }}
+    {{ section('sec-imm', 'Tiêm chủng', doc.immunizations or [], imm_row) }}
 
     <div class="card" style="margin-top:12px">
       <h3>Viện phí</h3>

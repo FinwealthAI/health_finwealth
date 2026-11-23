@@ -67,6 +67,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 | `health_finwealth/compact.py` | Rút gọn FHIR cho model; quy ước trạng thái (bệnh đang có, thuốc còn dùng, dị ứng) và khoá một lần khám (`visit_key`) |
 | `health_finwealth/conditions.py` | Bệnh **nguy hiểm cao** / **cần theo dõi** (theo ICD-10 rồi tên trên phiếu, kể cả viết tắt THA, ĐTĐ, VGB…), gộp theo bệnh, hạn khám định kỳ |
 | `health_finwealth/fmt.py` · `dates.py` | Hiển thị kiểu VN (ngày, số, tiền) · ngày ISO, dấu thời gian, kiểm tra ngày |
+| `health_finwealth/dosage.py` · `text.py` | Đọc cách dùng trên đơn thuốc (buổi, số lần, số ngày của đợt) · bỏ dấu để so khớp (`fold`) |
 | `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
 | `health_finwealth/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
@@ -81,7 +82,10 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 |---|---|
 | Nhận ra một xét nghiệm, gán mã LOINC lúc nhập, quy đổi đơn vị, nhóm xét nghiệm | `analytes.py` (nhóm hiển thị: `web/panels.py`) |
 | Đọc số, khoảng tham chiếu, cờ cao/thấp, kết quả định tính | `labvalues.py` |
-| Bệnh đang có / thuốc còn dùng / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
+| Bệnh đang có / thuốc còn dùng (tính tới hôm nay theo ngày uống cuối của đợt, `medication_status`) / dị ứng còn hiệu lực; gộp nhiều phiếu thành một lần khám | `compact.py` |
+| Số ngày của một đợt thuốc, ngày uống cuối (trang Thuốc, nhắc uống, thuốc còn dùng của MCP) | `dosage.py` |
+| Hẹn tái khám đã đi hay quá hẹn (quay lại đúng nơi hẹn, hoặc có lần khám đúng ngày hẹn) | `web/health_view.followed_up` |
+| Trường nào của phiếu có trên trang soát (lấy từ lược đồ; `tests/test_review_form.py` mở-rồi-lưu không mất gì) | `web/forms.py` |
 | Diễn biến lần khám: tình huống, triệu chứng, lời bác sĩ, lời dặn trên phiếu (`Encounter.extension`) | `compact.VISIT_NOTES` |
 | Bệnh nào nguy hiểm cao, bệnh nào cần theo dõi, bao lâu nên khám lại | `conditions.py` |
 | Việc cần làm trên Tổng quan (chỉ ghép từ các nơi trên, không đặt quy tắc riêng) | `web/actions.py` |

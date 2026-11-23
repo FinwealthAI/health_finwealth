@@ -12,32 +12,16 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 from .. import ledger
 from ..compact import fold
 from ..dates import check_day, days_between, is_day, now_iso, today_iso
+from ..dosage import SLOT_WORDS, course_end, has_word, parse_schedule, slot_text
 from ..fmt import dmy, short_name
 
-# Buổi uống — so trên chữ CÓ DẤU: bỏ dấu thì "tối" trùng "tới", "sáng" trùng "sang", "chiều" trùng "chiếu".
-# Chữ gõ không dấu ("sang 1 vien, toi 1 vien") vẫn nhận, vì không phân biệt được thì đó là cách hiểu hợp lý nhất.
-SLOT_WORDS = [("sáng", "07:00"), ("trưa", "12:00"), ("chiều", "17:00"), ("tối", "20:00")]
-DEFAULT_TIMES = {1: ["08:00"], 2: ["07:00", "19:00"], 3: ["07:00", "12:00", "19:00"],
-                 4: ["07:00", "11:00", "15:00", "20:00"], 5: ["06:00", "10:00", "14:00", "18:00", "22:00"],
-                 6: ["06:00", "10:00", "14:00", "18:00", "22:00", "02:00"]}
-PRN_WORDS = ("khi can", "khi dau", "khi sot", "khi co con", "neu dau", "neu sot", "luc dau", "luc sot", "prn")
 PERIOD_LABEL = [("05:00", "11:00", "Sáng"), ("11:00", "14:00", "Trưa"), ("14:00", "18:30", "Chiều"), ("18:30", "29:00", "Tối")]
 TIME_RE = re.compile(r"^([01]?\d|2[0-3])[:hg.]?([0-5]\d)?$")
-
-
-# "tối đa 4 cử" là liều TỐI ĐA, không phải buổi tối
-NOT_SLOT_RE = re.compile(r"\btối\s+đa\b|\btoi\s+da\b")
-
-
-def _slot_text(text: str | None) -> str:
-    """Chữ thường NFC, đã bỏ các cụm trông như tên buổi nhưng không phải ("tối đa")."""
-    return NOT_SLOT_RE.sub(" ", unicodedata.normalize("NFC", (text or "").lower()))
 
 
 def period_of(hhmm: str) -> str:
@@ -55,92 +39,12 @@ def parse_times(text: str) -> list[str]:
     return sorted(set(out))
 
 
-def _has_word(words: list[str], word: str, accented: bool) -> bool:
-    """`word` (có dấu) có trong câu không. Câu viết có dấu → phải khớp đúng chữ có dấu ("Sang tuần…" không phải
-    "sáng"); cả câu gõ không dấu → so theo dạng bỏ dấu."""
-    plain = fold(word)
-    return any(w == word or (not accented and w == plain) for w in words)
 
 
-# Số lần mỗi ngày: "ngày 2 lần", "2 lần/ngày", "2 lần 1 ngày", "x 2 lần"
-PER_DAY_RES = [re.compile(r"(?:ngay|moi ngay)\s*(\d+)\s*lan"),
-               re.compile(r"(\d+)\s*lan\s*(?:/|mot|moi|trong)?\s*(?:1\s*)?ngay"),
-               re.compile(r"\bx\s*(\d+)\s*lan")]
 
 
-def _dose_amount(text: str) -> float | None:
-    """Liều mỗi lần: '1 viên' → 1, '1/2 viên' → 0.5, '1,5 gói' → 1.5, 'nửa viên' → 0.5. Không rõ / ≤ 0 → None."""
-    m = re.search(r"(\d+(?:[.,]\d+)?)(?:\s*/\s*(\d+))?\s*(?:vien|goi|ong|nang)", text)
-    if m:
-        amount = float(m.group(1).replace(",", "."))
-        if m.group(2):
-            den = int(m.group(2))
-            amount = amount / den if den else 0
-        return amount if amount > 0 else None
-    if re.search(r"\bnua\s*(?:vien|goi|ong|nang)", text):
-        return 0.5
-    return None
 
 
-def parse_schedule(text: str | None, raw: dict | None = None) -> dict:
-    """Đọc liều trên đơn → {times, days, prn, note, unsure}. Chữ tiếng Việt trước, cấu trúc FHIR (timing) sau."""
-    t = fold(text)
-    words = re.findall(r"\w+", _slot_text(text))
-    raw = raw or {}
-    dosages = raw.get("dosageInstruction") or []
-    prn = any(w in t for w in PRN_WORDS) or any(d.get("asNeededBoolean") for d in dosages)
-    accented = not (text or "").isascii()
-    times = [hhmm for word, hhmm in SLOT_WORDS if _has_word(words, word, accented)]
-    if re.search(r"(truoc khi|luc|di|khi) ngu", t) and "20:00" not in times:
-        times.append("21:30")
-    per_day = None
-    m = next((m for m in (r.search(t) for r in PER_DAY_RES) if m), None)
-    if m:
-        per_day = int(m.group(1))
-    m = re.search(r"(?:moi|cach(?:\s*nhau)?)\s*(\d+)\s*(?:gio|tieng|h)\b", t)
-    if m and 0 < int(m.group(1)) <= 24 and not times:
-        step = int(m.group(1))  # "mỗi 8 giờ" → cách đều đúng 8 tiếng: 07:00, 15:00, 23:00
-        first = 6 if step <= 6 else 7
-        times = sorted({f"{(first + k * step) % 24:02d}:00" for k in range(24 // step)})
-        per_day = len(times)
-    if per_day is None:
-        for d in dosages:
-            rep = (d.get("timing") or {}).get("repeat") or {}
-            freq, period, unit = rep.get("frequency"), rep.get("period") or 1, rep.get("periodUnit")
-            if freq and unit in ("d", "h"):
-                per_day = int(freq / period) if unit == "d" else max(1, int(24 * freq / period))
-                break
-    if not times and per_day:
-        times = DEFAULT_TIMES.get(min(per_day, 6), ["08:00"])
-    unsure = not times and not prn
-    if not times:
-        times = ["08:00"]
-    days = None
-    # bỏ cụm "số lần mỗi ngày" trước khi tìm số ngày: "2 lần 1 ngày" KHÔNG phải uống trong 1 ngày
-    span = t
-    for r in PER_DAY_RES:
-        span = r.sub(" ", span)
-    m = re.search(r"(?<![/\d])(\d+)\s*ngay(?!\s*\d+\s*lan)", span)
-    if m and int(m.group(1)) > 0:
-        days = int(m.group(1))
-    if days is None:
-        dur = (raw.get("dispenseRequest") or {}).get("expectedSupplyDuration") or {}
-        if dur.get("value") and (dur.get("unit") or dur.get("code") or "d").lower().startswith("d"):
-            days = int(dur["value"])
-    if days is None:
-        m = re.search(r"so luong:?\s*(\d+)", t)
-        rest = re.sub(r"so luong:?\s*\d+\s*\w*", " ", t)  # số lượng cả đơn KHÔNG phải liều mỗi lần
-        if m and int(m.group(1)) > 0 and times:
-            dose = _dose_amount(rest) or 1.0
-            days = max(1, int(int(m.group(1)) / (dose * len(times))))
-    note = None
-    if "sau an" in t or "sau bua" in t:
-        note = "Sau ăn"
-    elif "truoc an" in t or "truoc bua" in t or "luc doi" in t:
-        note = "Trước ăn"
-    elif "trong bua" in t or "trong khi an" in t:
-        note = "Trong bữa ăn"
-    return {"times": sorted(set(times)), "days": days, "prn": prn, "note": note, "unsure": unsure}
 
 
 def propose(visit: dict, today: date | None = None) -> list[dict]:
@@ -150,7 +54,7 @@ def propose(visit: dict, today: date | None = None) -> list[dict]:
     out = []
     for med in visit.get("meds") or []:
         s = parse_schedule(med.get("dosage"), med.get("raw"))
-        end = (date.fromisoformat(start[:10]) + timedelta(days=s["days"] - 1)).isoformat() if s["days"] else None
+        end = course_end(start, s["days"])
         finished = bool(end and end < today.isoformat())
         out.append({"name": med["text"], "dosage": med.get("dosage"), "times": s["times"], "start": start[:10],
                     "end": end, "days": s["days"], "prn": s["prn"], "note": s["note"], "unsure": s["unsure"],
@@ -331,10 +235,10 @@ def _amount(num: str, unit: str) -> str:
 def slot_doses(text: str | None) -> list[str]:
     """Buổi uống ĐÚNG như chữ ghi trên đơn, kèm liều nếu có: "Sáng: 02 viên, Tối: 02 viên" → ["Sáng 2 viên", "Tối 2 viên"];
     "mỗi lần 1 gói (sáng, chiều)" → ["Sáng 1 gói", "Chiều 1 gói"]. Đơn không ghi buổi → [] (không đoán giờ ở đây)."""
-    t = _slot_text(text)
+    t = slot_text(text)
     words = re.findall(r"\w+", t)
     accented = not t.isascii()
-    slots = [w for w, _ in SLOT_WORDS if _has_word(words, w, accented)]
+    slots = [w for w, _ in SLOT_WORDS if has_word(words, w, accented)]
     flat = re.sub(r"\([^)]*\)", " ", t)          # "chiều (sau 17h) 1 viên": số trong ngoặc không phải liều
     amounts = {m.group(1): _amount(m.group(2), m.group(3)) for m in SLOT_DOSE_RE.finditer(flat)}
     each = EACH_DOSE_RE.search(t)
@@ -351,7 +255,7 @@ def describe_med(med: dict, start: str, today: date | None = None) -> dict:
     today_s = (today or date.today()).isoformat()
     s = parse_schedule(med.get("dosage"), med.get("raw"))
     slots = slot_doses(med.get("dosage"))
-    end = (date.fromisoformat(start[:10]) + timedelta(days=s["days"] - 1)).isoformat() if s["days"] else None
+    end = course_end(start, s["days"])
     status = "chua_ro" if not end else "sap" if start > today_s else "dang" if end >= today_s else "het"
     return {"name": med.get("text") or "Thuốc", "sid": med.get("sid"), "rid": med.get("rid"), "dosage": med.get("dosage"),
             "slots": slots, "per_day": None if slots or s["unsure"] or s["prn"] else len(s["times"]),

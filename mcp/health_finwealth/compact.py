@@ -5,19 +5,11 @@ ngưỡng tham chiếu, trạng thái). KHÔNG trả địa chỉ, số điện 
 """
 from __future__ import annotations
 
-import unicodedata
-from functools import lru_cache
+from datetime import date
 from typing import Any, Callable
 
-
-@lru_cache(maxsize=65536)   # hàm thuần, gọi hàng chục nghìn lần mỗi trang với cùng vài trăm tên xét nghiệm
-def fold(text: str | None) -> str:
-    """Chuẩn hoá để so khớp: bỏ dấu tiếng Việt, chữ thường, gộp khoảng trắng."""
-    if not text:
-        return ""
-    text = unicodedata.normalize("NFKD", text.replace("đ", "d").replace("Đ", "D"))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    return " ".join(text.lower().split())
+from . import dosage
+from .text import fold  # nhiều module nhập fold từ đây; định nghĩa ở text.py (module lá) để dosage dùng được
 
 
 def concept_text(cc: dict | None) -> str | None:
@@ -172,15 +164,24 @@ def condition(row: dict) -> dict:
     })
 
 
-def medication(row: dict) -> dict:
+def dosage_text(raw: dict) -> str | None:
+    """Cách dùng trên đơn (MedicationRequest.dosageInstruction[].text) gộp một dòng."""
+    return "; ".join(d.get("text", "") for d in raw.get("dosageInstruction") or [] if d.get("text")) or None
+
+
+def medication(row: dict, today: str | None = None) -> dict:
+    """Đơn thuốc rút gọn. `status` là trạng thái TÍNH TỚI HÔM NAY (medication_status); `course_end` = ngày uống cuối khi
+    đơn cho biết số ngày."""
     r = row["resource_raw"]
     name = concept_text(r.get("medicationCodeableConcept")) or (r.get("medicationReference") or {}).get("display")
-    dosage = "; ".join(d.get("text", "") for d in r.get("dosageInstruction") or [] if d.get("text")) or None
+    start = date_of(row)
+    status, end = medication_status(r, start, today)
     return _drop_empty({
-        "date": date_of(row),
+        "date": start,
         "name": name,
-        "status": r.get("status"),
-        "dosage": dosage,
+        "status": status,
+        "dosage": dosage_text(r),
+        "course_end": end,
         "reason": first_concept(r.get("reasonCode")),
     })
 
@@ -282,7 +283,8 @@ RECORD_TYPES: dict[str, tuple[str, Callable[[dict], dict]]] = {
 # Bệnh "đang có": tình trạng lâm sàng active / tái phát và chưa ghi ngày khỏi. Chẩn đoán của từng lần khám (phiếu VN
 # không ghi tình trạng) KHÔNG tự coi là bệnh đang có.
 CONDITION_ACTIVE = {"active", "recurrence", "relapse"}
-# Thuốc còn dùng: đang dùng / tạm dừng / chưa rõ (đơn VN không ghi số ngày → "unknown")
+# Thuốc còn dùng: đang dùng / tạm dừng / chưa rõ (đơn VN không ghi số ngày → "unknown") VÀ chưa qua ngày uống cuối
+# (medication_status)
 MEDICATION_CURRENT = {"active", "on-hold", "unknown"}
 # Dị ứng còn hiệu lực: active hoặc không ghi tình trạng
 ALLERGY_ACTIVE = {None, "active"}
@@ -293,8 +295,23 @@ def condition_active(c: dict) -> bool:
     return c.get("clinical_status") in CONDITION_ACTIVE and not c.get("resolved")
 
 
+def medication_status(raw: dict, start: str | None, today: str | None = None) -> tuple[str | None, str | None]:
+    """MedicationRequest → (trạng thái tính tới hôm nay, ngày uống cuối nếu đơn cho biết số ngày).
+
+    Trạng thái lưu lúc nhập chỉ đúng hôm nhập: đơn 1 ngày nhập ngay hôm kê mang "active" mãi. Vì vậy đơn còn trạng thái
+    "còn dùng" (MEDICATION_CURRENT) mà đã qua ngày uống cuối thì coi là "completed". Số ngày đọc bằng
+    dosage.parse_schedule — đúng cách trang Thuốc tính; đơn không cho biết số ngày thì hết sau dosage.MAX_COURSE_DAYS
+    ngày kể từ ngày kê."""
+    status = raw.get("status")
+    end = dosage.course_end(start, dosage.parse_schedule(dosage_text(raw), raw)["days"]) if start else None
+    last = end or dosage.course_end(start, dosage.MAX_COURSE_DAYS)
+    if status in MEDICATION_CURRENT and last and last < (today or date.today().isoformat()):
+        status = "completed"
+    return status, end
+
+
 def medication_current(m: dict) -> bool:
-    """m: kết quả medication()."""
+    """m: kết quả medication() — trạng thái đã tính tới hôm nay."""
     return m.get("status") in MEDICATION_CURRENT
 
 

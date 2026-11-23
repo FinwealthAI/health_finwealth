@@ -67,7 +67,7 @@ def member_actions(v: dict, w: dict, doses: dict | None, today: date, slot: str 
     for a in v.get("missed") or []:
         where = " · ".join(x for x in (a.get("facility"), a.get("for") and "khám lại: " + _join(a["for"], 2)) if x)
         add("urgent", "calendar", f"Quá hẹn tái khám {dmy(a['date'])}",
-            (where + " — " if where else "") + "chưa thấy lần khám nào từ hôm đó. Gọi đặt lại lịch; đã khám rồi thì nhập phiếu.",
+            (where + " — " if where else "") + "chưa thấy quay lại nơi hẹn. Gọi đặt lại lịch; đã khám rồi thì nhập phiếu.",
             page + "/dong-thoi-gian", due=a["date"], days=a["days"])
     bring = watch.group_names(w.get("out_recent") or [], 3)
     for a in v.get("appointments") or []:

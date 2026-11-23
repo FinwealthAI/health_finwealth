@@ -2,6 +2,10 @@
 
 Tên ô: `document_date`, `patient.name`, `billing.total_amount`, và dòng lặp `lab_results.3.value`,
 `billing.lines.0.amount`. Dòng có ô `<nhóm>.<i>._delete` hoặc rỗng toàn bộ thì bỏ.
+
+Danh sách trường của từng nhóm dòng lấy thẳng từ lược đồ (vn_import.schema): nhóm hay trường nào có trong lược đồ mà
+không có ở đây thì bấm "Lưu" trên trang soát sẽ XOÁ nó khỏi bản nháp (phiếu tiêm chủng từng mất hết mũi tiêm như vậy).
+tests/test_review_form.py mở trang soát với một phiếu điền đủ mọi trường rồi lưu lại, để bắt cả chỗ thiếu ô trên trang.
 """
 from __future__ import annotations
 
@@ -9,23 +13,28 @@ import re
 from typing import Any
 
 from ..compact import TOLD_FIELDS
-from ..vn_import.schema import ExtractedDocument
+from ..vn_import.schema import (BillingInfo, BillingLine, Diagnosis, ExtractedDocument, ImagingOrProcedure, Immunization,
+                                LabResult, Medication, PatientOnDocument, VitalSign)
 
-LIST_SECTIONS = {
-    "diagnoses": ["name", "icd10", "is_primary", "is_chronic"],
-    "lab_results": ["name", "value", "unit", "reference_range", "flag", "group", "loinc", "method_or_note"],
-    "vital_signs": ["kind", "value", "unit"],
-    "medications": ["name", "active_ingredient", "dosage", "quantity", "duration_days"],
-    "imaging_or_procedures": ["name", "findings", "conclusion"],
-    "billing.lines": ["description", "amount"],
+# nhóm dòng → (lược đồ một dòng, tên nhóm trong câu báo lỗi)
+ROW_MODELS = {
+    "diagnoses": (Diagnosis, "Chẩn đoán"),
+    "lab_results": (LabResult, "Xét nghiệm"),
+    "vital_signs": (VitalSign, "Chỉ số sinh tồn"),
+    "medications": (Medication, "Thuốc"),
+    "imaging_or_procedures": (ImagingOrProcedure, "Chẩn đoán hình ảnh / thăm dò"),
+    "immunizations": (Immunization, "Tiêm chủng"),
+    "billing.lines": (BillingLine, "Dòng chi phí"),
 }
+LIST_SECTIONS = {k: list(model.model_fields) for k, (model, _) in ROW_MODELS.items()}
+REQUIRED = {k: [f for f, info in model.model_fields.items() if info.is_required()] for k, (model, _) in ROW_MODELS.items()}
 SCALARS = ["document_kind", "document_date", "facility", "department", "doctor", "visit_kind", "reason",
            *TOLD_FIELDS, "conclusion", "follow_up_date", "unreadable_notes"]
-PATIENT = ["name", "birth_date", "gender", "patient_code"]
-BILLING = ["invoice_number", "invoice_date", "total_amount", "insurance_paid", "patient_paid"]
+PATIENT = list(PatientOnDocument.model_fields)
+BILLING = [f for f in BillingInfo.model_fields if f != "lines"]
 BOOL_FIELDS = {"is_primary", "is_chronic"}
 INT_FIELDS = {"duration_days"}
-ROW = re.compile(r"^(diagnoses|lab_results|vital_signs|medications|imaging_or_procedures|billing\.lines)\.(\d+)\.(\w+)$")
+ROW = re.compile(r"^(" + "|".join(re.escape(k) for k in LIST_SECTIONS) + r")\.(\d+)\.(\w+)$")
 
 
 def _clean(v: Any) -> Any:
@@ -73,12 +82,12 @@ def parse(form) -> ExtractedDocument:
     if any(billing.values()) or billing_lines:
         data["billing"] = {**billing, "lines": billing_lines}
     # dòng thiếu trường bắt buộc (tên, giá trị) → báo lỗi rõ thay vì 500
-    for section, req in (("lab_results", ("name", "value")), ("diagnoses", ("name",)), ("medications", ("name",)),
-                         ("vital_signs", ("kind", "value")), ("imaging_or_procedures", ("name",))):
-        for i, item in enumerate(data.get(section) or []):
+    for section, req in REQUIRED.items():
+        items = billing_lines if section == "billing.lines" else data.get(section) or []
+        for i, item in enumerate(items):
             missing = [f for f in req if not item.get(f)]
             if missing:
-                raise ValueError(f"Dòng {i + 1} mục «{section}» thiếu: {', '.join(missing)}")
+                raise ValueError(f"Dòng {i + 1} mục «{ROW_MODELS[section][1]}» thiếu: {', '.join(missing)}")
     if not data.get("document_kind"):
         data["document_kind"] = "khac"
     return ExtractedDocument.model_validate(data)

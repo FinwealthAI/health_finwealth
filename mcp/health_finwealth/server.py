@@ -122,7 +122,8 @@ def build_server(settings: Settings) -> MCPServer:
         """Tra hồ sơ theo loại, mới nhất trước.
 
         Args:
-            record_type: conditions (bệnh/chẩn đoán), medications (đơn thuốc), allergies (dị ứng),
+            record_type: conditions (bệnh/chẩn đoán), medications (đơn thuốc; status tính tới hôm nay, course_end = ngày
+                uống cuối nếu đơn ghi số ngày), allergies (dị ứng),
                 immunizations (tiêm chủng), encounters (lần khám/nhập viện, kèm situation, symptoms, doctor_notes,
                 conclusion nếu có), procedures (thủ thuật),
                 observations (xét nghiệm + chỉ số sinh tồn), diagnostic_reports (phiếu kết quả),

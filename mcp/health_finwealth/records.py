@@ -157,7 +157,8 @@ class HealthRecords:
             })
         return {"record_type": record_type, "results": out}
 
-    async def overview(self, member: str) -> dict:
+    async def overview(self, member: str, today: date | None = None) -> dict:
+        """`today`: mốc tính thuốc còn dùng (mặc định hôm nay)."""
         m = await self.member(member)
         conds, meds, allergies, obs, encs, imms = await asyncio.gather(
             self.rows(m, "Condition"),
@@ -175,7 +176,8 @@ class HealthRecords:
             if c.get("clinical_status") is None and c.get("name") and compact.fold(c["name"]) not in seen:
                 seen.add(compact.fold(c["name"]))
                 recent.append(c)
-        medications = [compact.medication(r) for r in meds]
+        day = (today or date.today()).isoformat()
+        medications = [compact.medication(r, day) for r in meds]
         latest: dict[str, dict] = {}
         for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi chỉ số là giá trị mới nhất
             o = compact.observation(r)
