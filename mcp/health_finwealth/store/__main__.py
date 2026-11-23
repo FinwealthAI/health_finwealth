@@ -174,6 +174,8 @@ def cmd_backup(args) -> None:
     snaps = sorted((out / "db").glob("family-*.db"))
     for old in snaps[:-args.keep]:
         old.unlink()
+    for p in [out, *out.rglob("*")]:                       # cron không đặt umask: chỉ chủ đọc được (700 / 600)
+        os.chmod(p, 0o700 if p.is_dir() else 0o600)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"{time.strftime('%F %T')} OK {name} (mở thử bằng khoá: {n} bản ghi) · chép {copied['files']} file gốc, "
           f"{copied['drafts']} bản nháp · giữ {min(len(snaps), args.keep)} bản DB · {size / 1e9:.2f} GB")

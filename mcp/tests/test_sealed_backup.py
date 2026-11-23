@@ -126,6 +126,7 @@ def test_backup_snapshot_opens_with_the_key_has_no_plain_files_and_keeps_n(vault
     assert copied and all(sealed.is_sealed(f.read_bytes()) for f in copied)
     assert sealed.read(out / "files" / "cu" / "b.pdf") == b"%PDF-1.4 bi mat"
     assert not list(out.rglob(".env*"))                                 # không bao giờ kèm khoá
+    assert all(d.stat().st_mode & 0o077 == 0 for d in [out, *out.rglob("*")])   # chỉ chủ đọc được (700 / 600)
     img.unlink()                                                        # file bị xoá ở máy chủ → bản sao đồng bộ cũng xoá
     store.main(["backup", "--dir", str(out), "--keep", "2"])
     assert not (out / "files" / img.parent.name / img.name).exists()
