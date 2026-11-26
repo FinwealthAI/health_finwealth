@@ -16,12 +16,13 @@
     <span class="basic" title="{{ b.label }} — {{ b.note ~ ', ' if b.note }}ghi ngày {{ b.date|dmy if b.date else '?' }}"><span class="small muted">{{ b.label }}</span><b>{{ b.value }}</b>{% if b.date %}<span class="small muted">{{ b.date|dmy }}</span>{% endif %}</span>{% endfor %}
   </div>{% endif %}
 </div>
-<nav class="watch-go five" aria-label="Hồ sơ của {{ m.name }}">
+<nav class="watch-go six" aria-label="Hồ sơ của {{ m.name }}">
   <a href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }}<span>Xét nghiệm</span></a>
   <a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span>Lần khám</span></a>
   <a href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }}<span>Tiền sử</span></a>
   {# tiêm chủng: trang riêng (lộ trình, mũi kế tiếp); chấm màu khi có mũi hẹn trong 45 ngày tới / quá hẹn #}
   <a href="/thanh-vien/{{ m.id }}/tiem-chung">{{ icon('syringe') }}<span>Tiêm chủng</span>{% if v.vaccine_soon %}<i class="go-dot" title="Có mũi tiêm sắp tới"></i>{% endif %}</a>
+  <a href="/thanh-vien/{{ m.id }}/dinh-duong">{{ icon('utensils') }}<span>Dinh dưỡng</span></a>
   <a href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }}<span>Tài liệu</span></a>
 </nav>
 {% if not readonly %}<a class="btn block" style="margin-top:8px" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>{% endif %}

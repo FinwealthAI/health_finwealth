@@ -774,3 +774,30 @@ ol.vx-tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(-
 .vx-tl-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .vx-tl ul.plain li{padding:3px 0;border:0}
 .vx-later li{padding:8px 0}
+
+/* ================================================================ dinh dưỡng (nutrition.html) */
+.nu-stats{margin-bottom:10px}
+.nu-notes{display:grid;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+.nu-n{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:var(--soft);font-size:14px}
+.nu-n .small{color:var(--muted);margin-top:2px}
+.nu-n.warn{background:var(--warn-soft)}.nu-n.warn .nu-ic{color:var(--warn)}
+.nu-n.info{background:var(--info-soft)}.nu-n.info .nu-ic{color:var(--info)}
+.nu-n.ok{background:var(--ok-soft)}.nu-n.ok .nu-ic{color:var(--ok)}
+.nu-ic{flex:none;display:grid;place-items:center;width:20px;height:20px;margin-top:1px}
+.nu-ic .ic{width:17px;height:17px}
+.nu-groups{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.nu-h{font-size:14px;font-weight:600;margin:14px 0 6px}
+.nu-list{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:14.5px}
+.nu-foods{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0;font-size:14.5px}
+.nu-foods dt{color:var(--muted)}.nu-foods dd{margin:0}
+.nu-milk{border:1px solid var(--line);border-radius:10px;padding:8px 10px 10px;margin:0}
+.nu-milk legend{padding:0 4px}
+.nu-milk .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nu-milk+.nu-milk,details>.nu-milk{margin-top:8px}
+.nu-check{display:flex;align-items:center;gap:6px;margin-top:24px;color:var(--ink)}
+.nu-form>summary{color:var(--ink);margin-top:0}
+.nu-hist{margin:0;padding:0;list-style:none}
+.nu-hist li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.nu-hist li:first-child{border-top:0}
+.nu-hist form{margin:0}
+@media (max-width:520px){.nu-foods{grid-template-columns:1fr}.nu-foods dd{margin-bottom:4px}}

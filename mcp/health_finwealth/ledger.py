@@ -169,6 +169,17 @@ CREATE TABLE IF NOT EXISTS action_skip (
     at TEXT NOT NULL,
     PRIMARY KEY (owner, member_id, key)
 );
+-- Dinh dưỡng (nutrition.py): sữa, bữa ăn, món thường ăn do gia đình khai — mỗi lần cập nhật là MỘT bản mới có ngày áp
+-- dụng (since), không sửa bản cũ, để đối chiếu với đường cân nặng. data: JSON (nutrition.from_form).
+CREATE TABLE IF NOT EXISTS nutrition_plan (
+    id INTEGER PRIMARY KEY,
+    owner TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    since TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nutrition_plan_member ON nutrition_plan (owner, member_id, since);
 CREATE TABLE IF NOT EXISTS med_dose (
     reminder_id INTEGER NOT NULL REFERENCES med_reminder(id) ON DELETE CASCADE,
     day TEXT NOT NULL,

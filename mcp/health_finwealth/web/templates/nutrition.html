@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Dinh dưỡng · {{ m.name }}{% endblock %}
+{#- Dinh dưỡng của một người (nutrition.py). Thứ tự: đánh giá (cân nặng + thực đơn hiện tại) → thực đơn đang áp dụng →
+    cập nhật (chủ kho) → các thời kỳ trước. Mỗi lần lưu là một bản mới có ngày áp dụng — không sửa bản cũ. -#}
+{% macro milk_row(i, x) %}
+    <fieldset class="nu-milk"><legend class="small muted">Sữa {{ i + 1 }}</legend>
+      <div class="fields">
+        <div class="wide"><label>Tên sữa</label><input name="milk_name_{{ i }}" value="{{ x.name or '' }}" placeholder="{{ 'HiPP số 3' if i == 0 else 'a2 Full Cream' if i == 1 else '' }}"></div>
+        <div class="wide"><label>Loại</label><select name="milk_kind_{{ i }}"><option value="">—</option>{% for k, (label, kc) in MILK_KINDS.items() %}
+          <option value="{{ k }}" {{ 'selected' if x.kind == k }}>{{ label }}</option>{% endfor %}</select></div>
+        <div><label>ml mỗi cữ</label><input type="number" inputmode="numeric" min="10" max="500" name="milk_ml_{{ i }}" value="{{ x.ml or '' }}"></div>
+        <div><label>Số cữ / ngày</label><input type="number" inputmode="numeric" min="1" max="12" name="milk_times_{{ i }}" value="{{ x.times or '' }}"></div>
+        <div><label>kcal / 100 ml <span class="muted">(trên hộp, tuỳ chọn)</span></label><input type="number" inputmode="numeric" min="20" max="200" name="milk_kcal_{{ i }}" value="{{ x.kcal100 or '' }}"></div>
+        <div><label class="nu-check"><input type="checkbox" name="milk_sweet_{{ i }}" value="1" {{ 'checked' if x.sweet }}> Có đường</label></div>
+      </div>
+    </fieldset>
+{% endmacro %}
+{% macro level_ic(lv) %}{{ icon('alert' if lv == 'warn' else 'info' if lv == 'info' else 'check') }}{% endmacro %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Dinh dưỡng</h1></div>
+<p class="muted small" style="margin-top:-6px">{{ m.name }}{% if a.age_m is not none %} · {{ a.age_m }} tháng tuổi{% endif %}
+  {% if latest %} · thực đơn áp dụng từ {{ latest.since|dmy }}{% endif %}</p>
+
+{% if error %}<div class="alert warn ic-row" role="alert">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+
+<section class="card" id="danh-gia" aria-label="Đánh giá" style="margin-top:12px">
+  <div class="card-h"><span class="chip-ic">{{ icon('activity') }}</span><h3>Đánh giá</h3></div>
+  <div class="stats nu-stats">
+    {% if a.growth %}<div class="stat"><span>Cân nặng</span><b>{{ ('%g'|format(a.growth.weight))|replace('.', ',') }} kg</b>
+      <span>{{ a.growth.date|dmy }}{% if a.growth.per_month is defined and a.growth.per_month is not none %} · {{ ('%+.2f'|format(a.growth.per_month))|replace('.', ',') }} kg/tháng{% endif %}</span></div>{% endif %}
+    {% if latest %}
+    <div class="stat"><span>Sữa / ngày</span><b>{{ a.milk_ml }} ml</b><span>≈ {{ a.milk_kcal }} kcal{% if a.share %} · {{ a.share }}% nhu cầu{% endif %}</span></div>
+    {% if a.need %}<div class="stat"><span>Nhu cầu ước tính</span><b>≈ {{ a.need }} kcal</b><span>theo cân nặng, tuổi</span></div>{% endif %}
+    <div class="stat"><span>Đa dạng thực phẩm</span><b>{{ a.who_score }}/8 nhóm</b><span>WHO: ≥ 5 nhóm</span></div>
+    {% endif %}
+  </div>
+  {% if a.notes %}<ul class="nu-notes">{% for n in a.notes %}
+    <li class="nu-n {{ n.level }}"><span class="nu-ic">{{ level_ic(n.level) }}</span><div><b>{{ n.title }}</b>
+      {% if n.detail %}<div class="small">{{ n.detail }}</div>{% endif %}</div></li>{% endfor %}</ul>
+  {% elif not latest %}<p class="muted">Chưa khai thực đơn — {% if readonly %}nhờ người quản lý hồ sơ cập nhật.{% else %}ghi sữa và món bé thường ăn ở dưới để có đánh giá.{% endif %}</p>{% endif %}
+  {% if latest and a.who_groups %}<details><summary>8 nhóm thực phẩm (WHO)</summary>
+    <div class="nu-groups">{% for label, ok in a.who_groups %}<span class="badge {{ 'ok' if ok else '' }}">{{ '✓' if ok else '–' }} {{ label }}</span>{% endfor %}</div>
+    <p class="small muted">Ước tính từ thực đơn thường ăn, không phải khẩu phần một ngày cụ thể.</p></details>{% endif %}
+  <p class="small muted" style="margin-top:10px">Nhận xét theo quy tắc chung (WHO, IOM) để gia đình theo dõi — không thay lời khuyên của bác sĩ dinh dưỡng.</p>
+</section>
+
+{% if latest %}{% set d = latest.data %}
+<section class="card" aria-label="Thực đơn hiện tại" style="margin-top:12px">
+  <div class="card-h"><span class="chip-ic">{{ icon('utensils') }}</span><h3>Thực đơn từ {{ latest.since|dmy }}</h3></div>
+  {% if d.milks %}<h4 class="nu-h">Sữa</h4><ul class="nu-list">{% for x in d.milks %}
+    <li><b>{{ x.name }}</b> <span class="muted">· {{ MILK_KINDS[x.kind][0] }}</span>
+      {% if x.ml %} — {{ x.ml }} ml × {{ x.times }} cữ = <b>{{ x.ml * x.times }} ml</b>/ngày{% endif %}
+      {% if x.sweet %} <span class="badge warn">có đường</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  {% if d.main_meals is not none %}<h4 class="nu-h">Bữa ăn</h4>
+    <p>{{ d.main_meals }} bữa chính{% if d.snacks is not none %} · {{ d.snacks }} bữa phụ{% endif %}
+      {% if d.added_fat == 'co' %} · có thêm dầu / mỡ / bơ{% elif d.added_fat == 'khong' %} · chưa thêm dầu / mỡ{% endif %}</p>{% endif %}
+  {% if d.foods %}<h4 class="nu-h">Món thường ăn</h4><dl class="nu-foods">{% for k, (label, _) in GROUPS.items() if d.foods.get(k) %}
+    <dt>{{ label }}</dt><dd>{{ d.foods[k] }}</dd>{% endfor %}</dl>{% endif %}
+  {% if d.dislikes %}<p><b>Không thích:</b> {{ d.dislikes }}</p>{% endif %}
+  {% if d.note %}<p class="small muted">{{ d.note }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if not readonly %}
+<details class="card nu-form" style="margin-top:12px" {{ 'open' if error or not latest }}>
+  <summary><b>{{ 'Cập nhật thực đơn' if latest else 'Khai thực đơn' }}</b></summary>
+  <form method="post" class="stack" style="margin-top:10px">
+    <p class="small muted">Lưu thành một thời kỳ mới (bản cũ vẫn giữ để so với đường cân nặng). Điền sẵn theo bản gần nhất.</p>
+    <div class="fields"><div><label for="since">Áp dụng từ ngày</label><input type="date" id="since" name="since" value="{{ fv.since }}" required></div></div>
+    <h4 class="nu-h">Sữa đang uống</h4>
+    {% set filled = fv.milks|selectattr('kind')|list|length %}
+    {% for x in fv.milks %}{% if loop.index0 <= filled %}{{ milk_row(loop.index0, x) }}{% endif %}{% endfor %}
+    {% if filled + 1 < fv.milks|length %}<details><summary>Thêm loại sữa</summary>
+      {% for x in fv.milks %}{% if loop.index0 > filled %}{{ milk_row(loop.index0, x) }}{% endif %}{% endfor %}</details>{% endif %}
+    <h4 class="nu-h">Bữa ăn</h4>
+    <div class="fields">
+      <div><label>Số bữa chính / ngày</label><input type="number" inputmode="numeric" min="0" max="6" name="main_meals" value="{{ fv.main_meals if fv.main_meals is not none else '' }}"></div>
+      <div><label>Số bữa phụ / ngày</label><input type="number" inputmode="numeric" min="0" max="6" name="snacks" value="{{ fv.snacks if fv.snacks is not none else '' }}"></div>
+      <div><label>Thêm dầu / mỡ / bơ vào món?</label><select name="added_fat">
+        <option value="" {{ 'selected' if not fv.added_fat }}>Không rõ</option>
+        <option value="co" {{ 'selected' if fv.added_fat == 'co' }}>Có</option>
+        <option value="khong" {{ 'selected' if fv.added_fat == 'khong' }}>Không</option></select></div>
+    </div>
+    <h4 class="nu-h">Món thường ăn <span class="small muted">(cách nhau dấu phẩy, nhóm nào không ăn để trống)</span></h4>
+    <div class="fields">{% for k, (label, eg) in GROUPS.items() %}
+      <div><label for="food_{{ k }}">{{ label }}</label><input id="food_{{ k }}" name="food_{{ k }}" value="{{ fv['food_' ~ k] }}" placeholder="{{ eg }}"></div>{% endfor %}
+    </div>
+    <div class="fields">
+      <div class="wide"><label for="dislikes">Không thích / không chịu ăn</label><input id="dislikes" name="dislikes" value="{{ fv.dislikes }}" placeholder="thịt heo, thịt bò"></div>
+      <div class="wide"><label for="note">Ghi chú</label><textarea id="note" name="note" rows="2" placeholder="Bé không thích thì gia đình cho ăn món bé thích">{{ fv.note }}</textarea></div>
+    </div>
+    <button class="btn">{{ icon('check') }} Lưu thực đơn</button>
+  </form>
+</details>
+{% endif %}
+
+{% if hist|length > 1 %}
+<section class="card" aria-label="Các thời kỳ trước" style="margin-top:12px">
+  <div class="card-h"><span class="chip-ic">{{ icon('history') }}</span><h3>Các thời kỳ trước</h3></div>
+  <ul class="nu-hist">{% for h in hist[1:] %}
+    <li><span><b>Từ {{ h.since|dmy }}</b> <span class="small muted">{{ summary(h.data) }}</span></span>
+      {% if not readonly %}<form method="post"><input type="hidden" name="action" value="delete"><input type="hidden" name="plan_id" value="{{ h.id }}">
+        <button class="link-btn" title="Xoá bản này (nhập nhầm)">Xoá</button></form>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

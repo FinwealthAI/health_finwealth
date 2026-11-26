@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import ledger
+from . import compact, ledger, nutrition
 from .config import Settings
 from .errors import USER_ERRORS, ImportFailed, StoreError
 from .fmt import vnd
@@ -38,6 +38,9 @@ Cách dùng:
 - Gọi list_family_members trước để biết có những ai; tham số `member` nhận id 8 ký tự hoặc một phần tên (không cần dấu).
 - Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
+- Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích — gia đình khai theo từng thời kỳ) → get_nutrition: kèm
+  đánh giá theo quy tắc (lượng sữa, năng lượng, 8 nhóm thực phẩm WHO, nguồn sắt, tốc độ tăng cân). Người dùng kể thực
+  đơn và MUỐN lưu → đưa bản tóm tắt cho họ xác nhận rồi mới gọi set_nutrition (mỗi lần lưu là một thời kỳ mới).
 - Bảo hiểm: BHYT thanh toán trực tiếp tại viện (chỉ ghi nhận số quỹ đã trả); bảo hiểm tư nhân (công ty có thể đổi mỗi năm) là BỒI
   THƯỜNG SAU qua app. Hồ sơ bồi thường tự mở khi nhập hoá đơn có tiền gia đình trả và người đó có bảo hiểm tư
   nhân CÒN HIỆU LỰC vào ngày khám → list_claims (hạn nộp, giấy còn thiếu, file để nộp), update_claim khi người dùng báo đã nộp / bổ sung /
@@ -69,6 +72,17 @@ class NewMember(BaseModel):
     name: str = Field(description="Họ tên đầy đủ, có dấu.")
     birth_date: str | None = Field(None, description="YYYY-MM-DD (hoặc YYYY nếu chỉ biết năm).")
     gender: Literal["male", "female", "other"] | None = None
+
+
+class MilkIn(BaseModel):
+    name: str = Field(description="Tên sữa như trên hộp, vd 'HiPP số 3', 'a2 Full Cream'.")
+    kind: Literal["sua_me", "cong_thuc", "sua_tuoi", "sua_tuoi_it_beo", "nang_luong_cao", "khac"] = Field(
+        description="sua_me | cong_thuc (sữa công thức) | sua_tuoi (nguyên kem) | sua_tuoi_it_beo | nang_luong_cao "
+                    "(≈1 kcal/ml, vd PediaSure) | khac (sữa hạt, đậu…)")
+    ml_per_feed: int | None = Field(None, description="ml mỗi cữ (sữa mẹ có thể bỏ trống).")
+    feeds_per_day: int | None = Field(None, description="Số cữ mỗi ngày.")
+    sweetened: bool = Field(False, description="Có đường / có hương vị ngọt.")
+    kcal_per_100ml: int | None = Field(None, description="kcal/100 ml ghi trên hộp, nếu biết.")
 
 
 class UploadedFile(BaseModel):
@@ -161,6 +175,73 @@ def build_server(settings: Settings) -> MCPServer:
             since: chỉ lấy từ ngày này (YYYY-MM-DD).
         """
         return await guarded(records.lab_trend(member, test, since))
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_nutrition(member: str) -> dict:
+        """Dinh dưỡng một người do gia đình khai: thực đơn hiện tại (sữa, số bữa, món thường ăn theo nhóm, món không
+        thích), các thời kỳ trước, và đánh giá theo quy tắc chung (WHO/IOM) cùng đường cân nặng trong hồ sơ: lượng sữa,
+        năng lượng từ sữa so với nhu cầu ước tính, 8 nhóm thực phẩm, nguồn sắt, tốc độ tăng cân, z-score trên phiếu.
+        Đánh giá là để theo dõi, không phải chẩn đoán.
+
+        Args:
+            member: id thành viên hoặc một phần tên.
+        """
+        async def run():
+            m = await records.member(member)
+            with ledger.connect() as conn:
+                hist = nutrition.history(conn, await owner(), m["id"])
+            obs = [compact.observation(r) for r in await records.rows(m, "Observation")]
+            latest = hist[0] if hist else None
+            a = nutrition.assess(latest["data"] if latest else None, m, obs)
+            return {"member": m["name"], "member_id": m["id"], "age_months": a["age_m"],
+                    "current": {"since": latest["since"], **latest["data"]} if latest else None,
+                    "assessment": {"milk_ml_per_day": a["milk_ml"], "milk_kcal_per_day": a["milk_kcal"],
+                                   "energy_need_kcal_estimate": a["need"], "milk_share_percent": a["share"],
+                                   "who_food_groups": {label: ok for label, ok in a["who_groups"]},
+                                   "who_food_group_score": a["who_score"], "weight": a["growth"], "zscores": a["zscores"],
+                                   "notes": a["notes"]},
+                    "previous": [{"since": h["since"], "summary": nutrition.summary(h["data"])} for h in hist[1:]],
+                    "note": None if latest else "Chưa khai thực đơn — trang Dinh dưỡng của người này trên web, hoặc set_nutrition."}
+        return await guarded(run())
+
+    @mcp.tool(annotations=WRITES)
+    async def set_nutrition(member: str, milks: list[MilkIn] | None = None, main_meals: int | None = None,
+                            snacks: int | None = None, added_fat: Literal["co", "khong", ""] = "",
+                            foods: dict[str, str] | None = None, dislikes: str = "", note: str = "",
+                            since: str | None = None) -> dict:
+        """GHI một thời kỳ dinh dưỡng mới (không sửa bản cũ). CHỈ gọi khi người dùng muốn lưu và đã xác nhận nội dung.
+        Ghi đúng lời người dùng kể, không tự thêm món.
+
+        Args:
+            member: id thành viên hoặc một phần tên.
+            milks: các loại sữa đang uống (tối đa 4).
+            main_meals / snacks: số bữa chính / bữa phụ mỗi ngày.
+            added_fat: "co" | "khong" | "" (không rõ) — có thêm dầu / mỡ / bơ vào món không.
+            foods: món thường ăn theo nhóm, giá trị là chuỗi cách nhau dấu phẩy. Khoá: tinh_bot, thit_do, gia_cam, ca,
+                hai_san (tôm, cua, sò, hến…), noi_tang, trung, dau_hat, sua_che_pham (sữa chua, phô mai), rau_cu,
+                trai_cay, chat_beo.
+            dislikes: món không thích / không chịu ăn.
+            note: ghi chú của gia đình.
+            since: áp dụng từ ngày (YYYY-MM-DD), mặc định hôm nay.
+        """
+        async def run():
+            m = await records.member(member)
+            bad = set(foods or {}) - set(nutrition.GROUPS)
+            if bad:
+                raise ValueError(f"Nhóm thực phẩm không có: {', '.join(sorted(bad))}. Dùng: {', '.join(nutrition.GROUPS)}")
+            if len(milks or []) > nutrition.MILK_ROWS:
+                raise ValueError(f"Tối đa {nutrition.MILK_ROWS} loại sữa.")
+            form = {"since": since or "", "main_meals": main_meals, "snacks": snacks, "added_fat": added_fat,
+                    "dislikes": dislikes, "note": note, **{f"food_{k}": v for k, v in (foods or {}).items()}}
+            for i, x in enumerate(milks or []):
+                form.update({f"milk_name_{i}": x.name, f"milk_kind_{i}": x.kind, f"milk_ml_{i}": x.ml_per_feed,
+                             f"milk_times_{i}": x.feeds_per_day, f"milk_sweet_{i}": "1" if x.sweetened else "",
+                             f"milk_kcal_{i}": x.kcal_per_100ml})
+            day, data = nutrition.from_form(form)
+            with ledger.connect() as conn:
+                pid = nutrition.save(conn, await owner(), m["id"], day, data)
+            return {"saved": True, "id": pid, "member": m["name"], "since": day, "summary": nutrition.summary(data)}
+        return await guarded(run())
 
     # Tài khoản của MCP (MCP_OWNER): hồ sơ, sổ bảo hiểm, bản nháp chỉ thấy/ghi trong phạm vi tài khoản này.
     async def owner() -> str:

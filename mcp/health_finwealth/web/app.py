@@ -28,7 +28,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from .. import analytes, compact, finwealth, fmt, labvalues, ledger, sealed
+from .. import analytes, compact, finwealth, fmt, labvalues, ledger, nutrition, sealed
 from ..config import Settings
 from ..dates import days_between, is_day, today_iso
 from ..errors import USER_ERRORS, ExtractionError, ImportFailed
@@ -277,6 +277,7 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/thanh-vien/{mid}/dong-thoi-gian": ("GET",),
     "/thanh-vien/{mid}/tai-lieu": ("GET",),
     "/thanh-vien/{mid}/tiem-chung": ("GET",),
+    "/thanh-vien/{mid}/dinh-duong": ("GET",),        # xem; khai / sửa là việc của chủ kho
     "/ban-ghi/{sid}/{rid}": ("GET",),
     "/ban-ghi/{sid}/{rid}/tep/{idx:int}": ("GET",),
     "/khac": ("GET",),
@@ -719,6 +720,33 @@ def build(settings: Settings):
         return render(request, "vaccines.html", ctx, m=m,
                       p=vaccines.plan(imm, appt, enc, m.get("birth_date"), date.today()))
 
+    async def member_nutrition(request: Request, ctx: Ctx) -> Response:
+        """Dinh dưỡng: sữa, bữa ăn, món thường ăn theo từng thời kỳ (nutrition.py) + đánh giá với đường cân nặng.
+        Tài khoản chỉ xem: chỉ xem (POST bị page() chặn). Sổ của chủ kho (ctx.client.owner) — người xem cũng thấy."""
+        m = await ctx.member(request.path_params["mid"])
+        owner, error, values = ctx.client.owner, None, None
+        if request.method == "POST":
+            f = await request.form()
+            try:
+                with ledger.connect() as conn:
+                    if f.get("action") == "delete":
+                        nutrition.delete(conn, owner, m["id"], int(f.get("plan_id") or 0))
+                    else:
+                        since, data = nutrition.from_form(f)
+                        nutrition.save(conn, owner, m["id"], since, data)
+                return redirect(f"/thanh-vien/{m['id']}/dinh-duong#danh-gia")
+            except ValueError as exc:
+                error, values = str(exc), nutrition.echo_form(f)
+        with ledger.connect() as conn:
+            hist = nutrition.history(conn, owner, m["id"])
+        obs = [compact.observation(r) for r in await ctx.records.rows(m, "Observation")]
+        latest = hist[0] if hist else None
+        a = nutrition.assess(latest["data"] if latest else None, m, obs)
+        return render(request, "nutrition.html", ctx, m=m, hist=hist, latest=latest, a=a, error=error,
+                      fv=values or nutrition.to_form(latest["data"] if latest else None, date.today().isoformat()),
+                      GROUPS=nutrition.GROUPS, MILK_KINDS=nutrition.MILK_KINDS, summary=nutrition.summary,
+                      status=400 if error else 200)
+
     async def member_documents(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
         rows = await ctx.records.rows(m, "DocumentReference")
@@ -1139,6 +1167,7 @@ def build(settings: Settings):
         ("/thanh-vien/{mid}/xet-nghiem/{key:path}", member_lab_detail, ("GET",)),
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
         ("/thanh-vien/{mid}/tiem-chung", member_vaccines, ("GET",)),
+        ("/thanh-vien/{mid}/dinh-duong", member_nutrition, ("GET", "POST")),
         ("/ban-ghi/{sid}/{rid}", record_page, ("GET",)),
         ("/ban-ghi/{sid}/{rid}/tep/{idx:int}", record_attachment, ("GET",)),
         ("/nguon", sources_page, ("GET",)),
