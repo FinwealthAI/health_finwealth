@@ -19,8 +19,10 @@ import sys
 import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
+from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException
 from starlette.requests import Request
 from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
@@ -29,7 +31,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from .. import analytes, compact, finwealth, fmt, labvalues, ledger, nutrition, sealed
-from ..config import Settings
+from ..config import Settings, env_flag
 from ..dates import days_between, is_day, today_iso
 from ..errors import USER_ERRORS, ExtractionError, ImportFailed
 from ..names import best_name
@@ -53,7 +55,7 @@ MAX_UPLOAD = importer.MAX_FILE_BYTES                # mỗi ảnh / PDF phiếu
 MAX_BUNDLE = 3 * importer.MAX_FILE_BYTES            # mỗi file FHIR JSON
 AI_COOKIE = "hf_ai"  # AI đã chọn lần trước (chỉ là tên lựa chọn, không phải dữ liệu nhạy cảm)
 PAGE_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            "frame-src 'self'; object-src 'self'")
+            "frame-src 'self'; object-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 # file trong hồ sơ là dữ liệu nhập từ ngoài: mọi loại trừ PDF trả kèm sandbox — HTML/SVG không chạy được script trên app
 SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
@@ -109,23 +111,37 @@ def ai_choice_of(form) -> str:
     return (extract_ai.provider() or "none") if form.get("use_ai") else "none"
 
 
-def remember_ai(resp: Response, choice: str) -> Response:
-    resp.set_cookie(AI_COOKIE, choice, max_age=365 * 86400, httponly=True, samesite="strict")
+def is_https(request: Request | None) -> bool:
+    """Đang chạy qua HTTPS (hoặc Tailscale Serve / reverse proxy gửi X-Forwarded-Proto: https), hoặc bật HF_SECURE_COOKIE."""
+    if env_flag("HF_SECURE_COOKIE"):
+        return True
+    if request is None:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
+
+def remember_ai(resp: Response, choice: str, request: Request | None = None) -> Response:
+    resp.set_cookie(AI_COOKIE, choice, max_age=365 * 86400, httponly=True, samesite="strict", secure=is_https(request))
     return resp
 
 
-def set_session(resp: Response, sid: str, remember: bool = True) -> Response:
+def set_session(resp: Response, sid: str, remember: bool = True, request: Request | None = None) -> Response:
     """remember ("Duy trì đăng nhập 30 ngày") → cookie giữ 30 ngày; không → cookie phiên, mất khi đóng trình duyệt
     (server còn cắt phiên sau 12 giờ — auth.SHORT_SESSION_SECONDS)."""
     resp.set_cookie(auth.COOKIE, sid, max_age=auth.SESSION_SECONDS if remember else None, httponly=True,
-                    samesite="strict")
+                    samesite="strict", secure=is_https(request))
     return resp
 
 
 def safe_path(target, default: str = "/") -> str:
-    """Đường dẫn chuyển hướng lấy từ form / query (`back`, `next`): chỉ nhận đường dẫn TRONG app (chặn open redirect)."""
+    """Đường dẫn chuyển hướng lấy từ form / query (`back`, `next`): chỉ nhận đường dẫn TRONG app (chặn open redirect,
+    kể cả kiểu `/\\evil.com` mà trình duyệt tự đổi `\\` thành `/`)."""
     t = str(target or "")
-    return t if t.startswith("/") and not t.startswith("//") else default
+    if not t.startswith("/") or t.startswith("//") or "\\" in t or any(ord(c) < 32 for c in t):
+        return default
+    parts = urlsplit(t)
+    return t if not parts.scheme and not parts.netloc else default
 
 
 def redirect(target: str, default: str = "/") -> RedirectResponse:
@@ -249,18 +265,44 @@ def render(request: Request, name: str, ctx: Ctx | None = None, status: int = 20
     kw.setdefault("readonly", bool(ctx and ctx.viewer))   # template ẩn nút nhập / sửa / xoá với tài khoản chỉ xem
     kw.setdefault("path", request.url.path)
     resp = templates.TemplateResponse(request, name, kw, status_code=status)
-    resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": PAGE_CSP})
+    resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+                         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                         "Content-Security-Policy": PAGE_CSP})
     return resp
 
 
+def _expected_scheme(request: Request) -> str:
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+    return proto if proto in ("http", "https") else request.url.scheme
+
+
 def same_origin(request: Request) -> bool:
-    """Chặn POST từ trang khác (bổ sung cho cookie SameSite=Strict)."""
+    """Chặn POST từ trang khác (bổ sung cho cookie SameSite=Strict): kiểm tra Sec-Fetch-Site, Origin (cả scheme + host)
+    và fallback Referer khi thiếu Origin."""
+    fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if fetch_site and fetch_site not in ("same-origin", "none"):
+        return False
+    host = request.headers.get("host") or ""
+    scheme = _expected_scheme(request)
     origin = request.headers.get("origin")
-    return origin is None or origin.split("://", 1)[-1] == request.headers.get("host")
+    if origin is not None:
+        p = urlsplit(origin)
+        return bool(p.scheme and p.netloc) and p.scheme.lower() == scheme and p.netloc == host
+    referer = request.headers.get("referer")
+    if referer is not None:
+        p = urlsplit(referer)
+        return bool(p.scheme and p.netloc) and p.scheme.lower() == scheme and p.netloc == host
+    return True
 
 
 async def form_of(request: Request):
-    return await request.form(max_files=importer.MAX_UPLOAD_FILES, max_fields=4000, max_part_size=MAX_UPLOAD)
+    try:
+        return await request.form(max_files=importer.MAX_UPLOAD_FILES, max_fields=4000, max_part_size=MAX_BUNDLE)
+    except (MultiPartException, HTTPException) as exc:
+        raise ValueError(
+            f"Tệp tải lên vượt quá giới hạn cho phép (tối đa {importer.MAX_UPLOAD_FILES} tệp; "
+            f"mỗi ảnh/PDF ≤ {MAX_UPLOAD // 1024 // 1024} MB, file FHIR ≤ {MAX_BUNDLE // 1024 // 1024} MB)."
+        ) from exc
 
 
 # ------------------------------------------------------------------ tài khoản chỉ xem & quản lý tài khoản
@@ -358,6 +400,8 @@ def build(settings: Settings):
         async def wrapped(request: Request) -> Response:
             account = auth.session(request.cookies.get(auth.COOKIE))
             if not account:  # hết hạn, tài khoản không còn hoặc bị khoá
+                if request.headers.get("x-requested-with") == "fetch":
+                    return Response("Phiên đăng nhập đã hết hạn", status_code=401)
                 return RedirectResponse(f"/dang-nhap?next={quote(request.url.path)}", status_code=303)
             if request.method == "POST" and not same_origin(request):
                 return Response("Yêu cầu không hợp lệ", status_code=403)
@@ -380,10 +424,16 @@ def build(settings: Settings):
                 await ctx.close()
         return wrapped
 
+    def _allow_finwealth(ctx: Ctx) -> bool:
+        return (not ctx.viewer) and finwealth.allowed_for(
+            ctx.user, settings.mcp_owner, is_admin=ctx.account["role"] == "admin")
+
     # ---------------------------------------------------------- đăng nhập
     async def login_page(request: Request) -> Response:
         error, username, remember = None, "", True          # lần đầu mở: ô "Duy trì đăng nhập" tick sẵn
         if request.method == "POST":
+            if not same_origin(request):
+                return Response("Yêu cầu không hợp lệ", status_code=403)
             form = await request.form()
             username, remember = str(form.get("username", "")).strip(), form.get("remember") == "1"
             try:
@@ -391,15 +441,16 @@ def build(settings: Settings):
             except auth.LoginError as exc:
                 error = str(exc)                              # gõ lại: giữ tên đăng nhập + lựa chọn, KHÔNG giữ mật khẩu
             else:
-                return set_session(redirect(form.get("next")), sid, remember)
+                return set_session(redirect(form.get("next")), sid, remember, request)
         return render(request, "login.html", error=error, username=username, remember=remember,
                       next=request.query_params.get("next", "/"))
 
     async def logout_page(request: Request) -> Response:
-        if same_origin(request):
-            await auth.logout(request.cookies.get(auth.COOKIE))
+        if not same_origin(request):
+            return Response("Yêu cầu không hợp lệ", status_code=403)
+        await auth.logout(request.cookies.get(auth.COOKIE))
         resp = RedirectResponse("/dang-nhap", status_code=303)
-        resp.delete_cookie(auth.COOKIE)
+        resp.delete_cookie(auth.COOKIE, httponly=True, samesite="strict", secure=is_https(request))
         return resp
 
     # ---------------------------------------------------------- tổng quan
@@ -414,7 +465,8 @@ def build(settings: Settings):
             layout = dashboard.load(conn, ctx.user)
             open_claims = ledger.claims(conn, owner=ctx.user, open_only=True)
         drafts = importer.list_drafts(ctx.user)
-        widgets = await dashboard.build(ctx.records, layout, ctx.user, members, drafts=len(drafts), skipped=ctx.skipped())
+        widgets = await dashboard.build(ctx.records, layout, ctx.user, members, drafts=len(drafts),
+                                        skipped=ctx.skipped(), allow_finwealth=_allow_finwealth(ctx))
         return render(request, "home.html", ctx, widgets=widgets, members=members, open_claims=open_claims,
                       drafts=drafts, edit=request.query_params.get("sua") == "1",
                       just_skipped=request.query_params.get("bo-qua") == "1")
@@ -470,10 +522,13 @@ def build(settings: Settings):
         key = ctx.key(m)
         owner, only = await ctx.meds_scope()   # lịch thuốc: tài khoản chỉ xem đọc của chủ kho, chỉ người được xem
         with ledger.connect() as conn:
-            covs = ledger.coverages(conn, key)
-            limits = {x["coverage_id"]: x for x in ledger.private_limit_left(conn, key)}
-            claims = ledger.claims(conn, owner=ctx.user, key=key)
-            money = ledger.money_summary(conn, key=key, owner=ctx.user)
+            if ctx.viewer:                     # sổ bảo hiểm là tài chính của chủ kho — tài khoản chỉ xem không thấy
+                covs, limits, claims, money = [], {}, [], {}
+            else:
+                covs = ledger.coverages(conn, key)
+                limits = {x["coverage_id"]: x for x in ledger.private_limit_left(conn, key)}
+                claims = ledger.claims(conn, owner=ctx.user, key=key)
+                money = ledger.money_summary(conn, key=key, owner=ctx.user)
             meds_plan = [r for r in reminders.list_for(conn, owner, member_id=m["id"], member_ids=only)
                          if r["running"] or r["upcoming"]]
             # gợi ý "tạo lịch nhắc" là việc của người quản lý hồ sơ — tài khoản chỉ xem không lập lịch được
@@ -590,7 +645,7 @@ def build(settings: Settings):
             doc = ExtractedDocument(document_kind="khac", patient=PatientOnDocument(name=member["name"]))
         draft = importer.create_draft(doc, member, saved, mode=mode, meta=meta, owner=ctx.user,
                                       notes=notes, candidates=cands)
-        return remember_ai(RedirectResponse(f"/nhap-phieu/{draft['id']}", status_code=303), choice)
+        return remember_ai(RedirectResponse(f"/nhap-phieu/{draft['id']}", status_code=303), choice, request)
 
     async def import_review(request: Request, ctx: Ctx) -> Response:
         did = request.path_params["did"]
@@ -622,7 +677,7 @@ def build(settings: Settings):
                     member, _, notes = importer.guess_member(await ctx.members(), doc)
                 importer.update_draft(did, forms.keep_told(doc, f), ctx.user, mode="api", meta=meta, member=member,
                                       notes=notes)
-                return remember_ai(RedirectResponse(f"/nhap-phieu/{did}", status_code=303), choice)
+                return remember_ai(RedirectResponse(f"/nhap-phieu/{did}", status_code=303), choice, request)
             try:
                 doc = forms.parse(f)
             except ValueError as exc:
@@ -664,7 +719,10 @@ def build(settings: Settings):
         members = await ctx.members()
         who = request.query_params.get("nguoi")
         who = who if who in {m["id"] for m in members} else None
-        fw, visits = await asyncio.gather(finwealth.health_claims(), costs.member_visits(ctx.records, members))
+        if _allow_finwealth(ctx):
+            fw, visits = await asyncio.gather(finwealth.health_claims(), costs.member_visits(ctx.records, members))
+        else:
+            fw, visits = finwealth.off_result(), await costs.member_visits(ctx.records, members)
         with ledger.connect() as conn:
             all_claims = ledger.claims(conn, owner=ctx.user)
             invoices = ledger.invoices(conn, owner=ctx.user, start=per["start"], end=per["end"])
@@ -921,7 +979,7 @@ def build(settings: Settings):
                                                  str(f.get("password2") or ""), remember)
             except USER_ERRORS as exc:
                 return render(request, "password.html", ctx, status=400, error=str(exc))
-            return set_session(RedirectResponse("/doi-mat-khau?xong=1", status_code=303), sid, remember)
+            return set_session(RedirectResponse("/doi-mat-khau?xong=1", status_code=303), sid, remember, request)
         return render(request, "password.html", ctx, done=request.query_params.get("xong") == "1")
 
     async def more_page(request: Request, ctx: Ctx) -> Response:
@@ -1192,7 +1250,8 @@ def build(settings: Settings):
     web = GZipMiddleware(app, minimum_size=1000)
 
     async def asgi(scope, receive, send):
-        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
+        path = scope.get("path") or ""
+        if scope["type"] == "http" and (path == "/mcp" or path.startswith("/mcp/")):
             if not token:
                 await _plain(send, 503, b"MCP chua bat: dat MCP_AUTH_TOKEN")
                 return

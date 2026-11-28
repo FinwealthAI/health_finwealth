@@ -208,7 +208,7 @@ if (dash) {
     fd.append("order", [...dash.querySelectorAll(":scope > .w")].map((w) => w.dataset.wid).join(","));
     fetch("/bang-dieu-khien", { method: "POST", body: fd, credentials: "same-origin",
                                 headers: { "X-Requested-With": "fetch" } })
-      .then((r) => { if (!r.ok) location.reload(); })
+      .then((r) => { if (r.redirected || r.status !== 204) location.reload(); })
       .catch(() => location.reload());
   };
   // Chỉ kéo được khi nắm tay cầm — để chọn chữ / bấm ô chọn bên trong ô vẫn bình thường
@@ -269,21 +269,31 @@ document.addEventListener("submit", (ev) => {
   const form = ev.target.closest("form[data-dose]");
   if (!form) return;
   ev.preventDefault();
+  if (form.dataset.inflight === "1") return;
+  form.dataset.inflight = "1";
   const fd = new FormData(form);
   const on = fd.get("on") === "1";
   const row = form.closest(".dose");
+  const btn = form.querySelector("button");
+  if (btn) btn.disabled = true;
+  if (row && !("wasLate" in row.dataset)) row.dataset.wasLate = row.classList.contains("late") ? "1" : "0";
   fetch(form.action, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
     .then((r) => {
-      if (!r.ok) { form.submit(); return; }
+      if (r.redirected || r.status !== 204) { form.submit(); return; }
       row.classList.toggle("taken", on);
-      if (on) row.classList.remove("late");
+      row.classList.toggle("late", !on && row.dataset.wasLate === "1");
       form.querySelector("[name=on]").value = on ? "0" : "1";
-      const btn = form.querySelector("button");
-      btn.setAttribute("aria-pressed", on ? "true" : "false");
-      btn.title = on ? "Bỏ đánh dấu" : "Đánh dấu đã uống";
+      if (btn) {
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.title = on ? "Bỏ đánh dấu" : "Đánh dấu đã uống";
+      }
       refreshDoseCounters(form.closest("[data-doses]"));
     })
-    .catch(() => form.submit());
+    .catch(() => form.submit())
+    .finally(() => {
+      delete form.dataset.inflight;
+      if (btn) btn.disabled = false;
+    });
 });
 
 // Thanh tải trên đỉnh: bấm link / gửi form trong app mà máy chủ chưa trả trang ngay (Tailscale, mạng 4G) → thanh chạy

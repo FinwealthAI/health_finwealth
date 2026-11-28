@@ -96,6 +96,7 @@
   </ul>{% else %}<div class="empty">{{ icon('hospital') }}Chưa có lần khám nào.</div>{% endif %}
 </div>
 
+{% if not readonly or covs %}
 <h2 id="bao-hiem" style="display:flex;align-items:center;gap:8px">{{ icon('shield') }} Bảo hiểm</h2>
 {% if not readonly %}<p class="small"><a href="/boi-thuong?nguoi={{ m.id }}">{{ icon('receipt') }} Chi phí từng lần khám: BHYT, bảo hiểm tư nhân, tự trả {{ icon('chevron') }}</a></p>{% endif %}
 <div class="grid">
@@ -116,8 +117,7 @@
     </form>{% endif %}
   </div>
   {% endfor %}
-  {% if readonly %}{% if not covs %}<div class="card empty">{{ icon('shield') }}Chưa có thông tin bảo hiểm.</div>{% endif %}
-  {% else %}
+  {% if not readonly %}
   <details class="card" {{ 'open' if not covs }}>
     <summary style="margin:0;font-weight:600">Thêm thẻ / kỳ hợp đồng</summary>
     <p class="small muted">Mỗi năm hợp đồng là một mục riêng — gia hạn hay đổi công ty thì thêm mục mới, hồ sơ cũ vẫn giữ kỳ cũ.</p>
@@ -136,6 +136,7 @@
   </details>
   {% endif %}
 </div>
+{% endif %}
 
 {% if claims %}
 <h2>Hồ sơ bồi thường</h2>

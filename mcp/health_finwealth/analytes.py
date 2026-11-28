@@ -460,9 +460,12 @@ LOG_SCALE = {"hbv-dna"}
 
 
 def undetected(o: dict) -> bool:
-    """Kết quả định tính "dưới ngưỡng phát hiện / không phát hiện" của chỉ số định lượng (tải lượng virus)."""
+    """Kết quả "dưới ngưỡng phát hiện / không phát hiện" của chỉ số định lượng (tải lượng virus): dạng chữ
+    ("Dưới ngưỡng phát hiện", "Âm tính"…) hoặc dạng số có dấu `<` / `≤` (vd `< 20 IU/mL`)."""
     v = o.get("value")
-    return isinstance(v, str) and bool(labvalues.UNDETECTED.search(fold(v)))
+    if isinstance(v, str):
+        return bool(labvalues.UNDETECTED.search(fold(v)))
+    return isinstance(v, dict) and v.get("comparator") in ("<", "<=")
 
 
 def unit_label(o: dict) -> str | None:

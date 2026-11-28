@@ -129,19 +129,40 @@ def sniff_kind(head: bytes) -> str | None:
     return None
 
 
-def check_files(paths: list[str] | None) -> list[Path]:
-    """Chỉ nhận ẢNH / PDF thật (đuôi + nội dung). Đường dẫn do MCP (model) đưa vào — chặn để model bị lừa
-    (prompt-injection) không thể chép .env, khoá, file hệ thống… vào hồ sơ rồi tải lại qua web."""
+def _allowed_import_dirs() -> list[Path]:
+    raw = env("MCP_IMPORT_DIR")
+    if not raw:
+        return []
+    return [Path(d.strip()).expanduser().resolve() for d in raw.split(",") if d.strip()]
+
+
+def _in_any(path: Path, roots: list[Path]) -> bool:
+    return any(path == r or r in path.parents for r in roots)
+
+
+def check_files(paths: list[str] | None, *, external: bool = False) -> list[Path]:
+    """Chỉ nhận ẢNH / PDF thật (đuôi + nội dung). Đường dẫn do MCP (model) đưa vào (`external=True`) — chặn để model
+    bị lừa (prompt-injection) không thể chép .env, khoá, file hệ thống, hay giải mã file nội bộ trong kho/nháp.
+    Khi đặt MCP_IMPORT_DIR trong .env, chỉ cho phép đọc file bên trong thư mục đó."""
+    blocked_roots = [ledger.DB_PATH.parent.resolve(), DRAFT_DIR.resolve()] if external else []
+    allowed_roots = _allowed_import_dirs()
     out = []
     for p in paths or []:
         f = Path(p).expanduser().resolve()
+        if (blocked_roots and _in_any(f, blocked_roots)) or (allowed_roots and not _in_any(f, allowed_roots)):
+            raise ImportFailed(f"Đường dẫn không được phép nhập: {Path(p).name}")
         if not f.is_file():
-            raise ImportFailed(f"Không thấy file: {p}")
+            raise ImportFailed(f"Không thấy file: {Path(p).name}")
         if f.suffix.lower() not in ALLOWED_SUFFIX:
             raise ImportFailed(f"Chỉ nhận ảnh hoặc PDF (JPG/PNG/WEBP/HEIC/PDF): {f.name}")
         if f.stat().st_size > MAX_FILE_BYTES:
             raise ImportFailed(f"File quá lớn (>{MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
-        if not sniff_kind(sealed.read(f)[:16]):
+        if external:
+            with f.open("rb") as fh:
+                head = fh.read(16)
+        else:
+            head = sealed.read(f)[:16]
+        if not sniff_kind(head):
             raise ImportFailed(f"Nội dung {f.name} không phải ảnh hoặc PDF.")
         out.append(f)
     return out

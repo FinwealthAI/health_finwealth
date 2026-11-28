@@ -38,7 +38,7 @@ def metric_codes(analyte: str | None, vital: str | None) -> frozenset:
     return analytes.BY_ID[analyte].codes if analyte else analytes.VITALS[vital].codes
 
 
-def is_flagged(o: dict) -> bool:
+def is_flagged(o: dict, gender: str | None = None) -> bool:
     """Ngoài ngưỡng: theo đánh giá ghi trên phiếu; phiếu KHÔNG có đánh giá (hoặc ghi chữ lạ) thì so với khoảng tham
     chiếu trên phiếu (dữ liệu từ cổng bệnh viện / Synthea thường chỉ có khoảng tham chiếu). Dùng chung cho mọi trang."""
     status = labvalues.interp_status(o.get("interpretation"))
@@ -48,8 +48,8 @@ def is_flagged(o: dict) -> bool:
     if labvalues.is_positive(o.get("value")) and analytes.key(o) not in GOOD_WHEN_HIGH \
             and labvalues.NEGATIVE_REF.search(compact.fold(o.get("reference_range"))):
         return True
-    lo, hi = labvalues.parse_range(o.get("reference_range"))
-    return labvalues.outside(number(o.get("value")), lo, hi) in ("high", "low")
+    lo, hi = labvalues.parse_range(o.get("reference_range"), gender=gender)
+    return labvalues.outside(number(o.get("value")), lo, hi, labvalues.comparator(o.get("value"))) in ("high", "low")
 
 
 def sparkline_points(values: list[float], w: int = 96, h: int = 26) -> str:
@@ -212,7 +212,7 @@ def _trend(conv: list[float | None]) -> str:
     return "→" if abs(pct) < 3 else ("↑" if pct > 0 else "↓")
 
 
-def key_metrics(observations: list[dict], today_d: date) -> list[dict]:
+def key_metrics(observations: list[dict], today_d: date, gender: str | None = None) -> list[dict]:
     """Ô chỉ số chính (KEY_METRICS) — có ô khi người đó từng đo chỉ số ấy."""
     out = []
     for label, analyte, vital, words in KEY_METRICS:
@@ -221,7 +221,7 @@ def key_metrics(observations: list[dict], today_d: date) -> list[dict]:
             continue
         last = series[0]
         conv = series_numbers(series)
-        a = watch.assess(label, last, number(last.get("value")), last.get("reference_range"))
+        a = watch.assess(label, last, number(last.get("value")), last.get("reference_range"), gender=gender)
         level = watch.LEVEL.get(a["status"]) if a["status"] else None
         out.append(_tile(label, analytes.key(last), "key", series, conv, a, today_d,
                          trend=_trend(conv), flag=level == "out", status=a["status"],
@@ -248,7 +248,7 @@ def _short(name: str | None) -> str:
     return n.split(" (")[0] if len(n) > 24 and " (" in n else n
 
 
-def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date) -> list[dict]:
+def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date, gender: str | None = None) -> list[dict]:
     """Ô chỉ số cho các xét nghiệm có lần đo GẦN NHẤT ngoài ngưỡng theo phiếu (không thuộc nhóm chỉ số chính),
     xếp: mới trước cũ, quan trọng trước, rồi theo ngày. Mỗi cặp %/số lượng (vd bạch cầu ái toan % và #) chỉ giữ một."""
     by_key: dict[str, list[dict]] = {}
@@ -258,12 +258,12 @@ def notable_labs(observations: list[dict], skip_keys: set[str], today_d: date) -
     out = []
     for key, series in by_key.items():
         last = series[0]
-        if key in skip_keys or key in MINOR or MINOR_NAMES.search(key) or not is_flagged(last):
+        if key in skip_keys or key in MINOR or MINOR_NAMES.search(key) or not is_flagged(last, gender=gender):
             continue
         if key.endswith("-pct") and key[:-4] + "-abs" in by_key:     # phiếu có số lượng tuyệt đối → bỏ dạng %
             continue
         conv = series_numbers(series)
-        a = watch.assess(key, last, number(last.get("value")), last.get("reference_range"))
+        a = watch.assess(key, last, number(last.get("value")), last.get("reference_range"), gender=gender)
         if key in GOOD_WHEN_HIGH and a["status"] == "high":
             continue
         status = a["status"] or "abnormal"
@@ -295,8 +295,9 @@ async def member_view(records: HealthRecords, m: dict, encounters_limit: int = 6
         records.rows(m, "Immunization"))
     observations = [compact.observation(r) for r in obs_rows]  # mới → cũ
     today_d = today_d or date.today()
-    metrics = key_metrics(observations, today_d)
-    notable = notable_labs(observations, {x["key"] for x in metrics}, today_d)
+    gender = m.get("gender")
+    metrics = key_metrics(observations, today_d, gender=gender)
+    notable = notable_labs(observations, {x["key"] for x in metrics}, today_d, gender=gender)
     meds = [x for x in (compact.medication(r, today_d.isoformat()) for r in med_rows) if compact.medication_current(x)]
     conds = [compact.condition(r) for r in cond_rows]
     # Một lần đi khám có nhiều phiếu → mỗi phiếu một Encounter: gộp theo compact.visit_key (ngày, nơi khám).
@@ -509,10 +510,12 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
     for r in await records.rows(m, "Observation"):  # mới → cũ
         o = {**compact.observation(r), "sid": r.get("source_id"), "rid": r.get("source_resource_id")}
         by_key.setdefault(analytes.key(o), []).append(o)
+    gender = m.get("gender")
     groups: dict[str, dict] = {}
     for order, (key, obs) in enumerate(by_key.items()):
         first = obs[0]
         nums = series_numbers(obs)
+        target_unit = analytes.series_unit(obs)
         names = list(dict.fromkeys(o.get("name") for o in obs if o.get("name")))
         g = groups[key] = {"key": key, "name": analytes.display_name(first), "code": next((o["code"] for o in obs if o.get("code")), None),
                            "points": [], "ref": next((o["reference_range"] for o in obs if o.get("reference_range")), None),
@@ -522,10 +525,12 @@ async def lab_history(records: HealthRecords, m: dict) -> list[dict]:
                            "order": order, "report_group": report_group(obs)}
         g["panel"] = panel_of(g)
         for o, x in zip(obs, nums):
-            g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")), "num": x, "flag": is_flagged(o),
+            is_below = key in analytes.LOG_SCALE and analytes.undetected(o)
+            g["points"].append({"date": o.get("date"), "value": value_text(o.get("value")),
+                                "num": None if is_below else x, "flag": is_flagged(o, gender=gender),
                                 "name": o.get("name"), "sid": o["sid"], "rid": o["rid"],
-                                "below": x is None and key in analytes.LOG_SCALE and analytes.undetected(o),
-                                "converted": x is not None and analytes.unit_of(o) not in (None, analytes.series_unit(obs))})
+                                "below": is_below,
+                                "converted": (not is_below) and x is not None and analytes.unit_of(o) not in (None, target_unit)})
     out = []
     for g in groups.values():
         g["points"].sort(key=lambda p: p["date"] or "")
@@ -569,6 +574,7 @@ def _summary(rtype: str, row: dict) -> str:
 async def timeline(records: HealthRecords, m: dict) -> list[dict]:
     """Mỗi NGÀY một mốc: nơi khám, chẩn đoán, chỉ số (gom, nêu chỉ số ngoài ngưỡng), thuốc, phiếu, tài liệu…"""
     batches = await asyncio.gather(*[records.rows(m, t) for t in TIMELINE_TYPES])
+    gender = m.get("gender")
     days: dict[str, dict] = {}
     for rtype, rows in zip(TIMELINE_TYPES, batches):
         for r in rows:
@@ -581,7 +587,7 @@ async def timeline(records: HealthRecords, m: dict) -> list[dict]:
             if rtype == "Observation":
                 o = compact.observation(r)
                 entry = {**ref, "name": o.get("name"), "value": value_text(o.get("value")),
-                         "flag": is_flagged(o), "panel": obs_panel(o)}
+                         "flag": is_flagged(o, gender=gender), "panel": obs_panel(o)}
                 (d["vitals"] if o.get("category") == "vital-signs" else d["labs"]).append(entry)
                 if entry["flag"]:
                     d["abnormal"].append(entry)

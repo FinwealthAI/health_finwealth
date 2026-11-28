@@ -251,8 +251,10 @@ class HealthRecords:
                     x = analytes.convert(o, unit)
                     if x is not None:
                         label = next((analytes.unit_label(p) for p in obs if analytes.unit_of(p) == unit), unit)
-                        point = {"date": o.get("date"), "value": {"value": float(f"{x:.4g}"), "unit": label},
-                                 "original": o.get("value")}
+                        conv_val: dict[str, Any] = {"value": float(f"{x:.4g}"), "unit": label}
+                        if isinstance(o.get("value"), dict) and o["value"].get("comparator"):
+                            conv_val["comparator"] = o["value"]["comparator"]
+                        point = {"date": o.get("date"), "value": conv_val, "original": o.get("value")}
                 if o.get("interpretation"):
                     point["interpretation"] = o["interpretation"]
                 s["points"].append(point)

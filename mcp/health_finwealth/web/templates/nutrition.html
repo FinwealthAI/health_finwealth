@@ -49,8 +49,8 @@
 <section class="card" aria-label="Thực đơn hiện tại" style="margin-top:12px">
   <div class="card-h"><span class="chip-ic">{{ icon('utensils') }}</span><h3>Thực đơn từ {{ latest.since|dmy }}</h3></div>
   {% if d.milks %}<h4 class="nu-h">Sữa</h4><ul class="nu-list">{% for x in d.milks %}
-    <li><b>{{ x.name }}</b> <span class="muted">· {{ MILK_KINDS[x.kind][0] }}</span>
-      {% if x.ml %} — {{ x.ml }} ml × {{ x.times }} cữ = <b>{{ x.ml * x.times }} ml</b>/ngày{% endif %}
+    <li><b>{{ x.name }}</b> <span class="muted">· {{ MILK_KINDS.get(x.kind, (x.kind, 0))[0] }}</span>
+      {% if x.ml and x.times %} — {{ x.ml }} ml × {{ x.times }} cữ = <b>{{ x.ml * x.times }} ml</b>/ngày{% elif x.ml %} — {{ x.ml }} ml/cữ{% elif x.times %} — {{ x.times }} cữ/ngày{% endif %}
       {% if x.sweet %} <span class="badge warn">có đường</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% if d.main_meals is not none %}<h4 class="nu-h">Bữa ăn</h4>
     <p>{{ d.main_meals }} bữa chính{% if d.snacks is not none %} · {{ d.snacks }} bữa phụ{% endif %}

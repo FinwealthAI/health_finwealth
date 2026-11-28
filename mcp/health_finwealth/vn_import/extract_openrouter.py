@@ -38,10 +38,12 @@ PDF_DPI = 150
 def pdf_to_images(pdf: Path, out_dir: Path, dpi: int = PDF_DPI, max_pages: int = MAX_PAGES) -> list[Path]:
     """Mỗi trang PDF → một PNG (pdftoppm, chạy trên máy — file không rời máy ở bước này). File gốc đã mã hoá
     (sealed.py) → giải mã ra out_dir (thư mục tạm, xoá ngay sau khi gửi) cho pdftoppm đọc."""
-    prefix = out_dir / pdf.stem.replace(" ", "_")[:40]
+    import secrets
+    tag = f"p-{secrets.token_hex(4)}"
+    prefix = out_dir / tag
     blob = pdf.read_bytes()
     if sealed.is_sealed(blob):
-        plain = out_dir / f"{prefix.name}.src.pdf"
+        plain = out_dir / f"{tag}.src.pdf"
         sealed.write_atomic(plain, sealed.unseal(blob))
         pdf = plain
     try:
@@ -49,9 +51,11 @@ def pdf_to_images(pdf: Path, out_dir: Path, dpi: int = PDF_DPI, max_pages: int =
                        check=True, capture_output=True, timeout=120)
     except FileNotFoundError as exc:
         raise ExtractionError("Đọc PDF cần pdftoppm: sudo apt install poppler-utils (hoặc gửi ảnh JPG/PNG).") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ExtractionError(f"Đổi PDF {pdf.name} sang ảnh quá thời gian cho phép.") from exc
     except subprocess.CalledProcessError as exc:
         raise ExtractionError(f"Không đổi được PDF {pdf.name} sang ảnh: {exc.stderr.decode(errors='replace')[:200]}") from exc
-    pages = sorted(out_dir.glob(prefix.name + "*.png"))
+    pages = sorted(out_dir.glob(f"{tag}-*.png"))
     if not pages:
         raise ExtractionError(f"PDF {pdf.name} không có trang nào.")
     return pages

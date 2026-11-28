@@ -197,7 +197,8 @@ def _chart_choice(labs: list[dict], wanted: str | None) -> dict | None:
 
 async def build(records: HealthRecords, layout: list[dict], owner: str, members: list[dict],
                 today: date | None = None, meds: tuple[str, set[str] | None] | None = None,
-                readonly: bool = False, drafts: int = 0, skipped: dict[str, set[str]] | None = None) -> list[dict]:
+                readonly: bool = False, drafts: int = 0, skipped: dict[str, set[str]] | None = None,
+                allow_finwealth: bool = False) -> list[dict]:
     """meds: (chủ sổ nhắc thuốc, giới hạn người) — tài khoản chỉ xem đọc lịch của chủ kho, chỉ người được xem.
     readonly: tài khoản chỉ xem — không đọc sổ của chủ kho (bồi thường, lịch đã đặt nhắc), không có việc của chủ kho.
     drafts: số phiếu chưa lưu (việc cần làm của chủ kho). skipped: việc đã "Bỏ qua" của kho (actions.skipped —
@@ -250,9 +251,10 @@ async def build(records: HealthRecords, layout: list[dict], owner: str, members:
         if kind == "actions":
             items = [a for v in family for a in actions.member_actions(
                 v, watches[v["member"]["id"]], doses, today, slots[v["member"]["id"]], covered)]
-            if not readonly:   # hồ sơ đã có kết quả bên Finwealth (đọc thẳng file, vài mili giây) thì không nhắc nộp
+            if not readonly:   # hồ sơ đã có kết quả bên Finwealth thì không nhắc nộp (chỉ tài khoản được phép)
                 keys = {m["id"]: ledger.member_key(m["name"], m.get("birth_date"), owner) for m in members}
-                done = costs.superseded(members, keys, claims or [], finwealth.read())
+                fw = await finwealth.health_claims() if allow_finwealth else finwealth.off_result()
+                done = costs.superseded(members, keys, claims or [], fw)
                 items += actions.owner_actions([c for c in claims or [] if c["id"] not in done], drafts)
             items = actions.sort(items)
             counts = Counter(a["level"] for a in items)

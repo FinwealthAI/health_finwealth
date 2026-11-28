@@ -48,10 +48,10 @@ def _w(pattern: str) -> re.Pattern:
 
 ORGANS = (r"gan|phoi|vu|da day|dai trang|truc trang|dai truc trang|tuyen giap|co tu cung|tu cung|thuc quan|tuy|"
           r"tuyen tuy|tien liet|tuyen tien liet|buong trung|xuong|vom|vom hong|thanh quan|luoi|than|bang quang|"
-          r"noi mac|mau|hach|ruot|tinh hoan|mui|hong|amidan|tuyen nuoc bot|tuyen mang tai|nao")
+          r"noi mac|hach|ruot|tinh hoan|mui|hong|amidan|tuyen nuoc bot|tuyen mang tai|nao")
 # Thứ tự quan trọng: nhóm đứng trước thắng (vd "thiếu máu cơ tim" là mạch vành; "tiền ĐTĐ" trước "ĐTĐ").
 GROUPS: list[Group] = [
-    Group("ung_thu", "Ung thư", "danger", ("C",) + _icd("D00-D09"),
+    Group("ung_thu", "Ung thư", "danger", _icd("C00-C97", "D00-D09"),
           _w(rf"ung thu|\bac tinh\b|carcinom|sarcom|lymphom|u lympho|bach cau cap|leukemi|\bdi can\b|\bk\s+({ORGANS})\b"
              r"|cancer|malignan"), 180),
     Group("mach_vanh", "Bệnh mạch vành", "danger", _icd("I20-I25"),
@@ -101,22 +101,27 @@ BY_KEY = {g.key: g for g in GROUPS}
 TIERS = {"danger": "Nguy hiểm cao", "watch": "Cần theo dõi"}
 OTHER_RECHECK = 365
 # Không phải bệnh: tầm soát, loại trừ, tiền sử gia đình, tiêm phòng, xét nghiệm âm tính, lành tính, khám sức khoẻ.
-NOT_DISEASE = re.compile(r"tam soat|sang loc|loai tru|tien su gia dinh|tiem chung|tiem phong|vac ?xin|vaccin"
-                         r"|xet nghiem|am tinh|negative|screening|kham suc khoe|lanh tinh|benign|nguy co|khang the|chua co mien dich")
+# Lưu ý: KHÔNG loại "âm tính" hay "nguy cơ" đứng trong chẩn đoán xác định (vd "Viêm gan B mạn HBeAg âm tính",
+# "Ung thư vú thụ thể nội tiết âm tính", "Lao phổi AFB âm tính", "Tăng huyết áp nguy cơ tim mạch cao").
+NOT_DISEASE = re.compile(
+    r"tam soat|sang loc|loai tru|tien su gia dinh|tiem chung|tiem phong|vac ?xin|vaccin"
+    r"|xet nghiem|screening|kham suc khoe|lanh tinh|benign|khang the|chua co mien dich"
+    r"|^nguy co\b|^(?:am tinh|negative)\b|^(?:ket qua )?(?:hbsag|hcv|hiv)\b.*\b(?:am tinh|negative)\b"
+)
+ICD_CODE_RE = re.compile(r"^[A-Z]\d{2}")
 ENDED = {"resolved", "inactive", "remission"}
-
-
 
 
 def classify(name: str | None, codes: list[str] | tuple = ()) -> Group | None:
     """Nhóm của một chẩn đoán (theo mã ICD-10 trước, rồi theo tên), hoặc None."""
     text = compact.fold(name)
+    norm_codes = [c.upper().replace(".", "").strip() for c in codes if c]
+    icd_codes = [c for c in norm_codes if ICD_CODE_RE.match(c)]
+    for g in GROUPS:
+        if any(c.startswith(p) for c in icd_codes for p in g.icd):
+            return g
     if NOT_DISEASE.search(text):
         return None
-    codes = [c.upper().replace(".", "").strip() for c in codes]
-    for g in GROUPS:
-        if any(c.startswith(p) for c in codes for p in g.icd if c[:1].isalpha()):
-            return g
     for g in GROUPS:
         if g.words.search(text):
             return g

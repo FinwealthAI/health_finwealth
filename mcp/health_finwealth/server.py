@@ -247,7 +247,12 @@ def build_server(settings: Settings) -> MCPServer:
     async def owner() -> str:
         if not settings.mcp_owner:
             raise StoreError("MCP chưa gắn tài khoản: đặt MCP_OWNER=<tên đăng nhập> trong mcp/.env")
-        return (await client.me())["username"]
+        u = await client.me()
+        if u.get("locked"):
+            raise StoreError(f"Tài khoản MCP '{u['username']}' đang bị khoá.")
+        if u.get("vault"):
+            raise StoreError(f"Tài khoản chỉ xem '{u['username']}' không dùng được làm MCP_OWNER.")
+        return u["username"]
 
     # ------------------------------------------------------------------ nhập hồ sơ VN
     async def _draft_reply(doc, member_ref, new_member, files, mode, meta=None):
@@ -279,7 +284,7 @@ def build_server(settings: Settings) -> MCPServer:
                     sent.append((f.name, base64.b64decode(f.content_base64, validate=True)))
                 except (binascii.Error, ValueError) as exc:
                     raise ImportFailed(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
-            paths = importer.check_files(source_files) + importer.save_uploads(sent)
+            paths = importer.check_files(source_files, external=True) + importer.save_uploads(sent)
             return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
         return await guarded(run())
 
@@ -295,7 +300,7 @@ def build_server(settings: Settings) -> MCPServer:
             new_member: người chưa có hồ sơ: {name, birth_date, gender}.
         """
         async def run():
-            paths = importer.check_files(files)
+            paths = importer.check_files(files, external=True)
             doc, meta = await asyncio.to_thread(extract_ai.extract, paths)
             return await _draft_reply(doc, member, new_member.model_dump() if new_member else None, paths, "api", meta)
         return await guarded(run())

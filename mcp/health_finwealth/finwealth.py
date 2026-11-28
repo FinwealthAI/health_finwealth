@@ -46,6 +46,20 @@ class FinwealthError(Exception):
     pass
 
 
+def allowed_for(user: str, fallback_owner: str = "", *, is_admin: bool = False) -> bool:
+    """Chỉ ĐÚNG một tài khoản được đọc dữ liệu từ file Finwealth dùng chung của máy chủ: FINWEALTH_OWNER, mặc định
+    MCP_OWNER (hoặc fallback_owner từ Settings). Nếu chưa đặt chủ sở hữu nào, chỉ tài khoản admin mới được đọc —
+    tài khoản kho riêng khác không bao giờ thấy hợp đồng / hồ sơ bồi thường của người khác."""
+    if not user:
+        return False
+    target = env("FINWEALTH_OWNER") or env("MCP_OWNER") or fallback_owner
+    return user == target if target else is_admin
+
+
+def off_result() -> dict:
+    return {"status": "off", "error": None, "contracts": [], "claims": [], "at": None}
+
+
 def db_path() -> Path | None:
     """File DB của Finwealth; None = tắt (FINWEALTH_DB=off, hoặc không đặt và không có file ở chỗ mặc định)."""
     raw = env("FINWEALTH_DB")
@@ -67,17 +81,19 @@ def _age(birth: str | None, today: date) -> int | None:
 
 def _query(path: Path) -> tuple[list[dict], list[dict]]:
     if not path.is_file():
-        raise FinwealthError(f"Không thấy file dữ liệu Finwealth ({path}) — kiểm tra FINWEALTH_DB.")
+        log.warning("finwealth: không thấy file %s", path)
+        raise FinwealthError("Không thấy file dữ liệu Finwealth — kiểm tra biến môi trường FINWEALTH_DB.")
     try:
         conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     except sqlite3.Error as e:
-        raise FinwealthError(f"Không mở được file dữ liệu Finwealth ({e}).") from e
+        log.warning("finwealth: không mở được %s (%s)", path, e)
+        raise FinwealthError("Không mở được file dữ liệu Finwealth — kiểm tra quyền đọc file DB.") from e
     try:
         conn.row_factory = sqlite3.Row
         return [dict(r) for r in conn.execute(CONTRACT_SQL)], [dict(r) for r in conn.execute(CLAIM_SQL)]
     except sqlite3.Error as e:
-        raise FinwealthError(f"Không đọc được dữ liệu bảo hiểm của Finwealth ({e}) — có thể Finwealth đã đổi cấu trúc "
-                             "bảng.") from e
+        log.warning("finwealth: lỗi đọc bảng từ %s (%s)", path, e)
+        raise FinwealthError("Không đọc được dữ liệu bảo hiểm của Finwealth — có thể Finwealth đã đổi cấu trúc bảng.") from e
     finally:
         conn.close()
 
@@ -98,7 +114,7 @@ def read(today: date | None = None) -> dict:
     """Đọc ngay từ file của Finwealth → {status: ok|off|error, error, contracts, claims, at}."""
     path = db_path()
     if path is None:
-        return {"status": "off", "error": None, "contracts": [], "claims": [], "at": None}
+        return off_result()
     try:
         rows, claim_rows = _query(path)
     except FinwealthError as e:

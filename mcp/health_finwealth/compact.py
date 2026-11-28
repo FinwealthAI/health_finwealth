@@ -53,7 +53,10 @@ def _num(value: Any) -> Any:
 def quantity(q: dict | None) -> dict | None:
     if not q or q.get("value") is None:
         return None
-    return {"value": _num(q["value"]), "unit": q.get("unit") or q.get("code")}
+    out = {"value": _num(q["value"]), "unit": q.get("unit") or q.get("code")}
+    if q.get("comparator"):
+        out["comparator"] = q["comparator"]
+    return out
 
 
 # Diễn biến của MỘT lần khám: khoá (= tên trường trong lược đồ nhập) → nhãn. FHIR R4 Encounter không có trường ghi chú

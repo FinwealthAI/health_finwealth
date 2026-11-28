@@ -45,23 +45,37 @@ def _edit1(x: str, y: str) -> bool:
     return x[i:] == y[i + 1:] or x[i + 1:] == y[i + 1:]
 
 
-def _token_close(x: str, y: str) -> bool:
-    """Cùng một từ, hoặc gõ cụt (là phần đầu của từ kia), hoặc lệch một ký tự (từ dài từ 3 ký tự)."""
-    return x == y or x.startswith(y) or y.startswith(x) or (min(len(x), len(y)) >= 2 and _edit1(x, y))
+def _token_close(x: str, y: str, *, is_given: bool = False) -> bool:
+    """Cùng một từ, hoặc viết tắt 1 chữ cái (vd 'V' cho 'Vinh'), hoặc lệch nhẹ do AI sót dấu.
+    Với tên gọi (từ cuối): KHÔNG cho khớp prefix nhiều ký tự hay đổi chữ cái ở tên ngắn — tránh trộn hai người khác tên
+    trong gia đình (An/Anh, Hà/Hải, Lan/Lam, Hùng/Dũng, Minh/Mạnh)."""
+    if x == y:
+        return True
+    if (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y)):
+        return True
+    if is_given:
+        return min(len(x), len(y)) >= 3 and abs(len(x) - len(y)) == 1 and x[0] == y[0] and _edit1(x, y)
+    return x.startswith(y) or y.startswith(x) or (min(len(x), len(y)) >= 2 and _edit1(x, y))
 
 
 def names_match(doc_name: str, member_name: str, lenient: bool = False) -> bool:
-    """Tên trên phiếu có là của thành viên đã chọn không (bỏ dấu, không phân biệt hoa thường, cho phép thiếu tên đệm).
-    `lenient`: nới thêm cho AI đọc sót/sai một vài ký tự (vd «PHAN TN VINH» thay vì «PHAN TẤN VINH»)."""
+    """Tên trên phiếu có là của thành viên đã chọn không (bỏ dấu, không phân biệt hoa thường, cho phép thiếu tên đệm
+    khi cùng ít nhất 2 từ và trùng TÊN GỌI). `lenient`: nới thêm cho AI đọc sót dấu (vd «PHAN TN VINH» → «PHAN TẤN VINH»)."""
     a, b = fold(doc_name), fold(member_name)
-    if a == b or set(a.split()) <= set(b.split()) or set(b.split()) <= set(a.split()):
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ta, tb = a.split(), b.split()
+    if len(ta) >= 2 and len(tb) >= 2 and ta[-1] == tb[-1] and (set(ta) <= set(tb) or set(tb) <= set(ta)):
         return True
     if not lenient:
         return False
-    ta, tb = a.split(), b.split()
-    if len(ta) == len(tb) and all(_token_close(x, y) for x, y in zip(ta, tb)):
+    if len(ta) == len(tb) and all(_token_close(x, y, is_given=(i == len(ta) - 1)) for i, (x, y) in enumerate(zip(ta, tb))):
         return True
-    return SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio() >= 0.85
+    if _token_close(ta[-1], tb[-1], is_given=True) and SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio() >= 0.85:
+        return True
+    return False
 
 
 @dataclass
@@ -162,6 +176,7 @@ def normalize(doc: ExtractedDocument, member: dict[str, Any], today: date | None
             out.warn(CHECK, f"Ngày {label} «{value}» không đúng dạng YYYY-MM-DD.")
 
     # --- xét nghiệm
+    patient_gender = member.get("gender") or on_doc.gender
     for lab in doc.lab_results:
         n = NormalizedLab(name=lab.name, raw_value=lab.value, unit=(lab.unit or None), ref_text=lab.reference_range,
                           group=lab.group, note=lab.method_or_note)
@@ -176,9 +191,10 @@ def normalize(doc: ExtractedDocument, member: dict[str, Any], today: date | None
                 out.warn(CHECK, f"{lab.name}: giá trị «{lab.value}» có số nhưng không đọc được thành số.")
         if n.number is not None and not n.unit and lab.name.upper() not in ("PH", "INR", "TỶ TRỌNG"):
             out.warn(CHECK, f"{lab.name}: thiếu đơn vị.")
-        n.ref_low, n.ref_high = labvalues.parse_range(lab.reference_range)
+        n.ref_low, n.ref_high = labvalues.parse_range(lab.reference_range, gender=patient_gender)
 
-        computed = {"high": "H", "low": "L", "normal": "N"}.get(labvalues.outside(n.number, n.ref_low, n.ref_high) or "")
+        computed = {"high": "H", "low": "L", "normal": "N"}.get(
+            labvalues.outside(n.number, n.ref_low, n.ref_high, n.comparator) or "")
         printed = labvalues.FLAG_CODE.get(lab.flag) if lab.flag else None
         if printed and computed and printed in ("H", "L") and computed != printed:
             out.warn(CHECK, f"{lab.name}: phiếu đánh dấu «{lab.flag}» nhưng {lab.value} so với "

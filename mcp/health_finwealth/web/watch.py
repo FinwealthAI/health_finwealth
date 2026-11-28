@@ -46,15 +46,15 @@ def _unit(o: dict) -> str:
 NO_ASSESSMENT = {"status": None, "basis": None, "basis_text": "", "lo": None, "hi": None}
 
 
-def assess(label: str, o: dict, value: float | None, ref: str | None) -> dict:
+def assess(label: str, o: dict, value: float | None, ref: str | None, gender: str | None = None) -> dict:
     """→ {status, basis, basis_text, lo, hi}. status: high | low | abnormal | borderline | normal | None.
     Thứ tự: đánh giá trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng chung (GENERIC / huyết áp)."""
-    lo, hi = labvalues.parse_range(ref)
+    lo, hi = labvalues.parse_range(ref, gender=gender)
     status = labvalues.interp_status(o.get("interpretation"))
     if status:
         return {"status": status, "basis": "phieu", "basis_text": "theo đánh giá trên phiếu"
                 + (f" (tham chiếu {ref})" if ref else ""), "lo": lo, "hi": hi}
-    status = labvalues.outside(value, lo, hi)
+    status = labvalues.outside(value, lo, hi, labvalues.comparator(o.get("value")))
     if status:
         return {"status": status, "basis": "phieu", "basis_text": f"tham chiếu trên phiếu {ref}", "lo": lo, "hi": hi}
     if label == "Huyết áp":

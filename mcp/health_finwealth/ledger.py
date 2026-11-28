@@ -274,12 +274,14 @@ def _owner_clause(owner: str | None) -> tuple[str, list]:
 
 
 def parse_money(text: str | int | float | None) -> int | None:
-    """'1.250.000 đ' → 1250000; '80%' → 80. Số nguyên kiểu VN: mọi dấu . , là phân cách nghìn (tiền không có phần lẻ)."""
-    if text is None:
+    """'1.250.000 đ' → 1250000; '1.250.000,00 đ' → 1250000; '80%' → 80. Số nguyên kiểu VN: bỏ phần lẻ thập phân 2 chữ số
+    cuối (hoá đơn điện tử ghi ,00 / .00), mọi dấu . , còn lại là phân cách nghìn."""
+    if text is None or isinstance(text, bool):
         return None
     if isinstance(text, (int, float)):
         return int(text)
-    digits = re.sub(r"[^\d]", "", str(text))
+    s = re.sub(r"[.,]\d{2}(?=\s*(?:đ|d|vnd|vnđ)?\s*$)", "", str(text).strip(), flags=re.I)
+    digits = re.sub(r"[^\d]", "", s)
     return int(digits) if digits else None
 
 
