@@ -105,7 +105,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 | `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
 | `health_finwealth/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
-| `health_finwealth/server.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web |
+| `health_finwealth/server.py` · `mcp_privacy.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web; lớp ẩn danh & lọc PII (`MCP_PRIVACY_MODE`) |
 
 ### Quy ước dùng chung (một quy tắc — một nơi)
 
@@ -187,9 +187,24 @@ claude mcp add --transport http family-health http://100.x.y.z:8765/mcp --header
 # hoặc stdio: claude mcp add family-health -- /đường/dẫn/mcp/.venv/bin/python -m health_finwealth.server
 ```
 Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_lab_tests`, `get_lab_trend`,
-`prepare_import` / `extract_document` / `commit_import` (chỉ ghi khi người dùng đồng ý), các tool bảo hiểm và bồi
-thường. Kết quả trả về là bản rút gọn, không có địa chỉ, số điện thoại hay số BHYT. Nội dung tool trả về vẫn được gửi
-lên nhà cung cấp model mà client đang dùng. claude.ai web/mobile không vào được địa chỉ Tailscale.
+`get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`).
+Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
+được bật** (`mcp_privacy.py`):
+
+- **Bí danh & ẩn ngày sinh**: đổi họ tên thật → bí danh (`P1`, `P2`… hoặc tự đặt bằng `MCP_MEMBER_ALIASES`), dùng id mờ
+  (`p1`, `p2`…), bỏ `birth_date` (chỉ giữ tuổi, và `age_months` với trẻ dưới 5 tuổi); từ chối tra bằng tên thật và
+  không lộ tên thật trong thông báo lỗi.
+- **Cắt trường hành chính / tài chính**: `list_insurance` không bao giờ trả `card_number` hay `member_key`; `list_claims`
+  ẩn `claim_number`, `member_key` và đường dẫn file cục bộ (`files` → `file_count`).
+- **Quét & che PII đệ quy**: tự động che họ tên thành viên (có dấu/không dấu), ngày sinh, số thẻ/mã bồi thường đã biết
+  trong sổ, CCCD, SĐT VN, BHYT, email, địa chỉ và mã BN ngay cả trong ghi chú tự do (`doctor_notes`, `conclusion`,
+  `note`…).
+- **Chặn tool nhạy cảm**: tắt `prepare_import`, `extract_document`, `commit_import`, `list_import_drafts`,
+  `discard_import`, `set_insurance`, `update_claim` trên MCP (nhập phiếu & sửa thẻ thực hiện trên web nội bộ). Tuỳ chọn
+  `MCP_PRIVACY_HIDE_INSURANCE=1` ẩn luôn `list_insurance`/`list_claims`/`get_cost_summary`; `MCP_PRIVACY_HIDE_FACILITY=1`
+  ẩn tên cơ sở khám. Đặt `MCP_PRIVACY_MODE=off` trong `mcp/.env` nếu muốn dùng lại đầy đủ như trước.
+
+claude.ai web/mobile không vào được địa chỉ Tailscale.
 
 ## Bảo hiểm & bồi thường
 

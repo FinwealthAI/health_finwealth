@@ -31,6 +31,19 @@ def env_flag(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def parse_aliases(raw: str) -> dict[str, str]:
+    """MCP_MEMBER_ALIASES: 'a1b2c3d4=Bố,e5f60718=Mẹ' (vế trái là id 8 ký tự hoặc họ tên)."""
+    out: dict[str, str] = {}
+    for item in raw.split(","):
+        if "=" not in item:
+            continue
+        k, _, v = item.partition("=")
+        k, v = k.strip(), v.strip()
+        if k and v:
+            out[k] = v
+    return out
+
+
 @dataclass(frozen=True)
 class Settings:
     http_host: str
@@ -39,20 +52,39 @@ class Settings:
     allowed_hosts: list[str] = field(default_factory=list)
     # tài khoản mà MCP (Claude/Cursor) đọc/ghi
     mcp_owner: str = ""
+    # chế độ riêng tư MCP: "strict" (ẩn danh, chặn nhập phiếu/số thẻ) | "off" (đủ tên thật & tool nhập phiếu)
+    mcp_privacy_mode: str = "off"
+    # bí danh thành viên cho chế độ strict: {id 8 ký tự hoặc họ tên → bí danh}
+    mcp_member_aliases: dict[str, str] = field(default_factory=dict)
+    # ẩn luôn các tool bảo hiểm / bồi thường / chi phí trong chế độ strict
+    mcp_privacy_hide_insurance: bool = False
+    # ẩn luôn tên cơ sở khám trong chế độ strict
+    mcp_privacy_hide_facility: bool = False
 
     @property
     def mcp_hosts(self) -> list[str]:
         """Host được phép gọi MCP (chống DNS rebinding): MCP_ALLOWED_HOSTS, mặc định đúng địa chỉ đang nghe."""
         return self.allowed_hosts or [f"{self.http_host}:{self.http_port}"]
 
+    @property
+    def mcp_strict(self) -> bool:
+        return (self.mcp_privacy_mode or "off").strip().lower() != "off"
+
     @classmethod
     def from_env(cls) -> "Settings":
         load_env()
         hosts = [h.strip() for h in env("MCP_ALLOWED_HOSTS").split(",") if h.strip()]
+        mode = (env("MCP_PRIVACY_MODE", "strict") or "strict").lower()
+        if mode not in {"strict", "off"}:
+            raise ValueError(f"MCP_PRIVACY_MODE phải là 'strict' hoặc 'off' (nhận: {mode!r})")
         return cls(
             http_host=env("MCP_HOST", "127.0.0.1"),
             http_port=int(env("MCP_PORT", "8765")),
             mcp_auth_token=env("MCP_AUTH_TOKEN"),
             allowed_hosts=hosts,
             mcp_owner=env("MCP_OWNER"),
+            mcp_privacy_mode=mode,
+            mcp_member_aliases=parse_aliases(env("MCP_MEMBER_ALIASES")),
+            mcp_privacy_hide_insurance=env_flag("MCP_PRIVACY_HIDE_INSURANCE"),
+            mcp_privacy_hide_facility=env_flag("MCP_PRIVACY_HIDE_FACILITY"),
         )

@@ -23,6 +23,7 @@ from . import compact, ledger, nutrition
 from .config import Settings
 from .errors import USER_ERRORS, ImportFailed, StoreError
 from .fmt import vnd
+from .mcp_privacy import PrivacyGuard, sanitize_claim_dict, sanitize_coverage_dict
 from .records import HealthRecords, public_member
 from .store.local import LocalStore
 from .vn_import import extract_ai, importer
@@ -61,6 +62,31 @@ Nguyên tắc trả lời:
 - Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
 """
 
+STRICT_INSTRUCTIONS = """\
+Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho riêng Health Finwealth) — đang bật CHẾ ĐỘ RIÊNG TƯ (MCP_PRIVACY_MODE=strict).
+
+Quy tắc riêng tư:
+- Mọi thành viên được ẩn danh bằng bí danh (vd P1, P2… hoặc bí danh gia đình tự đặt) và id mờ (p1, p2…); KHÔNG có họ tên thật, ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.
+- Không hỏi hay yêu cầu người dùng cung cấp họ tên thật, ngày sinh đầy đủ, CCCD hoặc số thẻ bảo hiểm trong khung chat.
+- Các công cụ nhập phiếu ảnh/PDF và cập nhật thẻ bảo hiểm / bồi thường bị TẮT trên MCP; hướng dẫn người dùng thực hiện trực tiếp trên giao diện web nội bộ (/nhap-phieu, /boi-thuong).
+
+Cách dùng:
+- Gọi list_family_members trước để biết danh sách bí danh và id (p1, p2…); tham số `member` chỉ nhận id mờ hoặc bí danh.
+- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
+- Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
+- Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition; lưu thời kỳ mới bằng set_nutrition sau khi người dùng xác nhận.
+{insurance_section}
+Nguyên tắc trả lời:
+- Chỉ nêu điều có trong dữ liệu, kèm NGÀY của số liệu. Hồ sơ có thể thiếu — nói rõ khi không thấy dữ liệu, đừng suy ra là "không có bệnh".
+- Đây là dữ liệu để theo dõi, KHÔNG thay chẩn đoán của bác sĩ. Khi giá trị nằm ngoài ngưỡng tham chiếu hoặc xu hướng xấu đi, gợi ý trao đổi với bác sĩ; không kê thuốc, không đổi liều.
+- Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
+"""
+
+STRICT_INSURANCE_LINE = (
+    "- Bảo hiểm & chi phí (chỉ đọc, đã ẩn số thẻ / mã hồ sơ / đường dẫn file): "
+    "list_insurance, list_claims, get_cost_summary.\n"
+)
+
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 # chỉ ghi bản nháp cục bộ, chưa đụng hồ sơ
 DRAFT_ONLY = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
@@ -98,20 +124,64 @@ RecordType = Literal[
 def build_server(settings: Settings) -> MCPServer:
     client = LocalStore(settings.mcp_owner)
     records = HealthRecords(client)
-    mcp = MCPServer(name="family-health", title="Hồ sơ sức khoẻ gia đình", instructions=INSTRUCTIONS, version="0.1.0")
+    strict = settings.mcp_strict
+    instructions = (
+        STRICT_INSTRUCTIONS.format(insurance_section="" if settings.mcp_privacy_hide_insurance else STRICT_INSURANCE_LINE)
+        if strict else INSTRUCTIONS
+    )
+    mcp = MCPServer(name="family-health", title="Hồ sơ sức khoẻ gia đình", instructions=instructions, version="0.1.0")
 
-    async def guarded(coro):
+    def _known_secrets() -> list[str]:
+        if not settings.mcp_owner:
+            return []
         try:
-            return await coro
+            with ledger.connect() as conn:
+                prefix = f"{settings.mcp_owner}|%"
+                cards = [r[0] for r in conn.execute(
+                    "SELECT DISTINCT card_number FROM coverage WHERE member_key LIKE ? AND card_number IS NOT NULL AND card_number != ''",
+                    (prefix,))]
+                claims = [r[0] for r in conn.execute(
+                    "SELECT DISTINCT claim_number FROM claim WHERE member_key LIKE ? AND claim_number IS NOT NULL AND claim_number != ''",
+                    (prefix,))]
+                return cards + claims
+        except Exception:
+            return []
+
+    async def _guard() -> tuple[list[dict], PrivacyGuard]:
+        members = await records.members()
+        mkeys = {m["id"]: records.ledger_key(m) for m in members}
+        return members, PrivacyGuard(
+            members,
+            custom_aliases=settings.mcp_member_aliases,
+            known_secrets=_known_secrets(),
+            member_keys=mkeys,
+            hide_facility=settings.mcp_privacy_hide_facility,
+        )
+
+    async def guarded(fn):
+        g: PrivacyGuard | None = None
+        try:
+            if strict:
+                members, g = await _guard()
+                return g.scrub(await fn(members, g))
+            return await fn(None, None)
         except USER_ERRORS as exc:
-            return {"error": str(exc)}
+            return {"error": g.scrub_text(str(exc)) if g is not None else str(exc)}
+
+    async def _resolve(member_ref: str, members: list[dict] | None, g: PrivacyGuard | None) -> dict:
+        if g is not None and members is not None:
+            return g.resolve_member(members, member_ref)
+        return await records.member(member_ref)
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_family_members() -> dict:
-        """Danh sách thành viên gia đình có hồ sơ: id, tên, giới tính, ngày sinh, tuổi, số nguồn hồ sơ."""
-        async def run():
+        """Danh sách thành viên gia đình có hồ sơ (chế độ riêng tư trả bí danh, id mờ, giới tính, tuổi — không họ tên/ngày sinh)."""
+        async def run(members, g):
+            if g is not None and members is not None:
+                ordered = sorted(members, key=lambda m: (m.get("birth_date") or "", m["id"]))
+                return {"members": [g.public_member(m) for m in ordered]}
             return {"members": [public_member(m) for m in await records.members()]}
-        return await guarded(run())
+        return await guarded(run)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_health_overview(member: str) -> dict:
@@ -120,9 +190,12 @@ def build_server(settings: Settings) -> MCPServer:
         chỉ số sinh tồn và xét nghiệm MỚI NHẤT của từng loại, các lần khám gần đây, tiêm chủng.
 
         Args:
-            member: id thành viên hoặc một phần tên (không cần dấu).
+            member: id thành viên hoặc tên / bí danh (xem list_family_members).
         """
-        return await guarded(records.overview(member))
+        async def run(members, g):
+            m = await _resolve(member, members, g)
+            return await records.overview(m["id"])
+        return await guarded(run)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_records(
@@ -142,13 +215,18 @@ def build_server(settings: Settings) -> MCPServer:
                 conclusion nếu có), procedures (thủ thuật),
                 observations (xét nghiệm + chỉ số sinh tồn), diagnostic_reports (phiếu kết quả),
                 care_plans (kế hoạch điều trị), documents (tài liệu đính kèm).
-            member: id/tên thành viên; bỏ trống = cả nhà.
+            member: id/tên (hoặc bí danh); bỏ trống = cả nhà.
             since: từ ngày (YYYY-MM-DD), tính cả ngày đó.
             until: đến ngày (YYYY-MM-DD), tính cả ngày đó.
             keyword: lọc theo từ khoá trong tên/ghi chú, không phân biệt dấu (vd "tieu duong", "glucose").
             limit: số mục tối đa mỗi người (mặc định 50, tối đa 200).
         """
-        return await guarded(records.records(record_type, member, since, until, keyword, max(1, min(limit, 200))))
+        async def run(members, g):
+            target = member
+            if g is not None and members is not None:
+                target = None if g.is_all(member) else g.resolve_member(members, member)["id"]
+            return await records.records(record_type, target, since, until, keyword, max(1, min(limit, 200)))
+        return await guarded(run)
 
     @mcp.tool(annotations=READ_ONLY)
     async def list_lab_tests(member: str) -> dict:
@@ -157,9 +235,12 @@ def build_server(settings: Settings) -> MCPServer:
         (`names_on_reports` liệt kê các tên gốc). Dùng để chọn đúng khoá/tên trước khi gọi get_lab_trend.
 
         Args:
-            member: id thành viên hoặc một phần tên.
+            member: id thành viên hoặc tên / bí danh.
         """
-        return await guarded(records.lab_tests(member))
+        async def run(members, g):
+            m = await _resolve(member, members, g)
+            return await records.lab_tests(m["id"])
+        return await guarded(run)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_lab_trend(member: str, test: str, since: str | None = None) -> dict:
@@ -169,12 +250,15 @@ def build_server(settings: Settings) -> MCPServer:
         giải thích ngắn chỉ số đo gì, dùng để làm gì — thông tin chung, ngưỡng trên phiếu vẫn được ưu tiên.
 
         Args:
-            member: id thành viên hoặc một phần tên.
+            member: id thành viên hoặc tên / bí danh.
             test: khoá chỉ số chuẩn (vd "hbv-dna", "glucose" — xem list_lab_tests), mã LOINC (vd "4548-4")
                 hoặc một phần tên (vd "glucose", "cholesterol", "huyet ap").
             since: chỉ lấy từ ngày này (YYYY-MM-DD).
         """
-        return await guarded(records.lab_trend(member, test, since))
+        async def run(members, g):
+            m = await _resolve(member, members, g)
+            return await records.lab_trend(m["id"], test, since)
+        return await guarded(run)
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_nutrition(member: str) -> dict:
@@ -184,10 +268,10 @@ def build_server(settings: Settings) -> MCPServer:
         Đánh giá là để theo dõi, không phải chẩn đoán.
 
         Args:
-            member: id thành viên hoặc một phần tên.
+            member: id thành viên hoặc tên / bí danh.
         """
-        async def run():
-            m = await records.member(member)
+        async def run(members, g):
+            m = await _resolve(member, members, g)
             with ledger.connect() as conn:
                 hist = nutrition.history(conn, await owner(), m["id"])
             obs = [compact.observation(r) for r in await records.rows(m, "Observation")]
@@ -202,7 +286,7 @@ def build_server(settings: Settings) -> MCPServer:
                                    "notes": a["notes"]},
                     "previous": [{"since": h["since"], "summary": nutrition.summary(h["data"])} for h in hist[1:]],
                     "note": None if latest else "Chưa khai thực đơn — trang Dinh dưỡng của người này trên web, hoặc set_nutrition."}
-        return await guarded(run())
+        return await guarded(run)
 
     @mcp.tool(annotations=WRITES)
     async def set_nutrition(member: str, milks: list[MilkIn] | None = None, main_meals: int | None = None,
@@ -213,7 +297,7 @@ def build_server(settings: Settings) -> MCPServer:
         Ghi đúng lời người dùng kể, không tự thêm món.
 
         Args:
-            member: id thành viên hoặc một phần tên.
+            member: id thành viên hoặc tên / bí danh.
             milks: các loại sữa đang uống (tối đa 4).
             main_meals / snacks: số bữa chính / bữa phụ mỗi ngày.
             added_fat: "co" | "khong" | "" (không rõ) — có thêm dầu / mỡ / bơ vào món không.
@@ -224,8 +308,8 @@ def build_server(settings: Settings) -> MCPServer:
             note: ghi chú của gia đình.
             since: áp dụng từ ngày (YYYY-MM-DD), mặc định hôm nay.
         """
-        async def run():
-            m = await records.member(member)
+        async def run(members, g):
+            m = await _resolve(member, members, g)
             bad = set(foods or {}) - set(nutrition.GROUPS)
             if bad:
                 raise ValueError(f"Nhóm thực phẩm không có: {', '.join(sorted(bad))}. Dùng: {', '.join(nutrition.GROUPS)}")
@@ -240,8 +324,9 @@ def build_server(settings: Settings) -> MCPServer:
             day, data = nutrition.from_form(form)
             with ledger.connect() as conn:
                 pid = nutrition.save(conn, await owner(), m["id"], day, data)
-            return {"saved": True, "id": pid, "member": m["name"], "since": day, "summary": nutrition.summary(data)}
-        return await guarded(run())
+            return {"saved": True, "id": pid, "member": m["name"], "member_id": m["id"],
+                    "since": day, "summary": nutrition.summary(data)}
+        return await guarded(run)
 
     # Tài khoản của MCP (MCP_OWNER): hồ sơ, sổ bảo hiểm, bản nháp chỉ thấy/ghi trong phạm vi tài khoản này.
     async def owner() -> str:
@@ -254,180 +339,195 @@ def build_server(settings: Settings) -> MCPServer:
             raise StoreError(f"Tài khoản chỉ xem '{u['username']}' không dùng được làm MCP_OWNER.")
         return u["username"]
 
-    # ------------------------------------------------------------------ nhập hồ sơ VN
-    async def _draft_reply(doc, member_ref, new_member, files, mode, meta=None):
-        member = await importer.resolve_target_member(records, member_ref, new_member)
-        draft = importer.create_draft(doc, member, files, mode=mode, meta=meta, owner=await owner())
-        return {"draft_id": draft["id"], "preview_markdown": importer.preview(draft),
-                "blocking_warnings": [w["message"] for w in draft["warnings"] if is_blocking(w)],
-                "next": "Cho người dùng xem preview_markdown. Chỉ gọi commit_import khi họ đồng ý."}
+    # ------------------------------------------------------------------ nhập hồ sơ VN (chỉ bật khi MCP_PRIVACY_MODE=off)
+    if not strict:
+        async def _draft_reply(doc, member_ref, new_member, files, mode, meta=None):
+            member = await importer.resolve_target_member(records, member_ref, new_member)
+            draft = importer.create_draft(doc, member, files, mode=mode, meta=meta, owner=await owner())
+            return {"draft_id": draft["id"], "preview_markdown": importer.preview(draft),
+                    "blocking_warnings": [w["message"] for w in draft["warnings"] if is_blocking(w)],
+                    "next": "Cho người dùng xem preview_markdown. Chỉ gọi commit_import khi họ đồng ý."}
 
-    @mcp.tool(annotations=DRAFT_ONLY)
-    async def prepare_import(document: ExtractedDocument, member: str | None = None,
-                             new_member: NewMember | None = None, source_files: list[str] | None = None,
-                             upload_files: list[UploadedFile] | None = None) -> dict:
-        """MODE MCP: tạo BẢN NHÁP từ dữ liệu bạn đã tự đọc trên phiếu (chưa ghi gì vào hồ sơ).
+        @mcp.tool(annotations=DRAFT_ONLY)
+        async def prepare_import(document: ExtractedDocument, member: str | None = None,
+                                 new_member: NewMember | None = None, source_files: list[str] | None = None,
+                                 upload_files: list[UploadedFile] | None = None) -> dict:
+            """MODE MCP: tạo BẢN NHÁP từ dữ liệu bạn đã tự đọc trên phiếu (chưa ghi gì vào hồ sơ).
 
-        Args:
-            document: nội dung phiếu theo lược đồ — chép nguyên văn số liệu, đủ mọi dòng xét nghiệm.
-            member: thành viên có sẵn (id hoặc một phần tên, xem list_family_members).
-            new_member: người chưa có hồ sơ: {name, birth_date YYYY-MM-DD, gender male|female}.
-            source_files: đường dẫn file gốc TRÊN MÁY CHẠY SERVER để đính kèm (tuỳ chọn).
-            upload_files: file gốc gửi kèm từ máy KHÁC (ảnh/PDF, base64, tối đa 12 file) — server lưu lại để đính kèm.
-        """
-        async def run():
-            sent = []
-            for f in upload_files or []:
-                if len(f.content_base64) > importer.MAX_FILE_BYTES * 4 // 3 + 4:   # chặn trước khi giải mã vào RAM
-                    raise ImportFailed(f"File quá lớn (>{importer.MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
-                try:
-                    sent.append((f.name, base64.b64decode(f.content_base64, validate=True)))
-                except (binascii.Error, ValueError) as exc:
-                    raise ImportFailed(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
-            paths = importer.check_files(source_files, external=True) + importer.save_uploads(sent)
-            return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
-        return await guarded(run())
+            Args:
+                document: nội dung phiếu theo lược đồ — chép nguyên văn số liệu, đủ mọi dòng xét nghiệm.
+                member: thành viên có sẵn (id hoặc một phần tên, xem list_family_members).
+                new_member: người chưa có hồ sơ: {name, birth_date YYYY-MM-DD, gender male|female}.
+                source_files: đường dẫn file gốc TRÊN MÁY CHẠY SERVER để đính kèm (tuỳ chọn).
+                upload_files: file gốc gửi kèm từ máy KHÁC (ảnh/PDF, base64, tối đa 12 file) — server lưu lại để đính kèm.
+            """
+            async def run(_members, _g):
+                sent = []
+                for f in upload_files or []:
+                    if len(f.content_base64) > importer.MAX_FILE_BYTES * 4 // 3 + 4:   # chặn trước khi giải mã vào RAM
+                        raise ImportFailed(f"File quá lớn (>{importer.MAX_FILE_BYTES // 1024 // 1024} MB): {f.name}")
+                    try:
+                        sent.append((f.name, base64.b64decode(f.content_base64, validate=True)))
+                    except (binascii.Error, ValueError) as exc:
+                        raise ImportFailed(f"Nội dung base64 của {f.name} không hợp lệ.") from exc
+                paths = importer.check_files(source_files, external=True) + importer.save_uploads(sent)
+                return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
+            return await guarded(run)
 
-    @mcp.tool(annotations=DRAFT_ONLY)
-    async def extract_document(files: list[str], member: str | None = None, new_member: NewMember | None = None) -> dict:
-        """MODE API qua MCP: server gửi file cho AI đọc (OpenRouter hoặc Gemini, theo khoá trong .env của server)
-        rồi tạo BẢN NHÁP.
-        Dùng khi bạn không tự đọc được file (ảnh mờ, PDF scan nhiều trang). File phải nằm trên máy chạy server.
+        @mcp.tool(annotations=DRAFT_ONLY)
+        async def extract_document(files: list[str], member: str | None = None, new_member: NewMember | None = None) -> dict:
+            """MODE API qua MCP: server gửi file cho AI đọc (OpenRouter hoặc Gemini, theo khoá trong .env của server)
+            rồi tạo BẢN NHÁP.
+            Dùng khi bạn không tự đọc được file (ảnh mờ, PDF scan nhiều trang). File phải nằm trên máy chạy server.
 
-        Args:
-            files: đường dẫn các trang của CÙNG một lần khám (PDF/JPG/PNG/WEBP/HEIC).
-            member: thành viên có sẵn (id hoặc một phần tên).
-            new_member: người chưa có hồ sơ: {name, birth_date, gender}.
-        """
-        async def run():
-            paths = importer.check_files(files, external=True)
-            doc, meta = await asyncio.to_thread(extract_ai.extract, paths)
-            return await _draft_reply(doc, member, new_member.model_dump() if new_member else None, paths, "api", meta)
-        return await guarded(run())
+            Args:
+                files: đường dẫn các trang của CÙNG một lần khám (PDF/JPG/PNG/WEBP/HEIC).
+                member: thành viên có sẵn (id hoặc một phần tên).
+                new_member: người chưa có hồ sơ: {name, birth_date, gender}.
+            """
+            async def run(_members, _g):
+                paths = importer.check_files(files, external=True)
+                doc, meta = await asyncio.to_thread(extract_ai.extract, paths)
+                return await _draft_reply(doc, member, new_member.model_dump() if new_member else None, paths, "api", meta)
+            return await guarded(run)
 
-    @mcp.tool(annotations=WRITES)
-    async def commit_import(draft_id: str, force: bool = False, attach_files: bool = True) -> dict:
-        """GHI bản nháp vào hồ sơ (tạo một nguồn hồ sơ mới). CHỈ gọi sau khi người dùng đã xem bản xem
-        trước và đồng ý. force=true chỉ khi người dùng xác nhận rõ các cảnh báo ⛔ là chấp nhận được.
+        @mcp.tool(annotations=WRITES)
+        async def commit_import(draft_id: str, force: bool = False, attach_files: bool = True) -> dict:
+            """GHI bản nháp vào hồ sơ (tạo một nguồn hồ sơ mới). CHỈ gọi sau khi người dùng đã xem bản xem
+            trước và đồng ý. force=true chỉ khi người dùng xác nhận rõ các cảnh báo ⛔ là chấp nhận được.
 
-        Args:
-            draft_id: id từ prepare_import / extract_document.
-            force: bỏ qua cảnh báo nghiêm trọng (sai người, ngày lạ, file đã nhập).
-            attach_files: đính kèm file gốc để xem lại trên web (mục Tài liệu).
-        """
-        async def run():
-            return await importer.commit(client, draft_id, force=force, attach_files=attach_files, owner=await owner())
-        return await guarded(run())
+            Args:
+                draft_id: id từ prepare_import / extract_document.
+                force: bỏ qua cảnh báo nghiêm trọng (sai người, ngày lạ, file đã nhập).
+                attach_files: đính kèm file gốc để xem lại trên web (mục Tài liệu).
+            """
+            async def run(_members, _g):
+                return await importer.commit(client, draft_id, force=force, attach_files=attach_files, owner=await owner())
+            return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
-    async def list_import_drafts() -> dict:
-        """Các bản nháp nhập hồ sơ chưa ghi."""
-        async def run():
-            return {"drafts": importer.list_drafts(await owner())}
-        return await guarded(run())
+        @mcp.tool(annotations=READ_ONLY)
+        async def list_import_drafts() -> dict:
+            """Các bản nháp nhập hồ sơ chưa ghi."""
+            async def run(_members, _g):
+                return {"drafts": importer.list_drafts(await owner())}
+            return await guarded(run)
+
+        @mcp.tool(annotations=DRAFT_ONLY)
+        async def discard_import(draft_id: str) -> dict:
+            """Bỏ một bản nháp (không ảnh hưởng hồ sơ đã ghi)."""
+            async def run(_members, _g):
+                importer.discard_draft(draft_id, await owner())
+                return {"discarded": draft_id}
+            return await guarded(run)
 
     # ------------------------------------------------------------------ bảo hiểm & bồi thường
-    async def _member_identity(member: str) -> tuple[dict, str]:
+    async def _member_identity(member: str, members: list[dict] | None, g: PrivacyGuard | None) -> tuple[dict, str]:
         await owner()   # MCP chưa gắn tài khoản → báo rõ trước khi tra
-        m = await records.member(member)
+        m = await _resolve(member, members, g)
         return m, records.ledger_key(m)
 
-    @mcp.tool(annotations=WRITES)
-    async def set_insurance(member: str, kind: Literal["bhyt", "tu_nhan"], insurer: str,
-                            card_number: str | None = None, benefit_percent: int | None = None,
-                            primary_facility: str | None = None, annual_limit_vnd: int | None = None,
-                            claim_deadline_days: int | None = None, valid_from: str | None = None,
-                            valid_to: str | None = None, note: str | None = None) -> dict:
-        """Khai báo / cập nhật thẻ bảo hiểm của một thành viên (ghi vào sổ bảo hiểm, không vào hồ sơ y khoa).
+    if not strict:
+        @mcp.tool(annotations=WRITES)
+        async def set_insurance(member: str, kind: Literal["bhyt", "tu_nhan"], insurer: str,
+                                card_number: str | None = None, benefit_percent: int | None = None,
+                                primary_facility: str | None = None, annual_limit_vnd: int | None = None,
+                                claim_deadline_days: int | None = None, valid_from: str | None = None,
+                                valid_to: str | None = None, note: str | None = None) -> dict:
+            """Khai báo / cập nhật thẻ bảo hiểm của một thành viên (ghi vào sổ bảo hiểm, không vào hồ sơ y khoa).
 
-        Args:
-            member: id hoặc một phần tên thành viên.
-            kind: 'bhyt' (bảo hiểm y tế — thanh toán trực tiếp tại viện) hoặc 'tu_nhan' (bồi thường sau).
-            insurer: 'BHYT' hoặc tên công ty bảo hiểm của KỲ hợp đồng này (công ty có thể đổi mỗi năm).
-            card_number: số thẻ BHYT / số hợp đồng / số thẻ bảo hiểm.
-            benefit_percent: mức hưởng BHYT (80, 95, 100).
-            primary_facility: nơi đăng ký khám chữa bệnh ban đầu (BHYT).
-            annual_limit_vnd: hạn mức chi trả mỗi năm (bảo hiểm tư nhân), đơn vị đồng.
-            claim_deadline_days: số ngày tối đa từ ngày khám đến khi nộp hồ sơ bồi thường.
-            valid_from: ngày hiệu lực YYYY-MM-DD. valid_to: ngày hết hạn YYYY-MM-DD. Mỗi kỳ (năm) hợp đồng là một
-                bản ghi riêng — gia hạn hay đổi công ty thì khai kỳ mới, KHÔNG sửa kỳ cũ (hồ sơ cũ vẫn gắn kỳ cũ).
-        """
-        async def run():
-            m, key = await _member_identity(member)
-            with ledger.connect() as conn:
-                cid = ledger.upsert_coverage(
-                    conn, owner=await owner(), member_name=m["name"], birth_date=m.get("birth_date"), kind=kind, insurer=insurer,
-                    card_number=card_number, benefit_percent=benefit_percent, primary_facility=primary_facility,
-                    annual_limit=annual_limit_vnd, claim_deadline_days=claim_deadline_days, valid_from=valid_from,
-                    valid_to=valid_to, note=note)
-                return {"coverage_id": cid, "coverages": ledger.coverages(conn, key)}
-        return await guarded(run())
+            Args:
+                member: id hoặc một phần tên thành viên.
+                kind: 'bhyt' (bảo hiểm y tế — thanh toán trực tiếp tại viện) hoặc 'tu_nhan' (bồi thường sau).
+                insurer: 'BHYT' hoặc tên công ty bảo hiểm của KỲ hợp đồng này (công ty có thể đổi mỗi năm).
+                card_number: số thẻ BHYT / số hợp đồng / số thẻ bảo hiểm.
+                benefit_percent: mức hưởng BHYT (80, 95, 100).
+                primary_facility: nơi đăng ký khám chữa bệnh ban đầu (BHYT).
+                annual_limit_vnd: hạn mức chi trả mỗi năm (bảo hiểm tư nhân), đơn vị đồng.
+                claim_deadline_days: số ngày tối đa từ ngày khám đến khi nộp hồ sơ bồi thường.
+                valid_from: ngày hiệu lực YYYY-MM-DD. valid_to: ngày hết hạn YYYY-MM-DD. Mỗi kỳ (năm) hợp đồng là một
+                    bản ghi riêng — gia hạn hay đổi công ty thì khai kỳ mới, KHÔNG sửa kỳ cũ (hồ sơ cũ vẫn gắn kỳ cũ).
+            """
+            async def run(members, g):
+                m, key = await _member_identity(member, members, g)
+                with ledger.connect() as conn:
+                    cid = ledger.upsert_coverage(
+                        conn, owner=await owner(), member_name=m["name"], birth_date=m.get("birth_date"), kind=kind, insurer=insurer,
+                        card_number=card_number, benefit_percent=benefit_percent, primary_facility=primary_facility,
+                        annual_limit=annual_limit_vnd, claim_deadline_days=claim_deadline_days, valid_from=valid_from,
+                        valid_to=valid_to, note=note)
+                    covs = [sanitize_coverage_dict(c) for c in ledger.coverages(conn, key)]
+                    return {"coverage_id": cid, "coverages": covs}
+            return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
-    async def list_insurance(member: str | None = None) -> dict:
-        """Thẻ BHYT / hợp đồng bảo hiểm tư nhân đã khai của cả nhà (hoặc một người), kèm hạn mức còn lại năm nay."""
-        async def run():
-            key = (await _member_identity(member))[1] if member else None
-            with ledger.connect() as conn:
-                covs = ledger.coverages(conn, key, owner=await owner())
-                for c in covs:
-                    left = [x for x in ledger.private_limit_left(conn, c["member_key"]) if x["coverage_id"] == c["id"]]
-                    if c["kind"] == "tu_nhan" and left:
-                        c["limit_left_this_year"] = vnd(left[0]["left"])
-                return {"coverages": covs}
-        return await guarded(run())
+        @mcp.tool(annotations=WRITES)
+        async def update_claim(claim_id: int,
+                               status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
+                               amount_paid_vnd: int | None = None, claim_number: str | None = None,
+                               note: str | None = None, on_date: str | None = None) -> dict:
+            """Cập nhật một hồ sơ bồi thường khi người dùng báo (đã nộp qua app, bảo hiểm yêu cầu bổ sung, đã nhận tiền…).
 
-    @mcp.tool(annotations=READ_ONLY)
-    async def list_claims(member: str | None = None,
-                          status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
-                          open_only: bool = False) -> dict:
-        """Hồ sơ bồi thường bảo hiểm tư nhân: trạng thái, số tiền, HẠN NỘP (days_left), giấy tờ còn thiếu
-        (checklist), file đã có để nộp qua app. Mặc định mọi hồ sơ; open_only=true chỉ hồ sơ chưa xong."""
-        async def run():
-            key = (await _member_identity(member))[1] if member else None
-            with ledger.connect() as conn:
-                return {"claims": ledger.claims(conn, owner=await owner(), status=status, key=key, open_only=open_only)}
-        return await guarded(run())
+            Args:
+                claim_id: số hồ sơ trong sổ (từ list_claims).
+                status: da_nop (đã nộp) | cho_bo_sung | da_tra (cần amount_paid_vnd) | tu_choi | khong_nop | chua_nop.
+                amount_paid_vnd: số tiền bảo hiểm thực trả, đơn vị đồng.
+                claim_number: mã hồ sơ trên app bảo hiểm.
+                note: ghi chú (vd giấy cần bổ sung, lý do từ chối).
+                on_date: ngày xảy ra YYYY-MM-DD (mặc định hôm nay).
+            """
+            async def run(_members, _g):
+                with ledger.connect() as conn:
+                    return sanitize_claim_dict(
+                        ledger.update_claim(conn, claim_id, owner=await owner(), status=status, amount_paid=amount_paid_vnd,
+                                            claim_number=claim_number, note=note, on=on_date))
+            return await guarded(run)
 
-    @mcp.tool(annotations=WRITES)
-    async def update_claim(claim_id: int,
-                           status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
-                           amount_paid_vnd: int | None = None, claim_number: str | None = None,
-                           note: str | None = None, on_date: str | None = None) -> dict:
-        """Cập nhật một hồ sơ bồi thường khi người dùng báo (đã nộp qua app, bảo hiểm yêu cầu bổ sung, đã nhận tiền…).
+    if not strict or not settings.mcp_privacy_hide_insurance:
+        @mcp.tool(annotations=READ_ONLY)
+        async def list_insurance(member: str | None = None) -> dict:
+            """Thẻ BHYT / hợp đồng bảo hiểm tư nhân đã khai của cả nhà (hoặc một người), kèm hạn mức còn lại năm nay.
+            Không trả số thẻ hay mã định danh."""
+            async def run(members, g):
+                key = None
+                if member and not (g and g.is_all(member)):
+                    key = (await _member_identity(member, members, g))[1]
+                with ledger.connect() as conn:
+                    covs = ledger.coverages(conn, key, owner=await owner())
+                    out = []
+                    for c in covs:
+                        left = [x for x in ledger.private_limit_left(conn, c["member_key"]) if x["coverage_id"] == c["id"]]
+                        if c["kind"] == "tu_nhan" and left:
+                            c["limit_left_this_year"] = vnd(left[0]["left"])
+                        out.append(sanitize_coverage_dict(c, guard=g))
+                    return {"coverages": out}
+            return await guarded(run)
 
-        Args:
-            claim_id: số hồ sơ trong sổ (từ list_claims).
-            status: da_nop (đã nộp) | cho_bo_sung | da_tra (cần amount_paid_vnd) | tu_choi | khong_nop | chua_nop.
-            amount_paid_vnd: số tiền bảo hiểm thực trả, đơn vị đồng.
-            claim_number: mã hồ sơ trên app bảo hiểm.
-            note: ghi chú (vd giấy cần bổ sung, lý do từ chối).
-            on_date: ngày xảy ra YYYY-MM-DD (mặc định hôm nay).
-        """
-        async def run():
-            with ledger.connect() as conn:
-                return ledger.update_claim(conn, claim_id, owner=await owner(), status=status, amount_paid=amount_paid_vnd,
-                                           claim_number=claim_number, note=note, on=on_date)
-        return await guarded(run())
+        @mcp.tool(annotations=READ_ONLY)
+        async def list_claims(member: str | None = None,
+                              status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
+                              open_only: bool = False) -> dict:
+            """Hồ sơ bồi thường bảo hiểm tư nhân: trạng thái, số tiền, HẠN NỘP (days_left), giấy tờ còn thiếu
+            (checklist). Chế độ riêng tư ẩn mã hồ sơ, họ tên và đường dẫn file cục bộ."""
+            async def run(members, g):
+                key = None
+                if member and not (g and g.is_all(member)):
+                    key = (await _member_identity(member, members, g))[1]
+                with ledger.connect() as conn:
+                    rows = ledger.claims(conn, owner=await owner(), status=status, key=key, open_only=open_only)
+                    return {"claims": [sanitize_claim_dict(c, guard=g) for c in rows]}
+            return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
-    async def get_cost_summary(year: int | None = None, member: str | None = None) -> dict:
-        """Chi phí khám chữa bệnh trong năm: tổng, BHYT đã trả, gia đình đã trả, bảo hiểm tư nhân đã hoàn, đang chờ,
-        thực chi từ túi. Chỉ tính các hoá đơn đã nhập."""
-        async def run():
-            key = (await _member_identity(member))[1] if member else None
-            with ledger.connect() as conn:
-                s = ledger.money_summary(conn, year, key, owner=await owner())
-                return {**s, "formatted": {k: vnd(v) for k, v in s.items() if k != "year"}}
-        return await guarded(run())
-
-    @mcp.tool(annotations=DRAFT_ONLY)
-    async def discard_import(draft_id: str) -> dict:
-        """Bỏ một bản nháp (không ảnh hưởng hồ sơ đã ghi)."""
-        async def run():
-            importer.discard_draft(draft_id, await owner())
-            return {"discarded": draft_id}
-        return await guarded(run())
+        @mcp.tool(annotations=READ_ONLY)
+        async def get_cost_summary(year: int | None = None, member: str | None = None) -> dict:
+            """Chi phí khám chữa bệnh trong năm: tổng, BHYT đã trả, gia đình đã trả, bảo hiểm tư nhân đã hoàn, đang chờ,
+            thực chi từ túi. Chỉ tính các hoá đơn đã nhập."""
+            async def run(members, g):
+                key = None
+                if member and not (g and g.is_all(member)):
+                    key = (await _member_identity(member, members, g))[1]
+                with ledger.connect() as conn:
+                    s = ledger.money_summary(conn, year, key, owner=await owner())
+                    return {**s, "formatted": {k: vnd(v) for k, v in s.items() if k != "year"}}
+            return await guarded(run)
 
     return mcp
 
