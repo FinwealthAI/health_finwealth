@@ -392,7 +392,7 @@ def manage_account(form, admin: str, members: list[dict]) -> tuple[str, str]:
 
 # ------------------------------------------------------------------ ứng dụng
 def build(settings: Settings):
-    from ..server import BearerAuth, http_app
+    from ..server import TokenAuth, http_app, merge_lifespan
 
     def page(handler, viewer_methods: tuple[str, ...] = ()):
         """Bọc handler: bắt buộc đăng nhập, mở/đóng client dữ liệu, đổi lỗi thành trang lỗi tiếng Việt.
@@ -1243,8 +1243,13 @@ def build(settings: Settings):
     # ---------------------------------------------------------- MCP cùng tiến trình, cùng cổng
     app = http_app(settings)
     app.router.routes.extend(routes)
-
-    token = settings.mcp_auth_token
+    # token chỉ đọc (MCP_READ_TOKEN) → server MCP thứ hai chỉ có tool đọc; lifespan chạy chung với app chính
+    read_app = None
+    if settings.mcp_read_token:
+        read_app = http_app(settings, read_only=True)
+        merge_lifespan(app, read_app)
+    mcp_auth = TokenAuth(app, settings.mcp_auth_token, read_app, settings.mcp_read_token)
+    token = settings.mcp_auth_token or settings.mcp_read_token
     # Nén trang web (HTML có biểu đồ SVG tới ~300KB → ~30KB). /mcp đi riêng, không qua lớp nén; Starlette cũng không
     # nén luồng text/event-stream.
     web = GZipMiddleware(app, minimum_size=1000)
@@ -1253,9 +1258,9 @@ def build(settings: Settings):
         path = scope.get("path") or ""
         if scope["type"] == "http" and (path == "/mcp" or path.startswith("/mcp/")):
             if not token:
-                await _plain(send, 503, b"MCP chua bat: dat MCP_AUTH_TOKEN")
+                await _plain(send, 503, b"MCP chua bat: dat MCP_AUTH_TOKEN / MCP_READ_TOKEN")
                 return
-            return await BearerAuth(app, token)(scope, receive, send)
+            return await mcp_auth(scope, receive, send)
         return await web(scope, receive, send)
 
     async def _plain(send, status, body):

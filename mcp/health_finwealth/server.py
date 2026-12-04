@@ -121,7 +121,43 @@ RecordType = Literal[
 ]
 
 
-def build_server(settings: Settings) -> MCPServer:
+READ_ONLY_INSTRUCTIONS = """\
+Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho riêng Health Finwealth). Kết nối này CHỈ ĐỌC: không có công cụ ghi — người dùng muốn lưu hoặc sửa (dinh dưỡng, nhập phiếu, bảo hiểm, bồi thường) thì hướng dẫn làm trên giao diện web nội bộ.
+{privacy_section}
+Cách dùng:
+- Gọi list_family_members trước để biết có những ai; {member_hint}
+- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
+- Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
+- Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition.
+{insurance_section}
+Nguyên tắc trả lời:
+- Chỉ nêu điều có trong dữ liệu, kèm NGÀY của số liệu. Hồ sơ có thể thiếu — nói rõ khi không thấy dữ liệu, đừng suy ra là "không có bệnh".
+- Đây là dữ liệu để theo dõi, KHÔNG thay chẩn đoán của bác sĩ. Khi giá trị nằm ngoài ngưỡng tham chiếu hoặc xu hướng xấu đi, gợi ý trao đổi với bác sĩ; không kê thuốc, không đổi liều.
+- Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
+"""
+
+STRICT_PRIVACY_SECTION = (
+    "\nQuy tắc riêng tư (MCP_PRIVACY_MODE=strict):\n"
+    "- Mọi thành viên được ẩn danh bằng bí danh (vd P1, P2… hoặc bí danh gia đình tự đặt) và id mờ (p1, p2…); KHÔNG có họ "
+    "tên thật, ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.\n"
+    "- Không hỏi hay yêu cầu người dùng cung cấp họ tên thật, ngày sinh đầy đủ, CCCD hoặc số thẻ bảo hiểm.\n"
+)
+
+
+def _read_only_instructions(settings: Settings) -> str:
+    strict = settings.mcp_strict
+    show_insurance = not strict or not settings.mcp_privacy_hide_insurance
+    return READ_ONLY_INSTRUCTIONS.format(
+        privacy_section=STRICT_PRIVACY_SECTION if strict else "",
+        member_hint=("tham số `member` chỉ nhận id mờ hoặc bí danh." if strict
+                     else "tham số `member` nhận id 8 ký tự hoặc một phần tên (không cần dấu)."),
+        insurance_section=("- Bảo hiểm & chi phí (chỉ đọc): list_insurance, list_claims, get_cost_summary.\n"
+                           if show_insurance else ""),
+    )
+
+
+def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
+    """read_only=True: chỉ đăng ký tool có readOnlyHint (dùng cho MCP_READ_TOKEN và `--read-only`)."""
     client = LocalStore(settings.mcp_owner)
     records = HealthRecords(client)
     strict = settings.mcp_strict
@@ -129,7 +165,15 @@ def build_server(settings: Settings) -> MCPServer:
         STRICT_INSTRUCTIONS.format(insurance_section="" if settings.mcp_privacy_hide_insurance else STRICT_INSURANCE_LINE)
         if strict else INSTRUCTIONS
     )
+    if read_only:
+        instructions = _read_only_instructions(settings)
     mcp = MCPServer(name="family-health", title="Hồ sơ sức khoẻ gia đình", instructions=instructions, version="0.1.0")
+
+    def tool(*, annotations: ToolAnnotations):
+        """@mcp.tool, nhưng ở chế độ chỉ đọc thì BỎ QUA tool không có readOnlyHint (không đăng ký = không gọi được)."""
+        if read_only and not (annotations is READ_ONLY or getattr(annotations, "read_only_hint", False) is True):
+            return lambda fn: fn
+        return mcp.tool(annotations=annotations)
 
     def _known_secrets() -> list[str]:
         if not settings.mcp_owner:
@@ -173,7 +217,7 @@ def build_server(settings: Settings) -> MCPServer:
             return g.resolve_member(members, member_ref)
         return await records.member(member_ref)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def list_family_members() -> dict:
         """Danh sách thành viên gia đình có hồ sơ (chế độ riêng tư trả bí danh, id mờ, giới tính, tuổi — không họ tên/ngày sinh)."""
         async def run(members, g):
@@ -183,7 +227,7 @@ def build_server(settings: Settings) -> MCPServer:
             return {"members": [public_member(m) for m in await records.members()]}
         return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def get_health_overview(member: str) -> dict:
         """Tổng quan sức khoẻ một người: bệnh đang có (active_conditions — tình trạng active/tái phát, chưa khỏi),
         chẩn đoán của các lần khám gần đây (recent_visit_diagnoses — phiếu không ghi tình trạng), thuốc còn dùng, dị ứng,
@@ -197,7 +241,7 @@ def build_server(settings: Settings) -> MCPServer:
             return await records.overview(m["id"])
         return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def get_records(
         record_type: RecordType,
         member: str | None = None,
@@ -228,7 +272,7 @@ def build_server(settings: Settings) -> MCPServer:
             return await records.records(record_type, target, since, until, keyword, max(1, min(limit, 200)))
         return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def list_lab_tests(member: str) -> dict:
         """Các loại xét nghiệm / chỉ số đã đo của một người: tên, khoá chỉ số chuẩn (`key`), mã (LOINC nếu có),
         số lần đo, ngày và giá trị gần nhất. Cùng một xét nghiệm ghi khác tên ở các nơi khám đã được gom về một dòng
@@ -242,7 +286,7 @@ def build_server(settings: Settings) -> MCPServer:
             return await records.lab_tests(m["id"])
         return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def get_lab_trend(member: str, test: str, since: str | None = None) -> dict:
         """Chuỗi giá trị theo thời gian (cũ → mới) của một xét nghiệm / chỉ số, kèm ngưỡng tham chiếu.
         Các lần đo cùng chỉ số ở nơi khác (tên khác, đơn vị khác) nằm chung một chuỗi; giá trị đã đổi về đơn vị
@@ -260,7 +304,7 @@ def build_server(settings: Settings) -> MCPServer:
             return await records.lab_trend(m["id"], test, since)
         return await guarded(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @tool(annotations=READ_ONLY)
     async def get_nutrition(member: str) -> dict:
         """Dinh dưỡng một người do gia đình khai: thực đơn hiện tại (sữa, số bữa, món thường ăn theo nhóm, món không
         thích), các thời kỳ trước, và đánh giá theo quy tắc chung (WHO/IOM) cùng đường cân nặng trong hồ sơ: lượng sữa,
@@ -288,7 +332,7 @@ def build_server(settings: Settings) -> MCPServer:
                     "note": None if latest else "Chưa khai thực đơn — trang Dinh dưỡng của người này trên web, hoặc set_nutrition."}
         return await guarded(run)
 
-    @mcp.tool(annotations=WRITES)
+    @tool(annotations=WRITES)
     async def set_nutrition(member: str, milks: list[MilkIn] | None = None, main_meals: int | None = None,
                             snacks: int | None = None, added_fat: Literal["co", "khong", ""] = "",
                             foods: dict[str, str] | None = None, dislikes: str = "", note: str = "",
@@ -348,7 +392,7 @@ def build_server(settings: Settings) -> MCPServer:
                     "blocking_warnings": [w["message"] for w in draft["warnings"] if is_blocking(w)],
                     "next": "Cho người dùng xem preview_markdown. Chỉ gọi commit_import khi họ đồng ý."}
 
-        @mcp.tool(annotations=DRAFT_ONLY)
+        @tool(annotations=DRAFT_ONLY)
         async def prepare_import(document: ExtractedDocument, member: str | None = None,
                                  new_member: NewMember | None = None, source_files: list[str] | None = None,
                                  upload_files: list[UploadedFile] | None = None) -> dict:
@@ -374,7 +418,7 @@ def build_server(settings: Settings) -> MCPServer:
                 return await _draft_reply(document, member, new_member.model_dump() if new_member else None, paths, "mcp")
             return await guarded(run)
 
-        @mcp.tool(annotations=DRAFT_ONLY)
+        @tool(annotations=DRAFT_ONLY)
         async def extract_document(files: list[str], member: str | None = None, new_member: NewMember | None = None) -> dict:
             """MODE API qua MCP: server gửi file cho AI đọc (OpenRouter hoặc Gemini, theo khoá trong .env của server)
             rồi tạo BẢN NHÁP.
@@ -391,7 +435,7 @@ def build_server(settings: Settings) -> MCPServer:
                 return await _draft_reply(doc, member, new_member.model_dump() if new_member else None, paths, "api", meta)
             return await guarded(run)
 
-        @mcp.tool(annotations=WRITES)
+        @tool(annotations=WRITES)
         async def commit_import(draft_id: str, force: bool = False, attach_files: bool = True) -> dict:
             """GHI bản nháp vào hồ sơ (tạo một nguồn hồ sơ mới). CHỈ gọi sau khi người dùng đã xem bản xem
             trước và đồng ý. force=true chỉ khi người dùng xác nhận rõ các cảnh báo ⛔ là chấp nhận được.
@@ -405,14 +449,14 @@ def build_server(settings: Settings) -> MCPServer:
                 return await importer.commit(client, draft_id, force=force, attach_files=attach_files, owner=await owner())
             return await guarded(run)
 
-        @mcp.tool(annotations=READ_ONLY)
+        @tool(annotations=READ_ONLY)
         async def list_import_drafts() -> dict:
             """Các bản nháp nhập hồ sơ chưa ghi."""
             async def run(_members, _g):
                 return {"drafts": importer.list_drafts(await owner())}
             return await guarded(run)
 
-        @mcp.tool(annotations=DRAFT_ONLY)
+        @tool(annotations=DRAFT_ONLY)
         async def discard_import(draft_id: str) -> dict:
             """Bỏ một bản nháp (không ảnh hưởng hồ sơ đã ghi)."""
             async def run(_members, _g):
@@ -427,7 +471,7 @@ def build_server(settings: Settings) -> MCPServer:
         return m, records.ledger_key(m)
 
     if not strict:
-        @mcp.tool(annotations=WRITES)
+        @tool(annotations=WRITES)
         async def set_insurance(member: str, kind: Literal["bhyt", "tu_nhan"], insurer: str,
                                 card_number: str | None = None, benefit_percent: int | None = None,
                                 primary_facility: str | None = None, annual_limit_vnd: int | None = None,
@@ -459,7 +503,7 @@ def build_server(settings: Settings) -> MCPServer:
                     return {"coverage_id": cid, "coverages": covs}
             return await guarded(run)
 
-        @mcp.tool(annotations=WRITES)
+        @tool(annotations=WRITES)
         async def update_claim(claim_id: int,
                                status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
                                amount_paid_vnd: int | None = None, claim_number: str | None = None,
@@ -482,7 +526,7 @@ def build_server(settings: Settings) -> MCPServer:
             return await guarded(run)
 
     if not strict or not settings.mcp_privacy_hide_insurance:
-        @mcp.tool(annotations=READ_ONLY)
+        @tool(annotations=READ_ONLY)
         async def list_insurance(member: str | None = None) -> dict:
             """Thẻ BHYT / hợp đồng bảo hiểm tư nhân đã khai của cả nhà (hoặc một người), kèm hạn mức còn lại năm nay.
             Không trả số thẻ hay mã định danh."""
@@ -501,7 +545,7 @@ def build_server(settings: Settings) -> MCPServer:
                     return {"coverages": out}
             return await guarded(run)
 
-        @mcp.tool(annotations=READ_ONLY)
+        @tool(annotations=READ_ONLY)
         async def list_claims(member: str | None = None,
                               status: Literal["chua_nop", "da_nop", "cho_bo_sung", "da_tra", "tu_choi", "khong_nop"] | None = None,
                               open_only: bool = False) -> dict:
@@ -516,7 +560,7 @@ def build_server(settings: Settings) -> MCPServer:
                     return {"claims": [sanitize_claim_dict(c, guard=g) for c in rows]}
             return await guarded(run)
 
-        @mcp.tool(annotations=READ_ONLY)
+        @tool(annotations=READ_ONLY)
         async def get_cost_summary(year: int | None = None, member: str | None = None) -> dict:
             """Chi phí khám chữa bệnh trong năm: tổng, BHYT đã trả, gia đình đã trả, bảo hiểm tư nhân đã hoàn, đang chờ,
             thực chi từ túi. Chỉ tính các hoá đơn đã nhập."""
@@ -532,54 +576,99 @@ def build_server(settings: Settings) -> MCPServer:
     return mcp
 
 
-def http_app(settings: Settings):
+def http_app(settings: Settings, *, read_only: bool = False):
     """MCP qua Streamable HTTP (dùng cho cả `server --http` lẫn dịch vụ web gắn MCP ở /mcp): chặn host lạ (421), nhận
-    request lớn (file gửi kèm base64). Chưa bọc BearerAuth — nơi gọi bọc."""
+    request lớn (file gửi kèm base64). Chưa bọc xác thực — nơi gọi bọc bằng TokenAuth."""
     from mcp.server.transport_security import TransportSecuritySettings
-    return build_server(settings).streamable_http_app(
+    return build_server(settings, read_only=read_only).streamable_http_app(
         stateless_http=True, json_response=True, host=settings.http_host,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=settings.mcp_hosts),
         max_request_body_size=importer.MCP_MAX_REQUEST_BYTES)
 
 
-class BearerAuth:
-    """ASGI middleware: bắt buộc `Authorization: Bearer <MCP_AUTH_TOKEN>` cho HTTP."""
+def merge_lifespan(main_app, extra_app) -> None:
+    """Chạy lifespan (session manager MCP) của extra_app cùng main_app: uvicorn chỉ gửi lifespan cho một app."""
+    from contextlib import asynccontextmanager
 
-    def __init__(self, app, token: str):
-        self.app = app
-        self.token = token.encode()
+    inner = main_app.router.lifespan_context
+
+    @asynccontextmanager
+    async def both(app):
+        async with extra_app.router.lifespan_context(extra_app):
+            async with inner(app) as state:
+                yield state
+
+    main_app.router.lifespan_context = both
+
+
+MIN_READ_TOKEN_LEN = 24
+
+
+class TokenAuth:
+    """ASGI cho /mcp theo quy ước MCP nội bộ:
+    `Bearer MCP_AUTH_TOKEN` → đủ tool (đọc + ghi, cho người dùng qua Claude/Cursor);
+    `Bearer MCP_READ_TOKEN` → server CHỈ ĐỌC (tool ghi không được đăng ký, không chỉ bị ẩn); sai/thiếu → 401.
+    Token nào để trống thì lối đó tắt."""
+
+    def __init__(self, full_app, full_token: str, read_app=None, read_token: str = ""):
+        if full_token and read_token and hmac.compare_digest(full_token.encode(), read_token.encode()):
+            raise ValueError("MCP_READ_TOKEN phải khác MCP_AUTH_TOKEN")
+        if read_token and read_app is None:
+            raise ValueError("có MCP_READ_TOKEN nhưng thiếu app chỉ đọc")
+        # token mới: bắt độ dài ngay (tránh MCP_READ_TOKEN=1 kiểu cờ bật/tắt). MCP_AUTH_TOKEN đã dùng sẵn nên không ép,
+        # để không làm hỏng bản đang chạy khi nâng cấp.
+        if read_token and len(read_token) < MIN_READ_TOKEN_LEN:
+            raise ValueError(f"MCP_READ_TOKEN phải ≥ {MIN_READ_TOKEN_LEN} ký tự ngẫu nhiên (openssl rand -hex 32)")
+        self.full_app = full_app
+        self.routes = [(b"Bearer " + tok.encode(), app) for tok, app in ((full_token, full_app), (read_token, read_app))
+                       if tok]
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             header = dict(scope.get("headers") or []).get(b"authorization", b"")
-            if not hmac.compare_digest(header, b"Bearer " + self.token):
+            target = None
+            for expected, app in self.routes:  # so hết (không dừng sớm): thời gian không lộ token nào khớp
+                if hmac.compare_digest(header, expected) and target is None:
+                    target = app
+            if target is None:
                 await send({"type": "http.response.start", "status": 401,
                             "headers": [(b"content-type", b"application/json")]})
                 await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
                 return
-        await self.app(scope, receive, send)
+            return await target(scope, receive, send)
+        await self.full_app(scope, receive, send)
+
+
+def mcp_asgi(settings: Settings):
+    """App HTTP cho `server --http`: MCP đầy đủ (MCP_AUTH_TOKEN) + MCP chỉ đọc (MCP_READ_TOKEN) cùng cổng /mcp."""
+    full = http_app(settings)
+    read = None
+    if settings.mcp_read_token:
+        read = http_app(settings, read_only=True)
+        merge_lifespan(full, read)
+    return TokenAuth(full, settings.mcp_auth_token, read, settings.mcp_read_token)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--http", action="store_true", help="chạy Streamable HTTP thay vì stdio")
+    parser.add_argument("--read-only", action="store_true", help="stdio: chỉ đăng ký tool đọc")
     args = parser.parse_args(argv)
     # stdio dùng stdout cho giao thức — log phải ra stderr
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = Settings.from_env()
 
     if not args.http:
-        build_server(settings).run("stdio")
+        build_server(settings, read_only=args.read_only).run("stdio")
         return
 
-    if not settings.mcp_auth_token:
-        raise SystemExit("Chế độ --http cần MCP_AUTH_TOKEN (chuỗi ngẫu nhiên) trong mcp/.env")
+    if not settings.mcp_auth_token and not settings.mcp_read_token:
+        raise SystemExit("Chế độ --http cần MCP_AUTH_TOKEN và/hoặc MCP_READ_TOKEN (chuỗi ngẫu nhiên) trong mcp/.env")
     import uvicorn
 
     logger.info("[health_finwealth] HTTP tại http://%s:%d/mcp (host cho phép: %s)", settings.http_host, settings.http_port,
                 settings.mcp_hosts)
-    uvicorn.run(BearerAuth(http_app(settings), settings.mcp_auth_token), host=settings.http_host, port=settings.http_port,
-                log_level="info")
+    uvicorn.run(mcp_asgi(settings), host=settings.http_host, port=settings.http_port, log_level="info")
 
 
 if __name__ == "__main__":

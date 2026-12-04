@@ -179,8 +179,15 @@ Dòng lệnh: `python -m health_finwealth.vn_import extract|list|show|commit|dis
 
 ## MCP
 
-`http://<MCP_HOST>:<MCP_PORT>/mcp`, bắt buộc header `Authorization: Bearer $MCP_AUTH_TOKEN`. Host lạ bị chặn (421).
-Server đọc và ghi trong tài khoản `MCP_OWNER`.
+`http://<MCP_HOST>:<MCP_PORT>/mcp`, bắt buộc header `Authorization: Bearer <token>`. Host lạ bị chặn (421).
+Server đọc và ghi trong tài khoản `MCP_OWNER`. Hai loại token (quy ước MCP nội bộ, giống comm-radar / ví cá nhân):
+
+| Token | Thấy gì | Cấp cho |
+|---|---|---|
+| `MCP_AUTH_TOKEN` | mọi tool (đọc + ghi: `set_nutrition`, nhập phiếu, bảo hiểm…) | bạn, qua Claude/Cursor |
+| `MCP_READ_TOKEN` | chỉ tool `readOnlyHint` — tool ghi **không được đăng ký** trên server này, gọi thẳng cũng không có | client tự động (central-brain / OpenClaw) |
+
+Hai token phải khác nhau; để trống token nào thì lối đó tắt. stdio chỉ đọc: `python -m health_finwealth.server --read-only`.
 
 ```bash
 claude mcp add --transport http family-health http://100.x.y.z:8765/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"

@@ -274,7 +274,7 @@ def test_p1_3_csrf_open_redirect_secure_cookie_and_mcp_guard(family):
     assert r_https.status_code == 303
     assert "secure" in r_https.headers.get("set-cookie", "").lower()
 
-    # /mcp/* subpath cũng phải qua BearerAuth
+    # /mcp/* subpath cũng phải qua TokenAuth
     assert c.get("/mcp/subpath").status_code == 401
     assert c.post("/mcp/extra").status_code == 401
 

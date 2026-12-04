@@ -60,6 +60,8 @@ class Settings:
     mcp_privacy_hide_insurance: bool = False
     # ẩn luôn tên cơ sở khám trong chế độ strict
     mcp_privacy_hide_facility: bool = False
+    # token CHỈ ĐỌC cho /mcp (quy ước MCP nội bộ): chỉ thấy tool readOnlyHint — cấp cho client tự động (central-brain)
+    mcp_read_token: str = ""
 
     @property
     def mcp_hosts(self) -> list[str]:
@@ -81,6 +83,7 @@ class Settings:
             http_host=env("MCP_HOST", "127.0.0.1"),
             http_port=int(env("MCP_PORT", "8765")),
             mcp_auth_token=env("MCP_AUTH_TOKEN"),
+            mcp_read_token=env("MCP_READ_TOKEN"),
             allowed_hosts=hosts,
             mcp_owner=env("MCP_OWNER"),
             mcp_privacy_mode=mode,
