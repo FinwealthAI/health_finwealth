@@ -84,3 +84,16 @@ def test_single_shot_date_becomes_the_sheet_date_but_many_dates_do_not():
     kept = tidy(ExtractedDocument.model_validate({"document_kind": "tiem_chung", "document_date": "2026-11-20",
                                                   "patient": {}, "immunizations": [{"vaccine": "A", "date": "2026-11-15"}]}))
     assert kept.document_date == "2026-11-20"                                  # ngày phiếu có sẵn: giữ nguyên
+
+
+def test_vaccine_review_page_is_short_and_keeps_its_grid(site):
+    """Phiếu tiêm chủng: mục Tiêm chủng lên trước, các mục phiếu khám gom vào «Mục khác»; dòng mũi tiêm KHÔNG dùng
+    class .imm (trùng .imm{display:flex} của trang Tiêm chủng → các ô dồn một hàng)."""
+    c, _ = site
+    r = c.post("/nhap-phieu", data={**_new_member(c), "manual": "1", "kind": "tiem_chung"})
+    page = r.text
+    assert "rowedit vax" in page and "rowedit imm" not in page
+    assert page.index('id="sec-imm"') < page.index("Mục khác") < page.index('id="sec-dx"')
+    assert page.count('name="patient.name"') == 1 and page.count('name="follow_up_date"') == 1   # không lặp ô
+    r = c.post("/nhap-phieu", data={**_new_member(c), "manual": "1", "kind": "phieu_kham"})
+    assert "Mục khác" not in r.text and r.text.index('id="sec-dx"') < r.text.index('id="sec-imm"')
