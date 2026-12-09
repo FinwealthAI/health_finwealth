@@ -298,7 +298,7 @@ def _lmstudio(content: str, models=None, finish="stop", seen=None):
 
 
 def test_local_provider_picks_loaded_vision_model_and_never_sends_provider_fields(keys, tmp_path):
-    for k in ("LOCAL_LLM_URL", "LOCAL_LLM_MODEL"):
+    for k in ("LOCAL_LLM_URL", "LOCAL_LLM_MODEL", "LOCAL_LLM_REASONING_EFFORT"):
         keys.delenv(k, raising=False)
     keys.setenv("OPENROUTER_API_KEY", "o")
     assert extract_ai.provider() == "openrouter"
@@ -315,12 +315,18 @@ def test_local_provider_picks_loaded_vision_model_and_never_sends_provider_field
         "<think>đọc bảng…</think>" + json.dumps(DOC_JSON, ensure_ascii=False), seen=seen))
     assert seen["url"] == "http://127.0.0.1:1234/v1/chat/completions"
     assert seen["body"]["model"] == "qwen/qwen3.6-35b-a3b" and "provider" not in seen["body"]   # tự chọn VLM đang nạp
+    assert seen["body"]["reasoning_effort"] == "none"
     assert '"lab_results"' in seen["body"]["messages"][1]["content"][0]["text"]                 # lược đồ trong lời nhắc
     assert doc.lab_results[0].value == "8,4" and meta["provider"] == "máy này"                 # bỏ khối <think>
 
+    keys.setenv("LOCAL_LLM_REASONING_EFFORT", "auto")
+    seen_auto = {}
+    extract_local.extract([img], transport=_lmstudio(json.dumps(DOC_JSON, ensure_ascii=False), seen=seen_auto))
+    assert "reasoning_effort" not in seen_auto["body"]
+
 
 def test_local_provider_errors_are_explained(keys, tmp_path):
-    for k in ("LOCAL_LLM_URL", "LOCAL_LLM_MODEL"):
+    for k in ("LOCAL_LLM_URL", "LOCAL_LLM_MODEL", "LOCAL_LLM_REASONING_EFFORT"):
         keys.delenv(k, raising=False)
     img = tmp_path / "a.png"
     img.write_bytes(PNG)
@@ -328,6 +334,14 @@ def test_local_provider_errors_are_explained(keys, tmp_path):
         extract_local.extract([img], transport=_lmstudio("{}", models=[{"id": "emb", "type": "embeddings"}]))
     with pytest.raises(orx.ExtractionError, match="hết độ dài"):
         extract_local.extract([img], transport=_lmstudio('{"document_kind"', finish="length"))
+
+    def lm_str_error(request):
+        if request.url.path == "/api/v0/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen/qwen4-35b-a3b", "type": "vlm", "state": "loaded"}]})
+        return httpx.Response(500, json={"error": "Conflicting thinking settings"})
+
+    with pytest.raises(orx.ExtractionError, match="HTTP 500: Conflicting thinking settings"):
+        extract_local.extract([img], transport=httpx.MockTransport(lm_str_error))
 
     def down(request):
         raise httpx.ConnectError("refused")

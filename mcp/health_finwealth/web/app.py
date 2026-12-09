@@ -266,7 +266,7 @@ def render(request: Request, name: str, ctx: Ctx | None = None, status: int = 20
     kw.setdefault("path", request.url.path)
     resp = templates.TemplateResponse(request, name, kw, status_code=status)
     resp.headers.update({"Cache-Control": "no-store", "X-Frame-Options": "DENY",
-                         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                         "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                          "Content-Security-Policy": PAGE_CSP})
     return resp
 
@@ -404,7 +404,7 @@ def build(settings: Settings):
                     return Response("Phiên đăng nhập đã hết hạn", status_code=401)
                 return RedirectResponse(f"/dang-nhap?next={quote(request.url.path)}", status_code=303)
             if request.method == "POST" and not same_origin(request):
-                return Response("Yêu cầu không hợp lệ", status_code=403)
+                return Response("Yêu cầu không hợp lệ", status_code=403, media_type="text/plain; charset=utf-8")
             ctx = Ctx(account)
             try:
                 if ctx.viewer:
@@ -433,7 +433,7 @@ def build(settings: Settings):
         error, username, remember = None, "", True          # lần đầu mở: ô "Duy trì đăng nhập" tick sẵn
         if request.method == "POST":
             if not same_origin(request):
-                return Response("Yêu cầu không hợp lệ", status_code=403)
+                return Response("Yêu cầu không hợp lệ", status_code=403, media_type="text/plain; charset=utf-8")
             form = await request.form()
             username, remember = str(form.get("username", "")).strip(), form.get("remember") == "1"
             try:
@@ -447,7 +447,7 @@ def build(settings: Settings):
 
     async def logout_page(request: Request) -> Response:
         if not same_origin(request):
-            return Response("Yêu cầu không hợp lệ", status_code=403)
+            return Response("Yêu cầu không hợp lệ", status_code=403, media_type="text/plain; charset=utf-8")
         await auth.logout(request.cookies.get(auth.COOKIE))
         resp = RedirectResponse("/dang-nhap", status_code=303)
         resp.delete_cookie(auth.COOKIE, httponly=True, samesite="strict", secure=is_https(request))
@@ -1257,6 +1257,9 @@ def build(settings: Settings):
     async def asgi(scope, receive, send):
         path = scope.get("path") or ""
         if scope["type"] == "http" and (path == "/mcp" or path.startswith("/mcp/")):
+            if env_flag("HF_WEB_DISABLE_MCP"):
+                await _plain(send, 404, b"Not Found")
+                return
             if not token:
                 await _plain(send, 503, b"MCP chua bat: dat MCP_AUTH_TOKEN / MCP_READ_TOKEN")
                 return

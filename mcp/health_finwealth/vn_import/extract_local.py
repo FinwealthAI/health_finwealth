@@ -92,6 +92,10 @@ def extract(files: list[Path], model: str | None = None,
         os.chmod(tmp, 0o700)
         content = orx.build_content(files, Path(tmp))
     body = orx.request_body(model, content)
+    # Tắt thinking mặc định khi dùng json_schema: tránh lỗi Jinja xung đột enable_thinking=false với reasoning_effort=high ở Qwen4
+    effort = env("LOCAL_LLM_REASONING_EFFORT") or "none"
+    if effort != "auto":
+        body["reasoning_effort"] = effort
     timeout = float(env("LOCAL_LLM_TIMEOUT") or 900)
     started = time.monotonic()
     try:

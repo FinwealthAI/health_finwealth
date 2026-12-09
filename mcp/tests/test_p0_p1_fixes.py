@@ -254,10 +254,14 @@ def test_p1_3_csrf_open_redirect_secure_cookie_and_mcp_guard(family):
     assert appmod.safe_path("//evil.com") == "/"
     assert appmod.safe_path("/thanh-vien/abc?x=1") == "/thanh-vien/abc?x=1"
 
-    # Login CSRF: Origin khác hoặc Sec-Fetch-Site: cross-site bị 403
+    # Login CSRF: Origin khác hoặc Sec-Fetch-Site: cross-site bị 403; trang HTML dùng Referrer-Policy: same-origin
+    # để trình duyệt không gửi Origin: null khi submit form cùng trang
     c = TestClient(asgi, base_url="http://testserver")
-    assert c.post("/dang-nhap", data={"username": "nha", "password": "matkhau-nha1"},
-                  headers={"Origin": "https://evil.example"}).status_code == 403
+    assert c.get("/dang-nhap").headers.get("referrer-policy") == "same-origin"
+    r_bad_in = c.post("/dang-nhap", data={"username": "nha", "password": "matkhau-nha1"},
+                      headers={"Origin": "https://evil.example"})
+    assert r_bad_in.status_code == 403
+    assert "utf-8" in (r_bad_in.headers.get("content-type") or "").lower()
     assert c.post("/dang-nhap", data={"username": "nha", "password": "matkhau-nha1"},
                   headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 

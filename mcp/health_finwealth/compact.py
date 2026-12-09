@@ -204,10 +204,15 @@ def allergy(row: dict) -> dict:
 
 def immunization(row: dict) -> dict:
     r = row["resource_raw"]
+    proto = (r.get("protocolApplied") or [{}])[0] if isinstance(r.get("protocolApplied"), list) and r.get("protocolApplied") else {}
+    dose = proto.get("doseNumberString") if isinstance(proto, dict) else None
+    note = "; ".join(n.get("text", "") for n in r.get("note") or [] if isinstance(n, dict) and n.get("text")) or None
     return _drop_empty({
         "date": date_of(row),
         "name": concept_text(r.get("vaccineCode")),
         "status": r.get("status"),
+        "dose": dose,
+        "note": note,
     })
 
 

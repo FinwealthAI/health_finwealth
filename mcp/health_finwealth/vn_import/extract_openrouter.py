@@ -124,10 +124,18 @@ def usage_meta(data: dict, model: str, provider: str | None, started: float) -> 
 
 def _error_text(resp: httpx.Response) -> str:
     try:
-        err = resp.json().get("error") or {}
-        return str(err.get("message") or err)[:300]
+        payload = resp.json()
     except ValueError:
         return resp.text[:300]
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            return str(err.get("message") or err)[:300]
+        if err:
+            return str(err)[:300]
+        if payload.get("message"):
+            return str(payload["message"])[:300]
+    return resp.text[:300]
 
 
 def explain_http_error(status: int, message: str) -> str:

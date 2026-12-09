@@ -13,6 +13,7 @@ import binascii
 import hmac
 import logging
 import sys
+from datetime import date
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -21,14 +22,20 @@ from pydantic import BaseModel, Field
 
 from . import compact, ledger, nutrition
 from .config import Settings
+from .dates import days_between
 from .errors import USER_ERRORS, ImportFailed, StoreError
-from .fmt import vnd
+from .fmt import dmy, vnd
 from .mcp_privacy import PrivacyGuard, sanitize_claim_dict, sanitize_coverage_dict
 from .records import HealthRecords, public_member
 from .store.local import LocalStore
 from .vn_import import extract_ai, importer
 from .vn_import.schema import ExtractedDocument
 from .vn_import.validate import is_blocking
+from .web import actions as web_actions
+from .web import health_view as web_health_view
+from .web import reminders as web_reminders
+from .web import vaccines as web_vaccines
+from .web import watch as web_watch
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +44,7 @@ Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho ri�
 
 Cách dùng:
 - Gọi list_family_members trước để biết có những ai; tham số `member` nhận id 8 ký tự hoặc một phần tên (không cần dấu).
+- Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
 - Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích — gia đình khai theo từng thời kỳ) → get_nutrition: kèm
@@ -72,6 +80,7 @@ Quy tắc riêng tư:
 
 Cách dùng:
 - Gọi list_family_members trước để biết danh sách bí danh và id (p1, p2…); tham số `member` chỉ nhận id mờ hoặc bí danh.
+- Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
 - Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition; lưu thời kỳ mới bằng set_nutrition sau khi người dùng xác nhận.
@@ -126,6 +135,7 @@ Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho ri�
 {privacy_section}
 Cách dùng:
 - Gọi list_family_members trước để biết có những ai; {member_hint}
+- Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
 - Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition.
@@ -239,6 +249,212 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         async def run(members, g):
             m = await _resolve(member, members, g)
             return await records.overview(m["id"])
+        return await guarded(run)
+
+    @tool(annotations=READ_ONLY)
+    async def get_upcoming_health(days: int = 30, member: str | None = None) -> dict:
+        """Lịch tiêm chủng (từ phiếu tiêm & ghi chú hẹn mũi kế tiếp), lịch tái khám, thuốc sắp hết / liều quá giờ
+        và các việc sức khoẻ cần làm của cả nhà (hoặc một thành viên) trong `days` ngày tới (kèm mục quá hạn).
+        Dùng cho bản tin sáng / nhắc việc sức khoẻ.
+
+        Args:
+            days: số ngày nhìn tới (mặc định 30, tối đa 365).
+            member: id/tên (hoặc bí danh); bỏ trống = cả nhà.
+        """
+        async def run(members, g):
+            horizon = max(1, min(int(days), 365))
+            today = date.today()
+            if g is not None and members is not None:
+                targets = members if g.is_all(member) else [g.resolve_member(members, member)]
+            else:
+                targets = await records._targets(member)
+
+            skipped_map: dict[str, set[str]] = {}
+            doses = None
+            if settings.mcp_owner:
+                try:
+                    with ledger.connect() as conn:
+                        skipped_map = web_actions.skipped(conn, settings.mcp_owner)
+                        doses = web_reminders.doses_for_day(
+                            conn, settings.mcp_owner, today.isoformat(), today=today.isoformat()
+                        )
+                except Exception:
+                    pass
+
+            views = await asyncio.gather(*[
+                web_health_view.member_view(
+                    records, m, encounters_limit=5, today_d=today, skipped=skipped_map.get(m["id"], frozenset())
+                )
+                for m in targets
+            ])
+
+            vaccines_out: list[dict] = []
+            appts_out: list[dict] = []
+            actions_out: list[dict] = []
+
+            for v in views:
+                m = v["member"]
+                w = web_watch.member_status(v, doses, today)
+                skipped = v.get("skipped") or frozenset()
+
+                slips = [a for a in (v.get("missed") or []) + (v.get("appointments") or []) if a.get("vaccine") is not None]
+                slip_dates = {a["date"] for a in slips}
+                for a in slips:
+                    d = days_between(today, a["date"])
+                    if d is None or d > horizon or d < -web_actions.VACCINE_LATE:
+                        continue
+                    item = {
+                        "member": m["name"],
+                        "member_id": m["id"],
+                        "name": a["vaccine"] or "Mũi đã hẹn",
+                        "date": a["date"],
+                        "days": d,
+                        "status": "overdue" if d < 0 else ("today" if d == 0 else "upcoming"),
+                    }
+                    if a.get("facility"):
+                        item["facility"] = a["facility"]
+                    if a.get("from"):
+                        item["note"] = f"Hẹn từ phiếu tiêm {dmy(a['from'])}"
+                    vaccines_out.append(item)
+
+                for x in v.get("vaccines_due") or []:
+                    if x["date"] in slip_dates or f"tiem:{x['name']}:{x['date']}" in skipped:
+                        continue
+                    d = days_between(today, x["date"])
+                    if d is None or d > horizon or d < -web_actions.VACCINE_LATE:
+                        continue
+                    item = {
+                        "member": m["name"],
+                        "member_id": m["id"],
+                        "name": x["name"],
+                        "date": x["date"],
+                        "days": d,
+                        "status": "overdue" if d < 0 else ("today" if d == 0 else "upcoming"),
+                    }
+                    if x.get("last"):
+                        item["note"] = f"Mũi trước {dmy(x['last'])}"
+                    vaccines_out.append(item)
+                    slip_dates.add(x["date"])
+
+                # Dự phòng: phiếu tiêm chủng chỉ ghi hẹn trong reason/conclusion (chưa có Appointment/note trên Immunization)
+                enc_rows, imm_rows = await asyncio.gather(
+                    records.rows(m, "Encounter"), records.rows(m, "Immunization")
+                )
+                doses_given = web_vaccines.given(imm_rows, None)
+                for r in enc_rows:
+                    enc = compact.encounter(r)
+                    if not web_vaccines.SLIP_RE.search(compact.fold(enc.get("type"))):
+                        continue
+                    for text in (enc.get("conclusion"), enc.get("reason")):
+                        for hit in web_vaccines.APPT_TEXT_RE.finditer(text or ""):
+                            due_day = web_vaccines._iso(hit.group(2))
+                            if not due_day or due_day in slip_dates:
+                                continue
+                            vac_name = hit.group(1).strip(" ,;.") or "Mũi đã hẹn"
+                            if (
+                                web_health_view.visit_skip_key(due_day, enc.get("facility")) in skipped
+                                or f"tiem:{vac_name}:{due_day}" in skipped
+                            ):
+                                continue
+                            d = days_between(today, due_day)
+                            if d is None or d > horizon or d < -web_actions.VACCINE_LATE:
+                                continue
+                            ser = set(web_vaccines.series_of(vac_name))
+                            enc_day = enc.get("date")
+                            if enc_day and any(
+                                dg.get("date") and dg["date"] > enc_day and (set(dg["series"]) & ser if ser else True)
+                                for dg in doses_given
+                            ):
+                                continue
+                            slip_dates.add(due_day)
+                            item = {
+                                "member": m["name"],
+                                "member_id": m["id"],
+                                "name": vac_name,
+                                "date": due_day,
+                                "days": d,
+                                "status": "overdue" if d < 0 else ("today" if d == 0 else "upcoming"),
+                            }
+                            if enc.get("facility"):
+                                item["facility"] = enc["facility"]
+                            if enc_day:
+                                item["note"] = f"Hẹn từ phiếu tiêm {dmy(enc_day)}"
+                            vaccines_out.append(item)
+                            lv = "urgent" if d <= 1 else ("soon" if d <= 14 else "later")
+                            actions_out.append({
+                                "level": lv,
+                                "level_label": web_actions.LEVELS[lv][0],
+                                "member": m["name"],
+                                "member_id": m["id"],
+                                "title": f"Quá hẹn tiêm {vac_name}" if d < 0 else f"Tiêm {vac_name}: {dmy(due_day)}",
+                                "late": d < 0,
+                                **({"detail": item["note"]} if item.get("note") else {}),
+                                "due": due_day,
+                                "days": d,
+                                "badge": web_actions.when(d),
+                            })
+
+                for a in (v.get("missed") or []) + (v.get("appointments") or []):
+                    if a.get("vaccine") is not None:
+                        continue
+                    d = a.get("days") if a.get("days") is not None else days_between(today, a["date"])
+                    if d is None or d > horizon:
+                        continue
+                    item = {
+                        "member": m["name"],
+                        "member_id": m["id"],
+                        "what": a.get("what") or "Tái khám",
+                        "date": a["date"],
+                        "days": d,
+                        "status": "overdue" if d < 0 else ("today" if d == 0 else "upcoming"),
+                    }
+                    if a.get("facility"):
+                        item["facility"] = a["facility"]
+                    if a.get("for"):
+                        item["for"] = a["for"]
+                    appts_out.append(item)
+
+                for a in web_actions.member_actions(v, w, doses, today, covered=None):
+                    due = a.get("due")
+                    if due:
+                        d_due = days_between(today, due)
+                        if d_due is not None and d_due > horizon:
+                            continue
+                    act = {
+                        "level": a["level"],
+                        "level_label": a["level_label"],
+                        "member": m["name"],
+                        "member_id": m["id"],
+                        "title": a["title"],
+                        "late": bool(a.get("late")),
+                    }
+                    if a.get("detail"):
+                        act["detail"] = a["detail"]
+                    if due:
+                        act["due"] = due
+                    if a.get("days") is not None:
+                        act["days"] = a["days"]
+                    if a.get("badge"):
+                        act["badge"] = a["badge"]
+                    actions_out.append(act)
+
+            vaccines_out.sort(key=lambda x: (x["date"], x["member"]))
+            appts_out.sort(key=lambda x: (x["date"], x["member"]))
+            actions_out.sort(key=lambda a: (web_actions.LEVELS[a["level"]][1], a.get("due") or "9999", a["member"]))
+            return {
+                "as_of": today.isoformat(),
+                "days_ahead": horizon,
+                "vaccines": vaccines_out,
+                "appointments": appts_out,
+                "actions": actions_out,
+                "counts": {
+                    "vaccines": len(vaccines_out),
+                    "appointments": len(appts_out),
+                    "actions": len(actions_out),
+                    "urgent": sum(1 for a in actions_out if a["level"] == "urgent"),
+                    "soon": sum(1 for a in actions_out if a["level"] == "soon"),
+                },
+            }
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)
