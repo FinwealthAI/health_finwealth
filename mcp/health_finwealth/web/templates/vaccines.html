@@ -5,7 +5,11 @@
 {% macro src_badge(n) %}{% if n.kind == 'hen' or n.source == 'hen' %}<span class="badge info">Hẹn trên phiếu</span>{% else %}<span class="badge">Lịch tham khảo</span>{% endif %}{% endmacro %}
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
-<div class="page-h"><h1>Tiêm chủng</h1></div>
+<div class="page-h"><h1>Tiêm chủng</h1>
+  {% if not readonly %}<form method="post" action="/nhap-phieu">
+    <input type="hidden" name="member" value="{{ m.id }}"><input type="hidden" name="kind" value="tiem_chung">
+    <button class="btn sm" name="manual" value="1">{{ icon('plus') }} Ghi mũi tiêm</button>
+  </form>{% endif %}</div>
 <p class="muted small" style="margin-top:-6px">{{ m.name }}{% if p.age_text %} · {{ p.age_text }}{% endif %} ·
   {{ p.count }} mũi đã ghi{% if p.kinds %}, {{ p.kinds }} loại vắc-xin{% endif %}</p>
 

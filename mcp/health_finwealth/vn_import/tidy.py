@@ -48,6 +48,9 @@ def tidy(doc: ExtractedDocument) -> ExtractedDocument:
     for v in doc.immunizations:          # ngày hẹn mũi kế tiếp → nhắc tiêm trên Tổng quan (so chuỗi ISO)
         v.date = iso_date(v.date)
         v.next_due = iso_date(v.next_due)
+    shot_days = {v.date for v in doc.immunizations if v.date}
+    if not doc.document_date and len(shot_days) == 1:   # chỉ có mũi tiêm (nhập tay / phiếu không in ngày): ngày tiêm
+        doc.document_date = shot_days.pop()            # là ngày của lần tiêm — khỏi trống ngày trên dòng thời gian
     for r in doc.lab_results:
         m = VALUE_FLAG.match(str(r.value or ""))
         if m:

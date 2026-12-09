@@ -6,7 +6,7 @@
   <form class="card stack" method="post" enctype="multipart/form-data" id="import-form">
     <div>
       <label for="files">Phiếu khám (ảnh, PDF) hoặc file hồ sơ FHIR (JSON, XML)</label>
-      <input id="files" type="file" name="files" accept="image/*,application/pdf,.json,.xml,application/json,application/xml" multiple required>
+      <input id="files" type="file" name="files" accept="image/*,application/pdf,.json,.xml,application/json,application/xml" multiple>
       <div class="small muted">Ảnh/PDF: nhiều trang của CÙNG một lần khám, AI đọc rồi bạn soát lại. File FHIR xuất từ hệ thống y tế: ghi thẳng vào hồ sơ.
         Trên điện thoại: chọn "Chụp ảnh" để chụp phiếu ngay.</div>
     </div>
@@ -30,6 +30,16 @@
       {{ ai_picker(ai_opts, ai_choice, 'Đọc phiếu bằng', True) }}
     </div>
     <button class="btn block" data-busy="Đang xử lý… (đọc phiếu bằng model trên máy có thể mất 1–2 phút)">Tiếp tục</button>
+    <div data-for="paper" class="stack">
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <select name="kind" aria-label="Loại giấy khi nhập tay" style="flex:1;min-width:160px">
+          {% for k, label in KIND_LABEL.items() %}<option value="{{ k }}" {{ 'selected' if k == 'tiem_chung' }}>{{ label }}</option>{% endfor %}
+        </select>
+        <button class="btn ghost" name="manual" value="1" formnovalidate>{{ icon('pencil') }} Nhập tay</button>
+      </div>
+      <div class="small muted" style="margin-top:-6px">Không có ảnh (vd chỉ biết tên mũi tiêm và ngày tiêm): chọn «Của ai» là một
+        thành viên, chọn loại giấy rồi bấm Nhập tay — điền trên trang duyệt (mục Tiêm chủng → ＋ thêm dòng).</div>
+    </div>
   </form>
 
   <div class="card" id="chua-luu">

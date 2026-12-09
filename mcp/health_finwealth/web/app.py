@@ -620,8 +620,12 @@ def build(settings: Settings):
                     raise ValueError(f"File {up.filename} lớn hơn {MAX_BUNDLE // 1024 // 1024} MB.")
                 await ctx.client.upload_bundle(data, filename=os.path.basename(up.filename))
             return RedirectResponse("/nhap-phieu#da-luu", status_code=303)
+        manual = bool(f.get("manual"))   # «Nhập tay»: không ảnh hoặc không cần AI (vd mũi tiêm chỉ có tên + ngày)
+        if not uploads and not manual:
+            raise ValueError("Chọn ảnh/PDF phiếu, hoặc bấm «Nhập tay» nếu không có ảnh.")
+        kind = f.get("kind") if f.get("kind") in KIND_LABEL else "khac"
         auto = f.get("member") == "__auto__"   # tự nhận người bệnh theo tên + năm sinh AI đọc trên phiếu
-        if auto and (not uploads or ai_choice_of(f) == "none"):
+        if auto and (manual or not uploads or ai_choice_of(f) == "none"):
             raise ValueError("Tự nhận người bệnh cần ảnh/PDF và một AI để đọc phiếu — hoặc chọn thẳng thành viên.")
         new_member = None
         if f.get("member") == "__new__":
@@ -630,7 +634,7 @@ def build(settings: Settings):
         member = None if auto else await importer.resolve_target_member(
             ctx.records, None if new_member else f.get("member"), new_member)
         saved = importer.save_uploads([(up.filename, await up.read()) for up in uploads])   # cùng kiểm tra với MCP
-        choice = ai_choice_of(f)
+        choice = "none" if manual else ai_choice_of(f)
         mode, meta, doc = "tay", {}, None
         if saved and choice != "none":
             try:
@@ -644,10 +648,11 @@ def build(settings: Settings):
                 doc = ExtractedDocument(document_kind="khac", patient=PatientOnDocument())
             member, cands, notes = importer.guess_member(members, doc)
         if doc is None:
-            doc = ExtractedDocument(document_kind="khac", patient=PatientOnDocument(name=member["name"]))
+            doc = ExtractedDocument(document_kind=kind, patient=PatientOnDocument(name=member["name"]))
         draft = importer.create_draft(doc, member, saved, mode=mode, meta=meta, owner=ctx.user,
                                       notes=notes, candidates=cands)
-        return remember_ai(RedirectResponse(f"/nhap-phieu/{draft['id']}", status_code=303), choice, request)
+        resp = RedirectResponse(f"/nhap-phieu/{draft['id']}", status_code=303)
+        return resp if manual else remember_ai(resp, choice, request)   # nhập tay không đè AI quen dùng
 
     async def import_review(request: Request, ctx: Ctx) -> Response:
         did = request.path_params["did"]
