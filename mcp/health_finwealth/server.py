@@ -13,16 +13,17 @@ import binascii
 import hmac
 import logging
 import sys
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import compact, ledger, nutrition
+from . import compact, finwealth, ledger, nutrition
+from .text import fold
 from .config import Settings
-from .dates import days_between
+from .dates import days_between, parse_day
 from .errors import USER_ERRORS, ImportFailed, StoreError
 from .fmt import dmy, vnd
 from .mcp_privacy import PrivacyGuard, sanitize_claim_dict, sanitize_coverage_dict
@@ -54,6 +55,8 @@ Cách dùng:
   THƯỜNG SAU qua app. Hồ sơ bồi thường tự mở khi nhập hoá đơn có tiền gia đình trả và người đó có bảo hiểm tư
   nhân CÒN HIỆU LỰC vào ngày khám → list_claims (hạn nộp, giấy còn thiếu, file để nộp), update_claim khi người dùng báo đã nộp / bổ sung /
   nhận tiền, get_cost_summary cho câu hỏi tiền. Khai thẻ bằng set_insurance.
+- Câu hỏi quyền lợi / điều khoản (có chi trả không, hạn mức còn lại, thời gian chờ) của bảo hiểm sức khoẻ / nhân thọ
+  → get_insurance_terms (kind); bảo hiểm xã hội (thời gian đóng, điều kiện và ước tính lương hưu) → get_social_insurance.
 
 Nhập hồ sơ mới (ảnh/PDF phiếu khám Việt Nam) — LUÔN 2 bước, KHÔNG BAO GIỜ ghi khi người dùng chưa đồng ý:
 1. Tự đọc file rồi gọi prepare_import (điền `document` đúng lược đồ, chép NGUYÊN VĂN số như trên giấy, chỗ không
@@ -93,7 +96,7 @@ Nguyên tắc trả lời:
 
 STRICT_INSURANCE_LINE = (
     "- Bảo hiểm & chi phí (chỉ đọc, đã ẩn số thẻ / mã hồ sơ / đường dẫn file): "
-    "list_insurance, list_claims, get_cost_summary.\n"
+    "list_insurance, list_claims, get_cost_summary; quyền lợi / điều khoản / hạn mức còn lại (sức khoẻ, nhân thọ) → get_insurance_terms; BHXH → get_social_insurance.\n"
 )
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -161,9 +164,51 @@ def _read_only_instructions(settings: Settings) -> str:
         privacy_section=STRICT_PRIVACY_SECTION if strict else "",
         member_hint=("tham số `member` chỉ nhận id mờ hoặc bí danh." if strict
                      else "tham số `member` nhận id 8 ký tự hoặc một phần tên (không cần dấu)."),
-        insurance_section=("- Bảo hiểm & chi phí (chỉ đọc): list_insurance, list_claims, get_cost_summary.\n"
+        insurance_section=("- Bảo hiểm & chi phí (chỉ đọc): list_insurance, list_claims, get_cost_summary; quyền lợi / điều khoản / hạn mức "
+                           "còn lại (sức khoẻ, nhân thọ) → get_insurance_terms; BHXH → get_social_insurance.\n"
                            if show_insurance else ""),
     )
+
+
+TERMS_FULL_MAX = 40   # quá số này thì get_insurance_terms trả mỗi quyền lợi một dòng (vừa giới hạn kết quả MCP)
+
+
+def _is_birthday(day: str | None, birth: str | None) -> bool:
+    """`day` rơi vào sinh nhật (hoặc ngày liền trước) của người sinh ngày `birth`."""
+    d = parse_day(day)
+    return bool(d and birth and len(birth) >= 10 and birth[5:10] in {d.isoformat()[5:], (d + timedelta(days=1)).isoformat()[5:]})
+
+
+def _benefit_full(b: dict, contract: dict) -> dict:
+    """Chi tiết một quyền lợi, bỏ trường lặp lại nhãn hoặc không mang thêm thông tin."""
+    drop = {"category", "limit_type", "pool_of"}
+    drop |= {"status", "status_label"} if b["status"] == "active" else {"status"}
+    if b.get("insured") == contract.get("insured"):
+        drop.add("insured")
+    if b.get("benefit_end") == contract.get("end"):
+        drop.add("benefit_end")
+    if not (b.get("used_this_policy_year") or {}).get("claims"):
+        drop.add("used_this_policy_year")
+    if not b.get("headline"):
+        drop.add("headline")
+    return {k: v for k, v in b.items() if k not in drop}
+
+
+def _benefit_line(b: dict, contract: dict) -> str:
+    """'Tên · số tiền (loại giới hạn) · còn … · trạng thái' — một dòng cho danh sách dài."""
+    parts = [b["name"]]
+    if b.get("insured") != contract.get("insured"):
+        parts.append(f"cho {b.get('insured')}")
+    if b.get("amount") is not None:
+        label = f" ({b['limit_label']})" if b.get("limit_label") else ""
+        parts.append(f"{vnd(b.get('amount_now', b['amount']))}{label}")
+    if b.get("available") is not None and b["available"] != b.get("amount"):
+        parts.append(f"còn {vnd(b['available'])}")
+    if b.get("available_days") is not None:
+        parts.append(f"còn {b['available_days']} ngày")
+    if b["status"] != "active":
+        parts.append(b["status_label"] + (f" đến {b['waiting_until']}" if b["status"] == "waiting" else ""))
+    return " · ".join(parts)
 
 
 def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
@@ -759,6 +804,147 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                             c["limit_left_this_year"] = vnd(left[0]["left"])
                         out.append(sanitize_coverage_dict(c, guard=g))
                     return {"coverages": out}
+            return await guarded(run)
+
+        @tool(annotations=READ_ONLY)
+        async def get_insurance_terms(member: str | None = None,
+                                      kind: Literal["suc_khoe", "nhan_tho", "tat_ca"] = "suc_khoe",
+                                      query: str | None = None, include_inactive: bool = False) -> dict:
+            """ĐIỀU KHOẢN bảo hiểm sức khoẻ / nhân thọ: bảng quyền lợi của từng hợp đồng (số tiền, cách tính, điều kiện,
+            thời gian chờ, giới hạn mỗi năm / lần / ngày, đã dùng và còn lại trong năm hợp đồng), kèm phí, số tiền bảo
+            hiểm, giá trị tài khoản theo sao kê gần nhất — đọc từ sổ bảo hiểm Finwealth.
+            Dùng khi hỏi 'bảo hiểm có chi trả … không', 'hạn mức nằm viện / răng / ngoại trú', 'thời gian chờ',
+            'hợp đồng nhân thọ bảo vệ những gì'. BHXH bắt buộc → get_social_insurance.
+            Đây là phần quyền lợi gia đình đã chép từ hợp đồng, KHÔNG phải toàn văn quy tắc bảo hiểm: không thấy điều
+            khoản (kể cả loại trừ) thì nói là chưa khai, đừng suy ra là được chi trả hay không được chi trả.
+
+            Args:
+                member: id / tên / bí danh thành viên; bỏ trống = cả nhà.
+                kind: suc_khoe (hợp đồng sức khoẻ + sản phẩm bổ trợ y tế / bệnh hiểm nghèo / tai nạn trong hợp đồng
+                    khác) | nhan_tho (hợp đồng nhân thọ, mọi quyền lợi) | tat_ca.
+                query: từ khoá lọc quyền lợi (không cần dấu), vd 'nằm viện', 'nha khoa', 'thai sản'.
+                include_inactive: kèm cả hợp đồng không còn hiệu lực.
+            """
+            async def run(members, g):
+                user = await owner()
+                if not finwealth.allowed_for(user, settings.mcp_owner):
+                    return {"error": "Tài khoản MCP này không được đọc sổ bảo hiểm Finwealth (xem FINWEALTH_OWNER)."}
+                data = await asyncio.to_thread(finwealth.read_terms)
+                if data["status"] != "ok":
+                    return {"error": data["error"] or "Chưa nối sổ bảo hiểm Finwealth (FINWEALTH_DB)."}
+                everyone = members if members is not None else await records.members()
+                wanted = None
+                if member and not (g and g.is_all(member)):
+                    wanted = (await _resolve(member, members, g))["id"]
+
+                def person(name: str | None, birth: str | None) -> dict | None:
+                    probe = {"id": 0, "insured": name, "insured_birth": birth}
+                    return finwealth.match_members([probe], everyone).get(0)
+
+                contracts, strangers, own_names = [], set(), set()
+                needle = fold(query or "")
+                for c in data["contracts"]:
+                    if c["status"] != "active" and not include_inactive:
+                        continue
+                    picked = finwealth.terms_for_kind(c, kind)
+                    if picked is None:
+                        continue
+                    holder = person(c["insured"], c["insured_birth"])
+                    benefits = []
+                    for b in picked:
+                        birth = b.pop("insured_birth", None) or (
+                            c["insured_birth"] if b.get("insured") == c["insured"] else None)
+                        who = person(b.get("insured"), birth)
+                        (own_names if who else strangers).add(finwealth.person_name(b.get("insured")))
+                        if wanted and (who or {}).get("id") != wanted:
+                            continue
+                        text = " ".join(str(b.get(k) or "") for k in
+                                        ("name", "product", "category_label", "basis", "conditions", "notes"))
+                        if needle and needle not in fold(text):
+                            continue
+                        if g is not None:
+                            alias = g.alias_for(real_id=who["id"]) if who else None
+                            b["insured"] = alias.alias if alias else "Người ngoài hồ sơ"
+                            if _is_birthday(b.get("benefit_end"), (who or {}).get("birth_date") or birth):
+                                b["benefit_end"] = b["benefit_end"][:4]   # mốc "đủ N tuổi" → lộ ngày sinh
+                        benefits.append(b)
+                    (own_names if holder else strangers).add(finwealth.person_name(c["insured"]))
+                    if wanted and not benefits and (holder or {}).get("id") != wanted:
+                        continue
+                    item = {k: v for k, v in c.items() if k not in ("insured_birth", "benefits") and v is not None}
+                    if g is not None:
+                        alias = g.alias_for(real_id=holder["id"]) if holder else None
+                        item["insured"] = alias.alias if alias else "Người ngoài hồ sơ"
+                        # ghi chú hợp đồng là chữ tự do hành chính (số thẻ, mã hồ sơ, đại lý…) → không trả
+                        if item.pop("notes", None):
+                            item["notes_hidden"] = True
+                    item["benefits"] = benefits
+                    if not picked:
+                        item["no_benefits_recorded"] = True
+                    contracts.append(item)
+                if g is not None:
+                    known = {fold(m["name"]) for m in everyone}
+                    g.add_secrets([s for s in data["secrets"] if fold(finwealth.person_name(s)) not in known]
+                                  + [n for n in strangers - own_names if len(n) >= 3])
+                detail = sum(len(c["benefits"]) for c in contracts) <= TERMS_FULL_MAX
+                for c in contracts:
+                    c["benefits"] = [_benefit_full(b, c) if detail else _benefit_line(b, c) for b in c["benefits"]]
+                    if not detail:
+                        for k in ("summary", "notes", "notes_hidden"):
+                            c.pop(k, None)
+                out = {} if detail else {"shortened": "Nhiều quyền lợi nên mỗi quyền lợi chỉ một dòng. Gọi lại với "
+                                                      "member và/hoặc query để xem điều kiện, cách tính, thời gian chờ."}
+                return {**out, "contracts": contracts,
+                        "note": "Số tiền tính bằng đồng. Điều khoản theo bảng quyền lợi đã khai trong Finwealth, không phải "
+                                "toàn văn quy tắc bảo hiểm — đối chiếu hợp đồng gốc trước khi quyết định."}
+            return await guarded(run)
+
+        @tool(annotations=READ_ONLY)
+        async def get_social_insurance(member: str | None = None) -> dict:
+            """BẢO HIỂM XÃ HỘI bắt buộc: thời gian đã đóng, điều kiện hưởng lương hưu (tuổi, số năm), ước tính lương
+            hưu, mức đóng hằng tháng hiện tại của người lao động / công ty (gồm phần BHYT) — tính từ lịch sử lương đóng
+            khai trong Finwealth và tham số luật của Finwealth. Là ƯỚC TÍNH, số chính thức do cơ quan BHXH tính.
+
+            Args:
+                member: id / tên / bí danh thành viên; bỏ trống = mọi người đã khai BHXH.
+            """
+            async def run(members, g):
+                user = await owner()
+                if not finwealth.allowed_for(user, settings.mcp_owner):
+                    return {"error": "Tài khoản MCP này không được đọc sổ BHXH Finwealth (xem FINWEALTH_OWNER)."}
+                data = await asyncio.to_thread(finwealth.read_social)
+                if data["status"] != "ok":
+                    return {"error": data["error"] or "Chưa nối Finwealth (FINWEALTH_DB)."}
+                everyone = members if members is not None else await records.members()
+                wanted = None
+                if member and not (g and g.is_all(member)):
+                    wanted = (await _resolve(member, members, g))["id"]
+                sex_of = {"male": ("male", "nam"), "female": ("female", "nu", "nữ")}
+                out, unmatched = [], 0
+                for p in data["people"]:
+                    # Finwealth lưu BHXH theo hồ sơ tài chính (không có họ tên) → nối thành viên bằng ngày sinh + giới tính
+                    same = [m for m in everyone if m.get("birth_date") == p["birth"]
+                            and (not m.get("gender") or str(m["gender"]).lower() in sex_of.get(p["sex"], ()))]
+                    who = same[0] if len(same) == 1 else None
+                    if who is None:
+                        unmatched += 1
+                        continue
+                    if wanted and who["id"] != wanted:
+                        continue
+                    res = p["result"]
+                    if g is not None and res.get("configured"):
+                        # ngày đủ tuổi / ngày bắt đầu hưởng suy ra được ngày sinh → chỉ giữ năm
+                        res["conditions"]["age"]["retire_year"] = res["conditions"]["age"].pop("retire_day")[:4]
+                        res["pension_estimate"]["start_year"] = res["pension_estimate"].pop("start")[:4]
+                    out.append({"member_id": who["id"], "member": who["name"], **res})
+                if wanted and not out:
+                    return {"people": [], "note": "Người này chưa khai BHXH trong Finwealth (hoặc ngày sinh / giới tính "
+                                                  "không khớp hồ sơ sức khoẻ)."}
+                result = {"people": out, "note": "Ước tính theo tham số luật trong Finwealth (xem params.checked_at); "
+                                                 "số tiền tính bằng đồng."}
+                if unmatched and not wanted:
+                    result["not_in_health_records"] = unmatched
+                return result
             return await guarded(run)
 
         @tool(annotations=READ_ONLY)

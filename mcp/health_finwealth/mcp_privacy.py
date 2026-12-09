@@ -47,6 +47,11 @@ _RE_PHONE_CANDIDATE = re.compile(r"(?<!\d)(?:\+84[\s.-]?|84[\s.-]?|0)[35789]\d(?
 _RE_ADDRESS_LABELED = re.compile(r"(?i)(?:địa\s*chỉ|dia\s*chi|thường\s*trú|thuong\s*tru|chỗ\s*ở|cho\s*o)\s*:\s*[^\n;]+")
 _RE_PID_LABELED = re.compile(r"(?i)(?:mã\s*(?:bn|bệnh\s*nhân|benh\s*nhan|y\s*tế|y\s*te|hồ\s*sơ|ho\s*so)|pid)\s*[:#-]?\s*[A-Za-z0-9._/-]{4,24}")
 
+# Số thẻ / giấy chứng nhận / hợp đồng / hồ sơ bồi thường ghi trong chữ tự do ("số thẻ 123456/4"): giữ nhãn, che số.
+_RE_INSURANCE_NO = re.compile(r"(?i)((?:số\s*thẻ|số\s*gcn|giấy\s*chứng\s*nhận\s*số|số\s*hợp\s*đồng|"
+                              r"(?:thông\s*báo|hồ\s*sơ)(?:\s*bồi\s*thường)?(?:\s*số)?)\s*[:#]?\s*)"
+                              r"[A-Za-z]{0,5}[-/]?\d{5,}(?:[/.-]\d+)*")
+
 _VN_MOBILE_PREFIXES = ("3", "5", "7", "8", "9")
 _DROP_KEYS_STRICT = frozenset({"birth_date", "member_key", "card_number", "claim_number"})
 _FACILITY_KEYS = frozenset({"facility", "primary_facility"})
@@ -221,6 +226,13 @@ class PrivacyGuard:
 
         self._raw_keys: list[str] = sorted(self.by_ledger_key.keys(), key=len, reverse=True)
 
+    def add_secrets(self, secrets: list[str]) -> None:
+        """Thêm chuỗi phải che, biết được trong lúc chạy tool (số hợp đồng, tên người ngoài hồ sơ…)."""
+        for s in sorted(set(secrets), key=len, reverse=True):
+            pat = _secret_regex(s)
+            if pat:
+                self._secret_patterns.append(pat)
+
     # ------------------------------------------------------------------ giải tham số đầu vào
     def resolve_member(self, members: list[dict], ref: str) -> dict:
         """Tìm thành viên CHỈ theo opaque_id (p1) hoặc bí danh (Bố / P1) — không chấp nhận và không lộ tên thật."""
@@ -290,6 +302,7 @@ class PrivacyGuard:
         out = _RE_EMAIL.sub("[EMAIL]", out)
         out = _RE_BHYT_LABELED.sub("[BHYT]", out)
         out = _RE_BHYT_BARE.sub("[BHYT]", out)
+        out = _RE_INSURANCE_NO.sub(r"\1[MÃ_BH]", out)
         out = _RE_CCCD_LABELED.sub("[CCCD]", out)
         out = _RE_CCCD_BARE.sub("[CCCD]", out)
         out = _RE_PHONE_LABELED.sub("[SDT]", out)

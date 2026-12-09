@@ -194,7 +194,10 @@ claude mcp add --transport http family-health http://100.x.y.z:8765/mcp --header
 # hoặc stdio: claude mcp add family-health -- /đường/dẫn/mcp/.venv/bin/python -m health_finwealth.server
 ```
 Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_lab_tests`, `get_lab_trend`,
-`get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`).
+`get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`,
+`get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Finwealth, che số hợp
+đồng, bên mua, thụ hưởng; `get_social_insurance` — BHXH bắt buộc: thời gian đóng, điều kiện và ước tính lương hưu, tính
+theo tham số luật trong `health-config.json` của Finwealth (`FINWEALTH_CONFIG`), chế độ riêng tư chỉ giữ NĂM nghỉ hưu).
 Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
 được bật** (`mcp_privacy.py`):
 
@@ -208,7 +211,7 @@ Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà c
   `note`…).
 - **Chặn tool nhạy cảm**: tắt `prepare_import`, `extract_document`, `commit_import`, `list_import_drafts`,
   `discard_import`, `set_insurance`, `update_claim` trên MCP (nhập phiếu & sửa thẻ thực hiện trên web nội bộ). Tuỳ chọn
-  `MCP_PRIVACY_HIDE_INSURANCE=1` ẩn luôn `list_insurance`/`list_claims`/`get_cost_summary`; `MCP_PRIVACY_HIDE_FACILITY=1`
+  `MCP_PRIVACY_HIDE_INSURANCE=1` ẩn luôn `list_insurance`/`list_claims`/`get_cost_summary`/`get_insurance_terms`/`get_social_insurance`; `MCP_PRIVACY_HIDE_FACILITY=1`
   ẩn tên cơ sở khám. Đặt `MCP_PRIVACY_MODE=off` trong `mcp/.env` nếu muốn dùng lại đầy đủ như trước.
 
 claude.ai web/mobile không vào được địa chỉ Tailscale.
@@ -235,6 +238,14 @@ dùng sổ của app, không hiện số sai.
 - Lần khám đã có hồ sơ bên Finwealth thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
   (cả ở "Việc cần làm"). Chưa có thì dùng sổ của app.
 - Đọc mỗi lần mở trang (vài mili giây), không bộ nhớ đệm.
+- MCP còn đọc (cùng file, cùng `mode=ro`, không lưu bản sao nào): `insurance_benefits`, `insurance_claim_lines`,
+  `insurance_values` cho `get_insurance_terms` (điều khoản sức khoẻ / nhân thọ, hạn mức còn lại theo năm hợp đồng — cùng
+  cách tính với `WalletUIClone/insurance.js`), `social_people`, `social_salaries` cho `get_social_insurance` (bản Python
+  của `WalletUIClone/social.js`; tham số luật đọc từ `health-config.json`, mặc định `WalletUIClone/health-config.json`
+  cạnh thư mục Finwealth, đổi bằng `FINWEALTH_CONFIG`). BHXH nối với thành viên bằng ngày sinh + giới tính (Finwealth không
+  lưu họ tên ở đó); người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `FINWEALTH_OWNER` (mặc định
+  `MCP_OWNER`) đọc được. Chế độ riêng tư KHÔNG trả ghi chú tự do của hợp đồng (thường chứa số thẻ, số hồ sơ, tên đại
+  lý): điều khoản muốn AI thấy thì ghi vào điều kiện của quyền lợi. Quá 40 quyền lợi thì trả mỗi quyền lợi một dòng.
 - Trước 23/11/2026 app đọc qua MCP của Finwealth bằng token; token đó bị Finwealth thu hồi khi tài khoản "Đăng xuất mọi
   thiết bị" — lý do chuyển sang đọc file.
 
