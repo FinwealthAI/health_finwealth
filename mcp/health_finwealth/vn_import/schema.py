@@ -118,7 +118,9 @@ class ExtractedDocument(BaseModel):
 
     document_kind: DocumentKind = Field(description="Loại giấy tờ.")
     document_date: Optional[str] = Field(
-        None, description="Ngày của phiếu (ngày khám / ngày trả kết quả / ngày kê đơn) dạng YYYY-MM-DD.")
+        None, description="Ngày của phiếu (ngày khám / ngày trả kết quả / ngày kê đơn) dạng YYYY-MM-DD. Thường nằm "
+                          "cuối trang, ngay trên chữ ký bác sĩ ('…, ngày dd tháng mm năm yyyy') — dò kỹ chỗ này trước "
+                          "khi để null. Không lấy ngày sinh, ngày hẹn tái khám, hạn thẻ BHYT.")
     facility: Optional[str] = Field(None, description="Tên bệnh viện / phòng khám / phòng xét nghiệm.")
     department: Optional[str] = Field(None, description="Khoa / phòng khám.")
     doctor: Optional[str] = Field(None, description="Bác sĩ chỉ định / khám / ký phiếu.")
