@@ -33,7 +33,7 @@ from starlette.templating import Jinja2Templates
 from .. import analytes, compact, finwealth, fmt, labvalues, ledger, nutrition, sealed
 from ..config import Settings, env_flag
 from ..dates import days_between, is_day, today_iso
-from ..errors import USER_ERRORS, ExtractionError, ImportFailed
+from ..errors import USER_ERRORS, ExtractionError, ImportFailed, StoreError
 from ..names import best_name
 from ..records import HealthRecords, member_id, resolve_member, visible_members
 from ..store import users
@@ -586,13 +586,15 @@ def build(settings: Settings):
         """Các lần đã nhập vào hồ sơ (mới nhất trước), kèm số bản ghi theo loại."""
         sources = await ctx.client.list_sources()
         summaries = await asyncio.gather(*[ctx.client.source_summary(s["id"]) for s in sources])
+        dates = await asyncio.gather(*[ctx.client.source_date(s["id"]) for s in sources])
         items = []
-        for s, sm in zip(sources, summaries):
+        for s, sm, d in zip(sources, summaries, dates):
             counts = {c["resource_type"]: c["count"] for c in sm.get("resource_type_counts") or []}
             pat = (sm.get("patient") or {}).get("resource_raw") or {}
             items.append({"id": s["id"], "kind": {"manual": "Tải lên"}.get(s.get("platform_type"), "Cổng bệnh viện"),
                           "created": (s.get("created_at") or "")[:10],
                           "patient": best_name(pat.get("name")),
+                          "doc_date": d["date"], "editable": bool(d["draft_id"]),
                           "total": sum(counts.values()),
                           "counts": sorted(counts.items(), key=lambda kv: -kv[1])})
         items.sort(key=lambda x: x["created"], reverse=True)
@@ -925,16 +927,28 @@ def build(settings: Settings):
     async def sources_page(request: Request, ctx: Ctx) -> Response:
         return RedirectResponse("/nhap-phieu#da-luu", status_code=303)   # đường dẫn cũ: nay gộp vào trang Nhập hồ sơ
 
-    async def source_detail(request: Request, ctx: Ctx) -> Response:
+    async def source_detail(request: Request, ctx: Ctx, error: str | None = None) -> Response:
         sid = request.path_params["sid"]
-        sm = await ctx.client.source_summary(sid)
+        sm, doc = await asyncio.gather(ctx.client.source_summary(sid), ctx.client.source_date(sid))
         counts = sorted(((c["resource_type"], c["count"]) for c in sm.get("resource_type_counts") or []),
                         key=lambda kv: -kv[1])
         rtype = request.query_params.get("loai") or (counts[0][0] if counts else None)
         rows = await ctx.client.query(rtype, {"source_id": sid}, limit=200) if rtype else []
-        return render(request, "source_detail.html", ctx, sid=sid, counts=counts, rtype=rtype,
+        return render(request, "source_detail.html", ctx, sid=sid, counts=counts, rtype=rtype, doc=doc, error=error,
+                      saved=request.query_params.get("da-sua") == "1", today=date.today().isoformat(),
                       rows=[{"rid": r["source_resource_id"], "date": (r.get("sort_date") or "")[:10],
                              "title": r.get("sort_title") or rtype} for r in rows])
+
+    async def source_set_date(request: Request, ctx: Ctx) -> Response:
+        """Sửa / bổ sung ngày của phiếu đã lưu (AI đọc thiếu hoặc sai ngày) — khỏi phải xoá rồi nhập lại."""
+        sid = request.path_params["sid"]
+        f = await request.form()
+        try:
+            res = await ctx.client.set_source_date(sid, text_of(f, "date") or "")
+        except StoreError as exc:
+            return await source_detail(request, ctx, error=str(exc))
+        importer.set_committed_date(res["draft_id"], res["new_date"], ctx.user)
+        return RedirectResponse(f"/nguon/{sid}?da-sua=1", status_code=303)
 
     async def source_delete(request: Request, ctx: Ctx) -> Response:
         await ctx.client.delete_source(request.path_params["sid"])
@@ -1231,6 +1245,7 @@ def build(settings: Settings):
         ("/nguon", sources_page, ("GET",)),
         ("/nguon/{sid}", source_detail, ("GET",)),
         ("/nguon/{sid}/xoa", source_delete, ("POST",)),
+        ("/nguon/{sid}/ngay", source_set_date, ("POST",)),
         ("/nguoi-dung", users_page, ("GET", "POST")),
         ("/doi-mat-khau", password_page, ("GET", "POST")),
         ("/khac", more_page, ("GET",)),

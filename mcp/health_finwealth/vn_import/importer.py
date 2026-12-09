@@ -464,6 +464,20 @@ def keep_copies(draft_id: str, files: list[Path]) -> list[Path]:
     return out
 
 
+def set_committed_date(draft_id: str, day: str, owner: str) -> bool:
+    """Ghi ngày phiếu mới vào bản nháp đã ghi (drafts/committed) sau khi sửa ngày trên kho — để bản lưu gốc khớp kho.
+    Không có file (phiếu cũ, đã dọn) → bỏ qua."""
+    path = DRAFT_DIR / "committed" / f"{Path(draft_id).name}.json"
+    if not path.is_file():
+        return False
+    d = _read_json(path)
+    if d.get("owner") and d["owner"] != owner:
+        return False
+    d["document"]["document_date"] = day
+    _write_private(path, d)
+    return True
+
+
 def backfill_ledger() -> int:
     """Ghi vào sổ các phiếu đã commit trước khi có sổ (idempotent theo draft_id)."""
     n = 0

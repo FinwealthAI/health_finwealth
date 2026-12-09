@@ -50,15 +50,16 @@
 </div>
 
 <h2 id="da-luu" style="display:flex;align-items:center;gap:8px">{{ icon('folder') }} Đã lưu vào hồ sơ</h2>
-<p class="small muted">Mỗi lần nhập là một nguồn. Hồ sơ đã lưu không sửa tại chỗ được: nhập nhầm thì xoá đúng nguồn đó rồi nhập lại.</p>
+<p class="small muted">Mỗi lần nhập là một nguồn. Thiếu hoặc sai ngày phiếu: bấm «Sửa ngày». Nhầm nội dung khác thì xoá đúng nguồn đó rồi nhập lại.</p>
 <div class="grid">
 {% for s in sources %}
   <div class="card">
     <div class="card-h"><span class="chip-ic">{{ icon('folder') }}</span><h3>{{ s.patient or 'Không rõ người bệnh' }}</h3><span class="badge">{{ s.kind }}</span></div>
-    <div class="small muted">Tạo {{ s.created|dmy }} · {{ s.total }} bản ghi</div>
+    <div class="small muted">{% if s.editable %}{% if s.doc_date %}Ngày phiếu {{ s.doc_date|dmy }}{% else %}<span style="color:var(--warn)">Chưa có ngày phiếu</span>{% endif %} · {% endif %}Tạo {{ s.created|dmy }} · {{ s.total }} bản ghi</div>
     <div class="small" style="margin-top:6px">{% for t, n in s.counts[:6] %}{{ TYPE_LABEL.get(t, t) }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}{% if s.counts|length > 6 %} · …{% endif %}</div>
     <div class="actions" style="margin-top:10px">
       <a class="btn ghost sm" href="/nguon/{{ s.id }}">{{ icon('search') }} Xem</a>
+      {% if s.editable %}<a class="btn ghost sm" href="/nguon/{{ s.id }}#ngay">{{ icon('calendar') }} Sửa ngày</a>{% endif %}
       <form method="post" action="/nguon/{{ s.id }}/xoa">
         <button class="btn danger sm" data-confirm="Xoá nguồn này và {{ s.total }} bản ghi bên trong? Không hoàn tác được. (Hồ sơ bồi thường đã tạo trong sổ vẫn giữ nguyên.)">{{ icon('trash') }} Xoá</button>
       </form>
