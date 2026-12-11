@@ -137,7 +137,7 @@ async def health_claims() -> dict:
 
 
 def person_name(insured: str | None) -> str:
-    """'Phan Tấn Vinh (ba)' → 'Phan Tấn Vinh': Finwealth hay ghi vai vế / biệt danh trong ngoặc sau tên người được bảo hiểm."""
+    """'Nguyễn Văn An (ba)' → 'Nguyễn Văn An': Finwealth hay ghi vai vế / biệt danh trong ngoặc sau tên người được bảo hiểm."""
     return re.sub(r"\s*\([^)]*\)", " ", insured or "").strip()
 
 
