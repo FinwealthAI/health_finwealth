@@ -54,7 +54,7 @@ Cách dùng:
 - Bảo hiểm: BHYT thanh toán trực tiếp tại viện (chỉ ghi nhận số quỹ đã trả); bảo hiểm tư nhân (công ty có thể đổi mỗi năm) là BỒI
   THƯỜNG SAU qua app. Hồ sơ bồi thường tự mở khi nhập hoá đơn có tiền gia đình trả và người đó có bảo hiểm tư
   nhân CÒN HIỆU LỰC vào ngày khám → list_claims (hạn nộp, giấy còn thiếu, file để nộp), get_cost_summary cho câu hỏi tiền.
-  App này KHÔNG ghi bảo hiểm: hợp đồng, thẻ và kết quả bồi thường ghi ở Ví (private-finance, propose_insurance_claim);
+  App này KHÔNG ghi bảo hiểm: hợp đồng, thẻ và kết quả bồi thường ghi ở Ví (home-wallet; server MCP private-finance của central-brain, propose_insurance_claim);
   app tự nhập lại từ Ví.
 - Câu hỏi quyền lợi / điều khoản (có chi trả không, hạn mức còn lại, thời gian chờ) của bảo hiểm sức khoẻ / nhân thọ
   → get_insurance_terms (kind); bảo hiểm xã hội (thời gian đóng, điều kiện và ước tính lương hưu) → get_social_insurance.

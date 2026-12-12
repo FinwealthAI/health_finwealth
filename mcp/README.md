@@ -26,7 +26,7 @@ hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật k
 
 ### Sao lưu & khôi phục
 
-Cùng cơ chế với private_finance: máy chủ tự sao lưu mỗi đêm, laptop kéo về bằng systemd timer.
+Cùng cơ chế với Ví (home-wallet, trước là private_finance): máy chủ tự sao lưu mỗi đêm, laptop kéo về bằng systemd timer.
 
 - **Máy chủ** — crontab user `bot`:
   `20 2 * * * cd ~/health_finwealth/mcp && .venv/bin/python -m health_finwealth.store backup >> ~/logs/health_finwealth-backup.log 2>&1`

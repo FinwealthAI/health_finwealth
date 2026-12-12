@@ -5,7 +5,7 @@
 Dự án này chứa dữ liệu tài chính / sức khoẻ của gia đình. KHÔNG đọc, ghi, sao chép hay truy vấn:
 
 - `health-finwealth/mcp/data/`, `health-finwealth/mcp/drafts/`
-- `private_finance/firefly-iii/import/db/`, `private_finance/firefly-iii/import/backups/`
+- `home-wallet/firefly-iii/import/db/`, `home-wallet/firefly-iii/import/backups/` (cùng thư mục dưới tên cũ `private_finance/`)
 - file `*.db`, `*.sqlite`, `*.dump` trong hai dự án; bản sao lưu `~/backups/health_finwealth*`
 - MariaDB của Firefly (volume và container `firefly_iii_db`), kể cả qua `docker exec` / `docker compose exec`
 
@@ -24,7 +24,7 @@ Thay vào đó:
 
 ## Chỉ nói chuyện với dự án khác qua API / MCP
 
-Bốn dự án (central-brain, comm-radar, private_finance / Ví, health_finwealth) là các thành phần riêng. Một thành phần
+Bốn dự án (central-brain, comm-radar, home-wallet / Ví (trước là private_finance), health_finwealth) là các thành phần riêng. Một thành phần
 chỉ lấy hay gửi dữ liệu của thành phần khác qua API / MCP mà bên kia mở ra, có token riêng và quyền tối thiểu.
 KHÔNG mở DB, file cấu hình, thư mục dữ liệu hay volume của dự án khác, kể cả chỉ đọc, kể cả làm "đường dự phòng".
 Cần dữ liệu mà bên kia chưa có API: thêm API bên đó (chỉ đọc, đúng phạm vi cần) rồi gọi, không đọc thẳng file.
