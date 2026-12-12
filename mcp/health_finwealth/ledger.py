@@ -187,6 +187,19 @@ CREATE TABLE IF NOT EXISTS med_dose (
     taken_at TEXT NOT NULL,
     PRIMARY KEY (reminder_id, day, slot)
 );
+-- Xem theo cơ quan (organs.py): chỉ số NGOÀI danh mục chủ kho đã xếp vào cơ quan (status approved, source user/ai)
+-- hoặc AI trên máy gợi ý đang chờ duyệt (pending). analyte_key = analytes.key; organ = khoá trong organs.ORGANS hoặc 'khac'.
+CREATE TABLE IF NOT EXISTS organ_map (
+    owner TEXT NOT NULL,
+    analyte_key TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    organ TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved')),
+    source TEXT NOT NULL DEFAULT 'user',
+    reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (owner, analyte_key)
+);
 -- ================= Kho hồ sơ (store/) =================
 -- Tài khoản đăng nhập. password_hash: scrypt (store/users.py)
 -- vault: tài khoản CHỈ XEM — mở kho của tài khoản này, chỉ thấy các thành viên trong member_ids (JSON); NULL = kho riêng.

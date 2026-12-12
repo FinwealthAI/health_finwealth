@@ -21,7 +21,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import BlobResourceContents, CallToolResult, EmbeddedResource, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import compact, evidence, finwealth, ledger, nutrition
+from . import compact, evidence, finwealth, ledger, nutrition, organs
 from .text import fold
 from .config import Settings
 from .dates import days_between, parse_day
@@ -36,6 +36,7 @@ from .vn_import.schema import ExtractedDocument
 from .vn_import.validate import is_blocking
 from .web import actions as web_actions
 from .web import health_view as web_health_view
+from .web import organ_view as web_organ_view
 from .web import reminders as web_reminders
 from .web import vaccines as web_vaccines
 from .web import watch as web_watch
@@ -48,7 +49,7 @@ Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho ri�
 Cách dùng:
 - Gọi list_family_members trước để biết có những ai; tham số `member` nhận id 8 ký tự hoặc một phần tên (không cần dấu).
 - Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
-- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
+- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend. Hỏi về một cơ quan (gan, thận, tim mạch, phổi…) → get_organ_summary.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích — gia đình khai theo từng thời kỳ) → get_nutrition: kèm
   đánh giá theo quy tắc (lượng sữa, năng lượng, 8 nhóm thực phẩm WHO, nguồn sắt, tốc độ tăng cân). Người dùng kể thực
@@ -88,7 +89,7 @@ Quy tắc riêng tư:
 Cách dùng:
 - Gọi list_family_members trước để biết danh sách bí danh và id (p1, p2…); tham số `member` chỉ nhận id mờ hoặc bí danh.
 - Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
-- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
+- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend. Hỏi về một cơ quan (gan, thận, tim mạch, phổi…) → get_organ_summary.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition; lưu thời kỳ mới bằng set_nutrition sau khi người dùng xác nhận.
 {insurance_section}
@@ -144,7 +145,7 @@ Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho ri�
 Cách dùng:
 - Gọi list_family_members trước để biết có những ai; {member_hint}
 - Lịch tiêm chủng, lịch tái khám, thuốc sắp hết / liều quá giờ và việc sức khoẻ cần làm của cả nhà (hoặc một người) → get_upcoming_health.
-- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend.
+- Câu hỏi chung về một người → get_health_overview. Chỉ số theo thời gian (đường huyết, HbA1c, mỡ máu, huyết áp, cân nặng…) → list_lab_tests rồi get_lab_trend. Hỏi về một cơ quan (gan, thận, tim mạch, phổi…) → get_organ_summary.
 - Tra cứu chi tiết theo loại hồ sơ / khoảng ngày / từ khoá → get_records. `member` bỏ trống = cả nhà.
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition.
 {insurance_section}
@@ -593,6 +594,57 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         async def run(members, g):
             m = await _resolve(member, members, g)
             return await proof.attach(await records.lab_trend(m["id"], test, since, cite=True))
+        return await guarded(run)
+
+    @tool(annotations=READ_ONLY)
+    async def get_organ_summary(member: str, organ: str) -> dict:
+        """Mọi thứ về MỘT cơ quan của một người, trên một chỗ — dùng khi bác sĩ / chủ hỏi "gan thế nào", "thận ra sao":
+        bệnh và chẩn đoán liên quan, chỉ số chính (lần gần nhất + 6 lần đo gần nhất), chỉ số đọc kèm, phiếu kết quả /
+        thủ thuật (siêu âm, X-quang, nội soi…, kèm kết luận), thuốc đã kê cho các bệnh đó. Mỗi mục có `evidence`.
+        Phân loại theo mã ICD-10, mã xét nghiệm và tên trên phiếu (bảng cố định, không phải chẩn đoán).
+
+        Args:
+            member: id thành viên hoặc tên / bí danh.
+            organ: khoá hoặc tên cơ quan: gan, than, tim-mach, chuyen-hoa, tuyen-giap, phoi, mau, tieu-hoa,
+                xuong-khop, sinh-san, nhiem-trung, than-kinh (vd "gan", "thận", "tim mạch").
+        """
+        async def run(members, g):
+            o = organs.find(organ)
+            if o is None:
+                return {"error": f"Không rõ cơ quan '{organ}'.",
+                        "organs": [{"key": x.key, "label": x.label} for x in organs.ORGANS]}
+            m = await _resolve(member, members, g)
+            with ledger.connect() as conn:
+                extra = organs.approved(conn, client.owner) if client.owner else {}
+            data = await web_organ_view.collect(records, m, extra)
+            p = web_organ_view.page(data, o.key)
+
+            def lab(gr, points=6):
+                last = gr["last"]
+                out = evidence.cite_ids({"name": gr["name"], "key": gr["key"], "value": last["value"],
+                                         "date": last["date"], "flag": bool(last["flag"]), "ref": gr["ref"],
+                                         "count": len(gr["points"])}, last.get("sid"), last.get("rid"))
+                if points and len(gr["points"]) > 1:
+                    out["points"] = [evidence.cite_ids({"date": pt["date"], "value": pt["value"],
+                                                        "flag": bool(pt["flag"])}, pt.get("sid"), pt.get("rid"))
+                                     for pt in gr["points"][-points:]]
+                return out
+            result = {
+                "organ": {"key": o.key, "label": o.label, "usually_checked": o.hint},
+                "conditions": [evidence.cite_ids({"name": x["name"], "code": x["code"], "active": x["active"],
+                                                  "status": x["status_label"] or None, "first": x["first"],
+                                                  "last": x["last"]},
+                                                 x["records"][0]["sid"], x["records"][0]["rid"])
+                               for x in p["problems"]],
+                "labs": [lab(gr) for gr in p["main"]],
+                "related_labs": [lab(gr, points=0) for gr in p["related"]],
+                "reports": [evidence.cite_ids({"name": r["name"], "kind": r["kind"], "date": r["date"],
+                                               "conclusion": (r["detail"] or "")[:400] or None}, r["sid"], r["rid"])
+                            for r in p["reports"]],
+                "medications": p["meds"],
+                "note": "Sắp xếp theo cơ quan để tra cứu, không phải chẩn đoán. Danh sách rỗng = chưa có dữ liệu.",
+            }
+            return await proof.attach(result)
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)

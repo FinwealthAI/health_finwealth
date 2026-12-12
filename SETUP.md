@@ -50,6 +50,7 @@ Sinh mỗi bí mật bằng `openssl rand -hex 32` (mỗi lần một giá trị
 | `WALLET_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
 | `WALLET_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `LOCAL_LLM_*` | AI đọc phiếu, tuỳ chọn |
+| `ORGAN_AI_MODEL`, `ORGAN_AI_TIMEOUT` | AI trên máy gợi ý cơ quan cho chỉ số lạ (trang Xem theo cơ quan), tuỳ chọn; chỉ dùng model trên máy |
 | `IMAGE_MODE` | `local` (ảnh không rời máy), `cloud` (gửi ảnh lên AI đám mây) hoặc `auto`; xem mcp/README.md |
 
 ## 3. Thử nhanh bằng dữ liệu mẫu (không cần tài khoản, không cần ví thật)
