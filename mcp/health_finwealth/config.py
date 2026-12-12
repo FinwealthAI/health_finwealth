@@ -24,6 +24,24 @@ def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+IMAGE_MODES = ("local", "cloud", "auto")
+# Bỏ trống IMAGE_MODE thì giữ cách cũ (nhánh cá nhân hoá): web cho chọn mọi nhà cung cấp đã cấu hình,
+# MCP / dòng lệnh dùng model trên máy nếu có cấu hình, không thì AI đám mây.
+IMAGE_MODE_DEFAULT = ""
+
+
+def image_mode() -> str:
+    """IMAGE_MODE (dùng chung tên với central-brain): ảnh / PDF phiếu khám được gửi tới đâu.
+    local = chỉ model trên máy, không bao giờ gửi ảnh ra ngoài; cloud = gửi lên AI đám mây đã cấu hình;
+    auto = model trên máy nếu đang chạy, không thì đám mây. Giá trị lạ → local (an toàn)."""
+    raw = env("IMAGE_MODE").lower() or IMAGE_MODE_DEFAULT
+    if raw and raw not in IMAGE_MODES:
+        import logging
+        logging.getLogger(__name__).warning("IMAGE_MODE=%s không hợp lệ (local | cloud | auto), dùng local.", raw)
+        return "local"
+    return raw
+
+
 def env_flag(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name)
     if raw is None:
