@@ -8,13 +8,13 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import compact, ledger
-from health_finwealth.config import Settings
-from health_finwealth.mcp_privacy import PrivacyGuard
-from health_finwealth.records import HealthRecords
-from health_finwealth.server import build_server
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
+from home_health import compact, ledger
+from home_health.config import Settings
+from home_health.mcp_privacy import PrivacyGuard
+from home_health.records import HealthRecords
+from home_health.server import build_server
+from home_health.store import users
+from home_health.store.local import LocalStore
 
 
 def run(coro):
@@ -323,7 +323,7 @@ def test_pii_scrubber_preserves_clinical_numbers_and_catches_vn_patterns():
 def test_mcp_http_strict_mode_end_to_end(pii_family):
     from starlette.testclient import TestClient
 
-    from health_finwealth.web import app as appmod
+    from home_health.web import app as appmod
 
     settings = Settings(
         http_host="testserver", http_port=80, mcp_auth_token="tok",

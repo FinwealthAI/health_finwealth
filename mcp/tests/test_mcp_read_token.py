@@ -5,8 +5,8 @@ import asyncio
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth.config import Settings
-from health_finwealth.server import READ_ONLY, TokenAuth, build_server, mcp_asgi
+from home_health.config import Settings
+from home_health.server import READ_ONLY, TokenAuth, build_server, mcp_asgi
 
 WRITE_TOOLS = {"set_nutrition", "prepare_import", "extract_document", "commit_import", "discard_import",
                "set_insurance", "update_claim"}
@@ -36,8 +36,8 @@ def test_read_only_server_registers_only_read_tools(mode):
 
 @pytest.fixture
 def family(tmp_path, monkeypatch):
-    from health_finwealth import ledger
-    from health_finwealth.store import users
+    from home_health import ledger
+    from home_health.store import users
 
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
@@ -52,7 +52,7 @@ def _tools(client, token):
 
 
 def test_web_app_routes_by_token(family):
-    from health_finwealth.web import app as appmod
+    from home_health.web import app as appmod
 
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token=FULL, mcp_read_token=READ,
                         allowed_hosts=["testserver"], mcp_owner="nha", mcp_privacy_mode="strict")
@@ -73,7 +73,7 @@ def test_web_app_routes_by_token(family):
 
 
 def test_read_token_only_disables_full_access(family):
-    from health_finwealth.web import app as appmod
+    from home_health.web import app as appmod
 
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="", mcp_read_token=READ,
                         allowed_hosts=["testserver"], mcp_owner="nha", mcp_privacy_mode="strict")

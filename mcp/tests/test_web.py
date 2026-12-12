@@ -3,9 +3,9 @@ import asyncio
 import pytest
 from starlette.datastructures import FormData
 
-from health_finwealth.web import forms
-from health_finwealth.labvalues import parse_range, value_text
-from health_finwealth.web.health_view import member_view, metric_series
+from home_health.web import forms
+from home_health.labvalues import parse_range, value_text
+from home_health.web.health_view import member_view, metric_series
 
 GLUCOSE_CODES = {"14749-6"}
 
@@ -79,7 +79,7 @@ def test_review_form_rejects_row_without_value():
 
 
 # ------------------------------------------------------------------ bước 4–5
-from health_finwealth.web.health_view import chart, timeline  # noqa: E402
+from home_health.web.health_view import chart, timeline  # noqa: E402
 
 
 def test_parse_reference_ranges_vietnamese_and_synthea():
@@ -118,8 +118,8 @@ def test_timeline_groups_one_day_and_lists_abnormal_labs():
 
 
 def test_drafts_are_private_to_their_account(tmp_path, monkeypatch):
-    from health_finwealth.vn_import import importer
-    from health_finwealth.vn_import.schema import ExtractedDocument
+    from home_health.vn_import import importer
+    from home_health.vn_import.schema import ExtractedDocument
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path)
     doc = ExtractedDocument.model_validate({"document_kind": "xet_nghiem", "patient": {},
                                             "lab_results": [{"name": "HbA1c", "value": "7"}]})

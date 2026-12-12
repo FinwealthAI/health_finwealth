@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
+{# App cài lên màn hình chính (Android: manifest; iPhone: apple-*). Màu thanh trạng thái = màu thanh trên cùng. #}
+<link rel="manifest" href="{{ static_url('manifest.json') }}">
+<link rel="icon" href="{{ static_url('icons/icon.svg') }}" type="image/svg+xml">
+<link rel="icon" href="{{ static_url('icons/icon-192.png') }}" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="{{ static_url('icons/apple-touch-icon.png') }}">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sức khoẻ nhà">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="{{ static_url('app.css') }}">
+<script src="{{ static_url('app.js') }}" defer></script>
+</head>
+<body>
+{% if user %}
+{% set on_home = path == '/' %}
+{% set on_track = path.startswith('/theo-doi') or path.startswith('/thanh-vien') %}
+{% set on_more = path.startswith('/khac') or path.startswith('/nguoi-dung') %}
+{% set nav = [
+  ('/', 'dashboard', 'Tổng quan', on_home),
+  ('/theo-doi', 'users', 'Theo dõi', on_track),
+  ('/nhap-phieu', 'file-plus', 'Nhập hồ sơ', path.startswith('/nhap-phieu') or path.startswith('/nguon') or path.startswith('/ban-ghi')),
+  ('/nhac-thuoc', 'pill', 'Uống thuốc', path.startswith('/nhac-thuoc')),
+  ('/boi-thuong', 'receipt', 'Bồi thường', path.startswith('/boi-thuong')),
+  ('/bac-si', 'stethoscope', 'Bác sĩ', path.startswith('/bac-si')),
+  ('/khac', 'menu', 'Khác', on_more),
+] if not readonly else [
+  ('/', 'dashboard', 'Tổng quan', on_home),
+  ('/theo-doi', 'users', 'Hồ sơ', on_track or path.startswith('/ban-ghi')),
+  ('/nhac-thuoc', 'pill', 'Uống thuốc', path.startswith('/nhac-thuoc')),
+  ('/khac', 'menu', 'Khác', on_more or path.startswith('/doi-mat-khau')),
+] %}
+<header class="topbar{{ ' has-back' if back }}">
+  {% if back %}<a class="backbtn" href="{{ back }}" data-back>{{ icon('back') }}<span>Quay lại</span></a>{% endif %}
+  <a class="brand" href="/"><span class="logo">{{ icon('heart') }}</span><span class="brand-t">Home <b>Health</b></span></a>
+  <nav class="topnav" aria-label="Chính">
+    {% for href, ic, label, on in nav %}<a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}
+  </nav>
+  <form method="post" action="/dang-xuat"><button class="linkbtn" title="Đăng xuất {{ user }}">{{ icon('logout') }}<span class="hide-sm">Đăng xuất</span></button></form>
+</header>
+{# Thanh tab dưới (điện thoại, app cài lên màn hình chính): chỉ các mục mở hằng ngày. Nhập hồ sơ, Bồi thường, Bác sĩ,
+   Người dùng nằm trong Khác → đang ở các trang đó thì sáng tab Khác; bản ghi mở từ hồ sơ người → sáng Theo dõi. #}
+{% set in_more = on_more or path.startswith(('/nhap-phieu', '/nguon', '/boi-thuong', '/bac-si', '/doi-mat-khau')) %}
+<nav class="tabbar" aria-label="Chính">
+  {% for href, ic, label, on in nav if href in ('/', '/theo-doi', '/nhac-thuoc', '/khac') %}
+  {% set on = in_more if href == '/khac' else on or (href == '/theo-doi' and path.startswith('/ban-ghi')) %}
+  <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+<main>{% block main %}{% endblock %}</main>
+<div class="tip" id="tip" role="status" hidden></div>
+</body>
+</html>

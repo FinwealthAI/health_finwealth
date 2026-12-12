@@ -3,8 +3,8 @@ import asyncio
 
 import pytest
 
-from health_finwealth import analytes as A
-from health_finwealth.records import HealthRecords
+from home_health import analytes as A
+from home_health.records import HealthRecords
 
 
 def ob(name, value=None, unit=None, code=None, note=None, date="2026-01-01", category="laboratory"):
@@ -112,8 +112,8 @@ def test_hbv_dna_found_by_any_name():
 
 
 def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
-    from health_finwealth.labvalues import value_text
-    from health_finwealth.web.health_view import chart, lab_history
+    from home_health.labvalues import value_text
+    from home_health.web.health_view import chart, lab_history
     rows = [row("HBV DNA (tải lượng virus viêm gan B, Real-time PCR)", "Dưới ngưỡng phát hiện", date="2026-08-08"),
             row("HBV DNA (Quant)", 4722430, "IU/ml", "2025-07-14"),
             row("HBV - DNA (định lượng Taqman)", 133110, "copies/mL", "2021-12-24")]
@@ -138,8 +138,8 @@ def test_viral_load_chart_uses_log_axis_converts_copies_and_keeps_undetected():
 def test_undetected_point_is_drawn_visibly():
     """Điểm "dưới ngưỡng phát hiện" là vòng rỗng viền màu (lớp .below) — trước đây tô ruột và viền cùng màu nền thẻ
     nên tàng hình, đường chỉ cắm xuống trục."""
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.health_view import chart
+    from home_health.web.app import templates
+    from home_health.web.health_view import chart
     pts = [{"date": "2023-07-17", "value": "920.000 IU/mL", "num": 920000.0, "flag": False, "below": False},
            {"date": "2025-07-14", "value": "4.722.430 IU/ml", "num": 4722430.0, "flag": True, "below": False},
            {"date": "2026-08-08", "value": "Dưới ngưỡng phát hiện", "num": None, "flag": False, "below": True}]
@@ -155,7 +155,7 @@ def test_prefix_percent_and_hash_names_join_their_series():
     assert A.key(ob("%NEUT", 53.3, "%")) == A.key(ob("NEU %", 28.5, "%")) == "neut-pct"
     assert A.key(ob("#LYMPH", 2.07, "K/uL")) == A.key(ob("LYMPH#", 1.75, "k/uL")) == "lymph-abs"
     assert A.key(ob("#NRBC", 0.0, "K/µL")) == "nrbc-abs" and A.key(ob("%IG", 0.3, "%")) == "ig-pct"
-    from health_finwealth import analyte_about as B
+    from home_health import analyte_about as B
     assert "sinh thiết" in B.about(ob("H. pylori (CLO test)", "Negative"))      # không nhầm với kháng thể máu
     assert "Kháng thể" in B.about(ob("H.PYLORI IgG", "Âm tính"))
 

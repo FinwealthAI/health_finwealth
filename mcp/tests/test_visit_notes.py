@@ -7,14 +7,14 @@ from datetime import date
 import pytest
 from starlette.datastructures import FormData
 
-from health_finwealth import compact
-from health_finwealth.vn_import import extract_ai, importer
-from health_finwealth.vn_import.fhir import build_bundle
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.validate import normalize
-from health_finwealth.web import app, fhir_view, forms
-from health_finwealth.web.health_view import member_view
-from health_finwealth.web.history import build_history
+from home_health import compact
+from home_health.vn_import import extract_ai, importer
+from home_health.vn_import.fhir import build_bundle
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.vn_import.validate import normalize
+from home_health.web import app, fhir_view, forms
+from home_health.web.health_view import member_view
+from home_health.web.history import build_history
 
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 TODAY = date(2026, 3, 10)

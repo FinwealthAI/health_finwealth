@@ -1,7 +1,7 @@
-"""MCP Ví GIẢ để chạy thử Health Finwealth trên bộ dữ liệu mẫu (scripts/tao_db_mau.py) — không dùng với dữ liệu thật.
+"""MCP Ví GIẢ để chạy thử Home Health trên bộ dữ liệu mẫu (scripts/tao_db_mau.py) — không dùng với dữ liệu thật.
 
 Trả công cụ get_health_insurance_data từ file vi-mau.json, đúng định dạng MCP của Ví (WalletUIClone/mcp-server.js), chỉ
-nghe 127.0.0.1 và chỉ nhận token giả của bộ mẫu. App gọi nó y như gọi Ví thật (FINWEALTH_MCP_URL / FINWEALTH_MCP_TOKEN
+nghe 127.0.0.1 và chỉ nhận token giả của bộ mẫu. App gọi nó y như gọi Ví thật (WALLET_MCP_URL / WALLET_MCP_TOKEN
 trong env.sh của bộ mẫu).
 
     python3 scripts/vi_mcp_mau.py /tmp/hf-mau/vi-mau.json [--port 8792]

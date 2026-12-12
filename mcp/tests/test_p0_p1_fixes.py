@@ -9,18 +9,18 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import analytes, compact, conditions, labvalues, ledger, sealed
-from health_finwealth.config import Settings
-from health_finwealth.records import HealthRecords
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
-from health_finwealth.vn_import import extract_openrouter, importer, validate
-from health_finwealth.vn_import.fhir import build_bundle
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.web import app as appmod
-from health_finwealth.web import health_view
-from tests.test_finwealth_costs import make_db as make_fw_db
-from health_finwealth import finwealth
+from home_health import analytes, compact, conditions, labvalues, ledger, sealed
+from home_health.config import Settings
+from home_health.records import HealthRecords
+from home_health.store import users
+from home_health.store.local import LocalStore
+from home_health.vn_import import extract_openrouter, importer, validate
+from home_health.vn_import.fhir import build_bundle
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.web import app as appmod
+from home_health.web import health_view
+from tests.test_homewallet_costs import make_db as make_fw_db
+from home_health import homewallet
 from tests.test_viewer_access import app, family, login, make_viewer  # noqa: F401 (fixture)
 
 run = asyncio.run
@@ -156,8 +156,8 @@ def test_p0_5_names_match_blocks_distinct_vietnamese_names_and_partial_surnames(
     assert validate.names_match("Trần Tấn B", "Trần Tấn Bình", lenient=True)
 
 
-# ------------------------------------------------------------------ P1.1: Finwealth không rò rỉ sang tài khoản kho riêng khác
-def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_path, monkeypatch, request):
+# ------------------------------------------------------------------ P1.1: Home Wallet không rò rỉ sang tài khoản kho riêng khác
+def test_p1_1_homewallet_isolated_to_configured_owner_and_hides_server_path(tmp_path, monkeypatch, request):
     from tests.fake_wallet import TOKEN, export_of, serve
     fw_path = make_fw_db(tmp_path / "vi_gia.db")
     fake = serve(monkeypatch, request, lambda: export_of(fw_path))
@@ -166,7 +166,7 @@ def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_p
     with ledger.connect() as conn:
         users.create(conn, "nha", "matkhau-nha1", role="admin", full_name="Chủ nhà")
         users.create(conn, "rieng", "matkhau-rieng1", role="user", full_name="Kho riêng")
-    # tài khoản kho riêng nhập đúng tên người được bảo hiểm trong Finwealth
+    # tài khoản kho riêng nhập đúng tên người được bảo hiểm trong Home Wallet
     bundle = json.dumps({"resourceType": "Bundle", "type": "transaction", "entry": [{
         "fullUrl": "urn:uuid:p1",
         "resource": {"resourceType": "Patient", "id": "p1", "name": [{"text": "Trần Tấn Bình"}], "birthDate": "1960-02-10"},
@@ -177,15 +177,15 @@ def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_p
     rieng = login(asgi, "rieng", "matkhau-rieng1")
     page = rieng.get("/boi-thuong?nam=2026")
     assert page.status_code == 200
-    assert "PJICO" not in page.text and "Nguyễn Văn Lạ" not in page.text and "lấy từ <b>Finwealth</b>" not in page.text
+    assert "PJICO" not in page.text and "Nguyễn Văn Lạ" not in page.text and "lấy từ <b>Home Wallet</b>" not in page.text
 
     # chủ sở hữu (nha = settings.mcp_owner) vẫn thấy bình thường
     nha = login(asgi, "nha", "matkhau-nha1")
-    assert "lấy từ <b>Finwealth</b>" in nha.get("/boi-thuong?nam=2026").text
+    assert "lấy từ <b>Home Wallet</b>" in nha.get("/boi-thuong?nam=2026").text
 
     # địa chỉ MCP và token không lộ ra HTML khi Ví lỗi
     fake.status = 401
-    finwealth.clear_cache()
+    homewallet.clear_cache()
     err_page = nha.get("/boi-thuong?nam=2026").text
     assert "Token MCP của Ví" in err_page
     assert TOKEN not in err_page and fake.url not in err_page
@@ -286,7 +286,7 @@ def test_p1_3_csrf_open_redirect_secure_cookie_and_mcp_guard(family):
 
 
 def test_p1_3_locked_mcp_owner_is_rejected(family):
-    from health_finwealth.server import build_server
+    from home_health.server import build_server
     with ledger.connect() as conn:
         users.set_locked(conn, "nha", True)
     mcp = build_server(Settings(http_host="127.0.0.1", http_port=8765, mcp_auth_token="tok", mcp_owner="nha"))

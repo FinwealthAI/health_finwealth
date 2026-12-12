@@ -6,9 +6,9 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import ledger
-from health_finwealth.web import charts, dashboard, fhir_view, history, practitioners, reminders
-from health_finwealth.web.health_view import allergy_list, immunization_list
+from home_health import ledger
+from home_health.web import charts, dashboard, fhir_view, history, practitioners, reminders
+from home_health.web.health_view import allergy_list, immunization_list
 
 TODAY = date(2026, 11, 18)
 
@@ -76,7 +76,7 @@ def test_claim_total_is_money_but_eob_total_is_a_list_and_odd_shapes_dont_break_
 
 
 def test_content_disposition_is_latin1_safe_for_vietnamese_names():
-    from health_finwealth.web.app import content_disposition
+    from home_health.web.app import content_disposition
     h = content_disposition("inline", "01-phiếu khám đường huyết.jpg")
     h.encode("latin-1")  # Starlette mã hoá header bằng latin-1 — không được lỗi
     assert 'filename="01-phieukhamduonghuyet.jpg"' in h and "filename*=UTF-8''01-phi%E1%BA%BFu" in h
@@ -344,7 +344,7 @@ def test_dashboard_builds_every_widget_kind(tmp_path, monkeypatch):
                     ("soon", "Ngoài ngưỡng: Đường huyết (2 chỉ số)")]              # glucose + HbA1c cùng nhóm
 
     # mọi ô phải render được bằng template thật
-    from health_finwealth.web.app import templates
+    from home_health.web.app import templates
     html = templates.get_template("home.html").render(widgets=items, members=members, open_claims=[], drafts=[], edit=True,
                                                       user="nha_a", path="/")
     assert "Biểu đồ xu hướng" not in html or "Glucose" in html
@@ -367,8 +367,8 @@ def test_trend_chart_has_hover_columns_and_area():
 
 
 def test_qualitative_results_with_index_are_charted_and_flagged():
-    from health_finwealth.web import health_view as hv
-    from health_finwealth.labvalues import number
+    from home_health.web import health_view as hv
+    from home_health.labvalues import number
     assert number("POSITIVE (S/CO=7657)") == 7657
     assert number("Pos 8297") == 8297
     assert number("NEG: 0.469") == 0.469
@@ -380,7 +380,7 @@ def test_qualitative_results_with_index_are_charted_and_flagged():
 
 
 def test_member_header_basics():
-    from health_finwealth.web import health_view as hv
+    from home_health.web import health_view as hv
     obs = [  # mới → cũ
         {"name": "Cân nặng", "code": "29463-7", "category": "vital-signs", "value": {"value": 68.0, "unit": "kg"}, "date": "2026-06-30"},
         {"name": "Chiều cao", "code": "8302-2", "category": "vital-signs", "value": {"value": 171.2, "unit": "cm"}, "date": "2026-06-30"},
@@ -395,7 +395,7 @@ def test_member_header_basics():
 
 
 def test_practitioners_grouped_by_hospital():
-    from health_finwealth.web import practitioners as P
+    from home_health.web import practitioners as P
     assert P.hospital_name("Bệnh viện Hùng Vương (128 Hồng Bàng, P.12, Q.5, TP.HCM)") == "Bệnh viện Hùng Vương"
     assert P.hospital_name("CarePlus Vietnam — Phòng khám Quận 7 (Crescent Plaza)") == "CarePlus Vietnam"
     assert P.hospital_key("BV Hùng Vương") == P.hospital_key("Bệnh viện Hùng Vương (128 Hồng Bàng)")
@@ -422,7 +422,7 @@ def test_practitioners_grouped_by_hospital():
 
 
 def test_qualitative_series_get_a_timeline_strip():
-    from health_finwealth.web import health_view as hv
+    from home_health.web import health_view as hv
     pts = [{"date": "2016-12-10", "value": "Negative", "num": None, "flag": False},
            {"date": "2020-07-30", "value": "25 Leu/µl", "num": None, "flag": True},
            {"date": "2023-09-08", "value": "Trace", "num": None, "flag": False},
@@ -434,7 +434,7 @@ def test_qualitative_series_get_a_timeline_strip():
 
 
 def test_related_tests_collapse_into_panels():
-    from health_finwealth.web import health_view as hv
+    from home_health.web import health_view as hv
 
     def g(key, name, last_date, flag=False, order=0, note_group=None, vital=False):
         x = {"key": key, "name": name, "vital": vital, "order": order, "report_group": note_group,
@@ -457,8 +457,8 @@ def test_related_tests_collapse_into_panels():
 
 
 def test_timeline_groups_same_panel_lab_chips():
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.panels import obs_panel, panel_groups
+    from home_health.web.app import templates
+    from home_health.web.panels import obs_panel, panel_groups
     obs = [{"name": "Tinh dịch đồ – Mật độ tinh trùng", "value": "11", "flag": True, "sid": "s", "rid": "1"},
            {"name": "Tinh dịch đồ – Tổng số tinh trùng", "value": "33", "flag": True, "sid": "s", "rid": "2"},
            {"name": "CRP", "value": "0,36", "flag": False, "sid": "s", "rid": "3"}]

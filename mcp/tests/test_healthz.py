@@ -2,8 +2,8 @@
 
 from starlette.testclient import TestClient
 
-from health_finwealth.config import Settings
-from health_finwealth.server import mcp_asgi
+from home_health.config import Settings
+from home_health.server import mcp_asgi
 
 SETTINGS = dict(http_host="testserver", http_port=80, mcp_auth_token="t" * 40, allowed_hosts=["testserver"],
                 mcp_owner="nha")
@@ -19,8 +19,8 @@ def _check(c):
 
 
 def test_healthz_web_app(tmp_path, monkeypatch):
-    from health_finwealth import ledger
-    from health_finwealth.web import app as appmod
+    from home_health import ledger
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with TestClient(appmod.build(Settings(**SETTINGS)), base_url="http://testserver") as c:  # 'with' = lifespan MCP 1 lần

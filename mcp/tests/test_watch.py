@@ -5,10 +5,10 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import ledger
-from health_finwealth.web import dashboard, watch
-from health_finwealth.labvalues import number
-from health_finwealth.web.health_view import member_view
+from home_health import ledger
+from home_health.web import dashboard, watch
+from home_health.labvalues import number
+from home_health.web.health_view import member_view
 
 TODAY = date(2026, 11, 18)
 
@@ -156,7 +156,7 @@ def test_home_puts_people_needing_attention_first_with_fixed_colors(tmp_path, mo
     assert [(a["member"]["id"], a["level"], a["title"]) for a in acts] == [
         ("binh", "soon", "Ngoài ngưỡng: Đường huyết (cao, đang xấu đi)"),          # chưa có lịch tái khám → hỏi bác sĩ
         ("tania", "later", "Đo lại: Huyết áp")]                                     # ngoài ngưỡng từ 2018 → đo lại
-    from health_finwealth.web.app import templates
+    from home_health.web.app import templates
     html = templates.get_template("tracking.html").render(widgets=items[:1], members=MEMBERS, user="nha_a", path="/theo-doi")
     home = templates.get_template("home.html").render(widgets=items[1:], members=MEMBERS, open_claims=[], drafts=[],
                                                       edit=False, user="nha_a", path="/")
@@ -188,9 +188,9 @@ def test_flagged_labs_outside_key_metrics_go_first_and_change_status():
 
 
 def test_same_panel_tests_are_grouped_everywhere_on_member_status():
-    from health_finwealth.web import watch
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.panels import panel_of
+    from home_health.web import watch
+    from home_health.web.app import templates
+    from home_health.web.panels import panel_of
 
     def tile(key, label, level, kind="key", name=None, date="2026-06-13"):
         return {"key": key, "label": label, "level": level, "kind": kind, "value": "1", "date": date, "stale": False,

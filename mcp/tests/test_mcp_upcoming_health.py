@@ -5,11 +5,11 @@ import asyncio
 import json
 from datetime import date, timedelta
 
-from health_finwealth import ledger
-from health_finwealth.config import Settings
-from health_finwealth.server import build_server
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
+from home_health import ledger
+from home_health.config import Settings
+from home_health.server import build_server
+from home_health.store import users
+from home_health.store.local import LocalStore
 
 
 def run(coro):

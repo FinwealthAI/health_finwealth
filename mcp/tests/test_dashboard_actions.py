@@ -5,11 +5,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from health_finwealth import conditions
-from health_finwealth.vn_import.schema import ExtractedDocument, Immunization, PatientOnDocument
-from health_finwealth.vn_import.tidy import tidy
-from health_finwealth.web import actions, reminders, watch
-from health_finwealth.web.health_view import followups, member_view, vaccines_due
+from home_health import conditions
+from home_health.vn_import.schema import ExtractedDocument, Immunization, PatientOnDocument
+from home_health.vn_import.tidy import tidy
+from home_health.web import actions, reminders, watch
+from home_health.web.health_view import followups, member_view, vaccines_due
 from tests.test_viewer_access import family  # noqa: F401 — fixture kho cả nhà
 
 TODAY = date(2026, 11, 18)
@@ -221,13 +221,13 @@ def test_followups_calendar_has_place_reason_and_two_alarms():
                                     "sid": "s1", "rid": "a/1"}])
     assert "DTSTART;TZID=Asia/Ho_Chi_Minh:20261126T080000" in cal and "LOCATION:BV Bạch Mai" in cal
     assert "SUMMARY:Tái khám (Bình): BV Bạch Mai" in cal and "Khám lại: Tăng huyết áp" in cal
-    assert cal.count("BEGIN:VALARM") == 2 and "TRIGGER:-P1D" in cal and "UID:hf-taikham-s1-a1@health-finwealth" in cal
+    assert cal.count("BEGIN:VALARM") == 2 and "TRIGGER:-P1D" in cal and "UID:hf-taikham-s1-a1@home-health" in cal
     assert all(len(line.encode()) <= 75 for line in cal.split("\r\n"))
 
 
 def test_viewer_calendar_has_only_granted_people(family):
     from tests.test_viewer_access import FAMILY, app, bundle, login, make_viewer, run
-    from health_finwealth.store.local import LocalStore
+    from home_health.store.local import LocalStore
     day = (date.today() + timedelta(days=10)).isoformat()
     for key, place in (("ong_noi", "BV Nội"), ("ong_ngoai", "BV Ngoại")):
         name, birth = FAMILY[key]
@@ -299,8 +299,8 @@ def test_two_slips_of_one_visit_with_the_same_appointment_show_once():
 
 
 def test_skip_store_groups_one_tap_and_rejects_foreign_keys(family):
-    from health_finwealth import ledger
-    from health_finwealth.web import actions as acts_mod
+    from home_health import ledger
+    from home_health.web import actions as acts_mod
     members = [{"id": "binh", "name": "Nguyễn Văn Bình"}, {"id": "lan", "name": "Trần Thị Lan"}]
     with ledger.connect() as conn:
         acts_mod.skip(conn, "nha", "binh", ["dinh-ky:hbv:2025-06-01", "dinh-ky:tha:2026-10-01"], "Khám định kỳ: Viêm gan B, THA")
@@ -320,8 +320,8 @@ def test_skip_store_groups_one_tap_and_rejects_foreign_keys(family):
 
 def test_skip_button_hides_the_visit_on_web_for_owner_and_viewers_and_undo_brings_it_back(family):
     from tests.test_viewer_access import FAMILY, app, bundle, login, make_viewer, run
-    from health_finwealth.store.local import LocalStore
-    from health_finwealth.web.health_view import visit_skip_key
+    from home_health.store.local import LocalStore
+    from home_health.web.health_view import visit_skip_key
     day = (date.today() - timedelta(days=10)).isoformat()
     name, birth = FAMILY["ong_noi"]
     ref = {"reference": "urn:uuid:ong_noi"}

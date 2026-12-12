@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from health_finwealth import analyte_about as B
-from health_finwealth import analytes as A
+from home_health import analyte_about as B
+from home_health import analytes as A
 
 from .test_analytes import FakeRecords, ob, row
 
@@ -52,8 +52,8 @@ def test_mcp_trend_carries_about():
 
 
 def test_web_shows_info_button_detail_paragraph_and_tile_title():
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.health_view import lab_history
+    from home_health.web.app import templates
+    from home_health.web.health_view import lab_history
     m = {"id": "m1", "name": "Bà A", "source_ids": ["s"]}
     rec = FakeRecords([row("HBsAb (Kháng thể VGSV B)", 4.35, "mIU/mL", "2026-08-08"),
                        row("HEP B S AB", 2.1, "mIU/mL", "2021-11-27"),
@@ -61,7 +61,7 @@ def test_web_shows_info_button_detail_paragraph_and_tile_title():
     labs = asyncio.run(lab_history(rec, m))
     g = next(x for x in labs if x["key"] == "hbsab")
     assert g["about"] == B.ABOUT["hbsab"]
-    from health_finwealth.web.health_view import lab_sections
+    from home_health.web.health_view import lab_sections
     html = templates.get_template("labs.html").render(m=m, labs=labs, sections=lab_sections(labs), user="u", path="/")
     assert html.count('class="about-i"') == 2 and 'data-l="Kháng thể chống virus viêm gan B' in html
     detail = templates.get_template("lab_detail.html").render(m=m, g=g, c=None, user="u", path="/")
@@ -73,8 +73,8 @@ def test_web_shows_info_button_detail_paragraph_and_tile_title():
 
 
 def test_lab_panel_page_and_card_render():
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.health_view import chart, find_panel, lab_history, lab_sections, qual_strip
+    from home_health.web.app import templates
+    from home_health.web.health_view import chart, find_panel, lab_history, lab_sections, qual_strip
     m = {"id": "m1", "name": "Bà A", "source_ids": ["s"]}
     rec = FakeRecords([row("HBsAb (Kháng thể VGSV B)", 4.35, "mIU/mL", "2026-08-08"),
                        row("HEP B S AB", 2.1, "mIU/mL", "2021-11-27"),
@@ -92,9 +92,9 @@ def test_lab_panel_page_and_card_render():
 def test_phone_gets_a_trend_chart_that_fits_the_screen():
     """Điện thoại: bản hẹp vẽ đúng cỡ (thấy trọn trục số + mọi lần đo, không cuộn ngang); nhãn số mới nhất nằm TRÊN điểm
     cuối, không chừa lề phải. Máy tính giữ bản rộng."""
-    from health_finwealth.web import charts
-    from health_finwealth.web.app import templates
-    from health_finwealth.web.health_view import chart
+    from home_health.web import charts
+    from home_health.web.app import templates
+    from home_health.web.health_view import chart
     pts = [{"date": f"2026-{m:02d}-01", "num": 120 + m, "value": f"{120 + m}/80 mmHg", "flag": False} for m in range(1, 11)]
     c = chart(pts, "90-139")
     n = c["narrow"]

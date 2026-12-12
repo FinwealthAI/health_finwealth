@@ -2,8 +2,8 @@
 khi xem ngày khác, id khi cập nhật lịch, và URL file tĩnh có phiên bản."""
 import pytest
 
-from health_finwealth import ledger
-from health_finwealth.web import practitioners, reminders
+from home_health import ledger
+from home_health.web import practitioners, reminders
 
 M = {"id": "m1", "name": "Nguyễn Văn Bình", "birth_date": "1960-03-05"}
 
@@ -63,7 +63,7 @@ def test_update_rejects_bad_end_date_and_ics_keeps_working(tmp_path):
         reminders.update(conn, rid, "a", end="2026-12-31")
         assert reminders.list_for(conn, "a")[0]["end_date"] == "2026-12-31"
         assert "BEGIN:VEVENT" in reminders.ics(reminders.list_for(conn, "a"))
-    from health_finwealth.dates import is_day
+    from home_health.dates import is_day
     assert is_day("2026-11-18") and not is_day("2026-13-01") and not is_day(None) and not is_day("2026-11-18T08:00")
 
 
@@ -123,7 +123,7 @@ def test_renaming_card_onto_another_card_is_refused(tmp_path):
 
 # ------------------------------------------------------------------ file tĩnh có phiên bản (tránh CSS cũ trong cache)
 def test_static_urls_carry_a_version():
-    from health_finwealth.web.app import static_url, templates
+    from home_health.web.app import static_url, templates
     assert static_url("app.css").startswith("/static/app.css?v=") and not static_url("app.css").endswith("v=0")
     html = templates.get_template("login.html").render(error=None, next="/", user=None, path="/dang-nhap")
     assert static_url("app.css") in html and static_url("app.js") in html

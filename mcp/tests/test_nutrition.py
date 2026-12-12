@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import ledger, nutrition
+from home_health import ledger, nutrition
 from tests.test_viewer_access import app, family, login, make_viewer  # noqa: F401 — fixture kho cả nhà
 
 TODAY = date(2026, 11, 26)
@@ -117,8 +117,8 @@ def test_web_owner_saves_periods_viewer_only_reads(family):
 
 
 def test_mcp_reads_and_writes_nutrition(family):
-    from health_finwealth.config import Settings
-    from health_finwealth.server import build_server
+    from home_health.config import Settings
+    from home_health.server import build_server
     mcp = build_server(Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha"))
 
     def call(name, **kw):

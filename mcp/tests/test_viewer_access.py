@@ -12,10 +12,10 @@ import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from health_finwealth import errors, ledger
-from health_finwealth.records import HealthRecords, visible_members
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
+from home_health import errors, ledger
+from home_health.records import HealthRecords, visible_members
+from home_health.store import users
+from home_health.store.local import LocalStore
 
 run = asyncio.run
 FAMILY = {   # khoá → (tên, ngày sinh)
@@ -56,8 +56,8 @@ def family(tmp_path, monkeypatch):
 
 
 def app():
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     return appmod.build(Settings(http_host="testserver", http_port=80, mcp_auth_token="tok",
                                  allowed_hosts=["testserver"], mcp_owner="nha"))
 
@@ -158,7 +158,7 @@ def test_viewer_sees_only_granted_people_and_cannot_change_anything(family):
 
 def test_every_page_outside_viewer_pages_is_blocked(family):
     """Chặn mặc định: trang nào chưa ghi vào VIEWER_PAGES (kể cả trang thêm sau này) đều trả 403 cho tài khoản chỉ xem."""
-    from health_finwealth.web.app import VIEWER_PAGES
+    from home_health.web.app import VIEWER_PAGES
     asgi = app()
     make_viewer(login(asgi, "nha", "matkhau-nha1"), "con", family["be"])
     con = login(asgi, "con", "matkhau-xem1")
@@ -370,7 +370,7 @@ def test_viewer_dashboard_is_built_only_from_granted_records_and_cannot_be_custo
     """Tổng quan của tài khoản chỉ xem: việc cần làm, sức khoẻ từng người được xem, uống thuốc hôm nay, lịch tái khám —
     dựng từ hồ sơ của họ. Lịch thuốc là của chủ kho nhưng chỉ của người được xem; không có bồi thường / phiếu chưa lưu /
     đặt nhắc (sổ của chủ kho), không tuỳ chỉnh."""
-    from health_finwealth.web import dashboard, reminders
+    from home_health.web import dashboard, reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
     make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
@@ -409,7 +409,7 @@ def test_viewer_ticks_doses_of_granted_people_only_and_cannot_edit_schedules(fam
     .ics cũng vậy. Thao tác ghi DUY NHẤT: đánh dấu "đã uống" cho người được xem (chủ kho thấy ngay); liều của người khác
     hay lịch không gắn người → "không tìm thấy"; không sửa / dừng / xoá / lập lịch."""
     from datetime import date
-    from health_finwealth.web import reminders
+    from home_health.web import reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
     make_viewer(admin, "ongba_noi", family["ong_noi"], family["ba_noi"])
@@ -452,7 +452,7 @@ def test_viewer_ticks_doses_of_granted_people_only_and_cannot_edit_schedules(fam
 def test_every_sub_page_has_a_clear_back_button(family):
     """Trên app cài màn hình chính không có nút Back của trình duyệt: trang con nào cũng có nút "Quay lại" trên thanh
     trên cùng (về trang vừa xem, mở thẳng link thì về trang cha); 4 tab chính thì không."""
-    from health_finwealth.web.app import back_of
+    from home_health.web.app import back_of
     mid = family["ong_noi"]["id"]
     assert back_of(f"/thanh-vien/{mid}") == "/theo-doi"
     assert back_of(f"/thanh-vien/{mid}/xet-nghiem/14749-6") == f"/thanh-vien/{mid}/xet-nghiem"
@@ -479,7 +479,7 @@ def test_calendar_download_opens_inline_and_explains_when_there_is_nothing_to_ad
     """iPhone (app cài màn hình chính) báo "Safari không thể tải tệp này về" với file lịch rỗng / tải dạng attachment:
     không có lịch nhắc đang chạy → không hiện nút, mở link thì có trang giải thích; có lịch → file mở tại chỗ (inline)."""
     from datetime import date
-    from health_finwealth.web import reminders
+    from home_health.web import reminders
     asgi = app()
     admin = login(asgi, "nha", "matkhau-nha1")
     page = admin.get("/nhac-thuoc").text

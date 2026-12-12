@@ -9,8 +9,8 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.datastructures import FormData
 
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.web import forms
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.web import forms
 
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 IMM = {"vaccine": "Bexsero", "disease": "Não mô cầu B", "date": "2026-03-10", "dose": "Mũi 3", "dose_ml": "0,5",
@@ -93,11 +93,11 @@ class _Form(HTMLParser):
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    from health_finwealth import ledger
-    from health_finwealth.config import Settings
-    from health_finwealth.store import users
-    from health_finwealth.vn_import import extract_local, importer
-    from health_finwealth.web import app as appmod
+    from home_health import ledger
+    from home_health.config import Settings
+    from home_health.store import users
+    from home_health.vn_import import extract_local, importer
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "t.db")
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     monkeypatch.delenv("HF_DB_KEY", raising=False)

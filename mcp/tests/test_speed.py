@@ -7,10 +7,10 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import errors, ledger
-from health_finwealth.records import HealthRecords
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
+from home_health import errors, ledger
+from home_health.records import HealthRecords
+from home_health.store import users
+from home_health.store.local import LocalStore
 
 sqlcipher = pytest.importorskip("sqlcipher3")
 
@@ -88,8 +88,8 @@ def test_one_query_per_record_type_for_a_person_with_many_imports(tmp_path, monk
 
 
 def test_pages_are_gzipped_and_versioned_static_files_cached_for_good(tmp_path, monkeypatch):
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with ledger.connect() as conn:
@@ -109,7 +109,7 @@ def test_pages_are_gzipped_and_versioned_static_files_cached_for_good(tmp_path, 
 # ------------------------------------------------------------------ bản nhẹ: danh sách không giải mã ảnh / PDF phiếu
 import base64  # noqa: E402
 
-from health_finwealth.lite import MIN_DATA, STRIPPED, lite_json  # noqa: E402
+from home_health.lite import MIN_DATA, STRIPPED, lite_json  # noqa: E402
 
 PHOTO = bytes(range(256)) * 40                                                  # ~10 KB "ảnh phiếu"
 
@@ -140,8 +140,8 @@ def test_lite_json_strips_only_big_embedded_files():
 
 @pytest.fixture
 def web(tmp_path, monkeypatch):
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with ledger.connect() as conn:
@@ -198,7 +198,7 @@ def test_existing_database_gets_lite_copies_once(tmp_path, monkeypatch):
 def test_memoized_lab_identification_gives_exactly_the_direct_result():
     """Ghi nhớ phép nhận diện tên xét nghiệm (trang Tổng quan gọi ~15.000 lần cho vài trăm tên): kết quả phải y hệt
     tính trực tiếp, kể cả các ca phụ thuộc đơn vị / chữ kết quả / ghi chú mẫu bệnh phẩm."""
-    from health_finwealth import analytes
+    from home_health import analytes
     samples = [
         {"name": "Glucose", "value": {"value": 6.1, "unit": "mmol/L"}},
         {"name": "Glucose", "value": "Âm tính"},                                 # que thử nước tiểu

@@ -6,12 +6,12 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import ledger, sealed
-from health_finwealth.errors import DatabaseLocked
-from health_finwealth.store import __main__ as store
-from health_finwealth.store import users
-from health_finwealth.vn_import import importer
-from health_finwealth.vn_import.schema import ExtractedDocument, PatientOnDocument
+from home_health import ledger, sealed
+from home_health.errors import DatabaseLocked
+from home_health.store import __main__ as store
+from home_health.store import users
+from home_health.vn_import import importer
+from home_health.vn_import.schema import ExtractedDocument, PatientOnDocument
 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")

@@ -4,10 +4,10 @@ phiếu tiêm chủng không còn hiện thành "Tái khám". Dữ liệu mẫu:
 import asyncio
 from datetime import date
 
-from health_finwealth.records import HealthRecords
-from health_finwealth.store.local import LocalStore
-from health_finwealth.web import actions, reminders, vaccines, watch
-from health_finwealth.web.health_view import followups, member_view
+from home_health.records import HealthRecords
+from home_health.store.local import LocalStore
+from home_health.web import actions, reminders, vaccines, watch
+from home_health.web.health_view import followups, member_view
 from tests.test_dashboard_actions import FakeRecords, row
 from tests.test_viewer_access import app, bundle, family, login, make_viewer  # noqa: F401 — fixture kho cả nhà
 
@@ -30,7 +30,7 @@ def visit(rid, day, sid, kind, facility, reason=None, conclusion=None):
     if reason:
         raw["reasonCode"] = [{"text": reason}]
     if conclusion:
-        raw["extension"] = [{"url": "urn:health-finwealth:encounter:conclusion", "valueString": conclusion}]
+        raw["extension"] = [{"url": "urn:home-health:encounter:conclusion", "valueString": conclusion}]
     return row("Encounter", rid, raw, day, sid)
 
 

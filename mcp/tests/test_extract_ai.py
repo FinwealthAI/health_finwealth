@@ -6,9 +6,9 @@ import shutil
 import httpx
 import pytest
 
-from health_finwealth.vn_import.schema import ExtractedDocument
+from home_health.vn_import.schema import ExtractedDocument
 
-from health_finwealth.vn_import import extract_ai, extract_openrouter as orx
+from home_health.vn_import import extract_ai, extract_openrouter as orx
 
 DOC_JSON = {"document_kind": "xet_nghiem", "document_date": "2026-11-12",
             "patient": {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"},
@@ -147,12 +147,12 @@ def test_manual_draft_can_be_read_by_ai_from_review_page(keys, tmp_path, monkeyp
     với AI người dùng chọn; AI lỗi lúc tải lên thì ảnh vẫn được giữ trong bản nháp."""
     from starlette.testclient import TestClient
 
-    from health_finwealth import ledger
-    from health_finwealth.config import Settings
-    from health_finwealth.store import users
-    from health_finwealth.vn_import import extract_local, importer
-    from health_finwealth.vn_import.schema import ExtractedDocument, PatientOnDocument
-    from health_finwealth.web import app as appmod
+    from home_health import ledger
+    from home_health.config import Settings
+    from home_health.store import users
+    from home_health.vn_import import extract_local, importer
+    from home_health.vn_import.schema import ExtractedDocument, PatientOnDocument
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "t.db")
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
@@ -233,7 +233,7 @@ def test_manual_draft_can_be_read_by_ai_from_review_page(keys, tmp_path, monkeyp
 
 
 def test_provider_options_and_default_choice(keys, monkeypatch):
-    from health_finwealth.vn_import import extract_local
+    from home_health.vn_import import extract_local
     monkeypatch.setattr(extract_local, "probe", lambda *a, **k: (False, "", "LM Studio chưa chạy"))
     keys.setenv("OPENROUTER_API_KEY", "k")
     opts = extract_ai.providers()
@@ -253,8 +253,8 @@ def test_provider_options_and_default_choice(keys, monkeypatch):
 
 
 # ------------------------------------------------------------------ model trên máy (LM Studio) + làm sạch định dạng
-from health_finwealth.vn_import import extract_local, tidy as tidy_mod  # noqa: E402
-from health_finwealth.vn_import.schema import ExtractedDocument  # noqa: E402
+from home_health.vn_import import extract_local, tidy as tidy_mod  # noqa: E402
+from home_health.vn_import.schema import ExtractedDocument  # noqa: E402
 
 
 def test_tidy_vietnamese_dates_and_flags_stuck_to_values():
@@ -273,7 +273,7 @@ def test_tidy_vietnamese_dates_and_flags_stuck_to_values():
 
 
 def test_vietnamese_birth_date_no_longer_blocks_as_wrong_member(tmp_path, monkeypatch):
-    from health_finwealth.vn_import import importer
+    from home_health.vn_import import importer
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     doc = ExtractedDocument.model_validate({"document_kind": "xet_nghiem", "document_date": "03/11/2026",
                                             "patient": {"name": "TRAN TÂN BINH", "birth_date": "21/04/1961"},

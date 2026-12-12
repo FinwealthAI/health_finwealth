@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import compact
-from health_finwealth.records import MemberNotFound, build_members, resolve_member
+from home_health import compact
+from home_health.records import MemberNotFound, build_members, resolve_member
 
 
 def _patient(source_id, name_text=None, given=None, family=None, birth="1960-03-05", gender="male"):

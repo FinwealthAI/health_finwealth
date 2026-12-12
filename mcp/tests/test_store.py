@@ -6,10 +6,10 @@ import time
 
 import pytest
 
-from health_finwealth import errors, ledger
-from health_finwealth.records import HealthRecords
-from health_finwealth.store import fhir_index, users
-from health_finwealth.store.local import LocalStore, StoreError
+from home_health import errors, ledger
+from home_health.records import HealthRecords
+from home_health.store import fhir_index, users
+from home_health.store.local import LocalStore, StoreError
 
 run = asyncio.run
 
@@ -157,8 +157,8 @@ def test_password_hashing_and_validation(db):
 
 # ------------------------------------------------------------------ dùng cho nghiệp vụ hiện có
 def test_health_records_and_import_commit_on_local_store(db, tmp_path, monkeypatch):
-    from health_finwealth.vn_import import importer
-    from health_finwealth.vn_import.schema import ExtractedDocument
+    from home_health.vn_import import importer
+    from home_health.vn_import.schema import ExtractedDocument
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     store = LocalStore("nha_a")
     doc = ExtractedDocument.model_validate({
@@ -211,9 +211,9 @@ def test_encrypted_db_needs_the_right_key(tmp_path, monkeypatch):
 def test_web_app_end_to_end_on_local_store(db, tmp_path, monkeypatch):
     from starlette.testclient import TestClient
 
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod, auth
-    from health_finwealth.vn_import import importer
+    from home_health.config import Settings
+    from home_health.web import app as appmod, auth
+    from home_health.vn_import import importer
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="tok", allowed_hosts=["testserver"], mcp_owner="nha_a")
     enc = {"resourceType": "Encounter", "id": "e1", "period": {"start": "2026-11-12"}, "serviceProvider": {"display": "BV A"},

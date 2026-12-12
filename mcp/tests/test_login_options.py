@@ -8,17 +8,17 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import ledger
-from health_finwealth.store import users
-from health_finwealth.web import auth
+from home_health import ledger
+from home_health.store import users
+from home_health.web import auth
 
 PASSWORD = "matkhau-dung1"
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with ledger.connect() as conn:

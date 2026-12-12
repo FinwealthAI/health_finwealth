@@ -6,9 +6,9 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from health_finwealth import ledger
+from home_health import ledger
 
-STATIC = Path(__file__).resolve().parents[1] / "health_finwealth" / "web" / "static"
+STATIC = Path(__file__).resolve().parents[1] / "home_health" / "web" / "static"
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -41,8 +41,8 @@ def test_service_worker_served_at_root_and_never_stores_records(tmp_path, monkey
     # và nhận lại đúng response đang tải (PENDING) — máy chủ không phải dựng trang hai lần
     assert "Đang tải…" in sw and "location.reload()" in sw and "PENDING.get(req.url)" in sw
     assert "Tailscale" in sw.split("const LOADING")[1]                         # chờ lâu → gợi ý kiểm tra Tailscale
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     c = TestClient(appmod.build(Settings(http_host="testserver", http_port=80, mcp_auth_token="t",
@@ -60,9 +60,9 @@ def test_phone_tab_bar_keeps_daily_items_and_moves_import_and_claims_into_more(t
     """Thanh tab dưới (điện thoại / app cài): Tổng quan, Theo dõi, Uống thuốc, Khác. Nhập hồ sơ + Bồi thường vào trang
     Khác; đang ở các trang đó thì sáng tab Khác. Máy tính (thanh trên) vẫn đủ mục."""
     import re
-    from health_finwealth.config import Settings
-    from health_finwealth.store import users
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.store import users
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with ledger.connect() as conn:

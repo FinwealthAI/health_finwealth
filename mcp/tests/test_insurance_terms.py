@@ -5,12 +5,12 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import finwealth
-from health_finwealth.config import Settings
-from health_finwealth.server import build_server
+from home_health import homewallet
+from home_health.config import Settings
+from home_health.server import build_server
 from tests.test_mcp_privacy import _call, _tool_names, pii_family  # noqa: F401
 
-# Đúng tên cột Finwealth (WalletUIClone/db.js)
+# Đúng tên cột Home Wallet (WalletUIClone/db.js)
 SCHEMA = """
 CREATE TABLE insurance_contracts (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, insurer TEXT, policy_no TEXT, policyholder TEXT,
   insured TEXT, insured_birth TEXT, beneficiary TEXT, start_date TEXT, end_date TEXT, status TEXT, sum_assured REAL,
@@ -53,7 +53,7 @@ def fw_db(tmp_path, monkeypatch, request):
     conn.commit()
     conn.close()
     serve(monkeypatch, request, lambda: export_of(path, CFG["socialInsurance"]))
-    monkeypatch.delenv("FINWEALTH_OWNER", raising=False)
+    monkeypatch.delenv("WALLET_OWNER", raising=False)
     monkeypatch.delenv("MCP_OWNER", raising=False)
     return path
 
@@ -63,8 +63,8 @@ def _server(**kw):
 
 
 def test_policy_year_and_pool_remaining(fw_db):
-    assert finwealth.policy_year("2024-02-29", None, "2025-03-01") == {"from": "2025-02-28", "to": "2026-02-27"}
-    benefits = {b["benefit_id"]: b for b in finwealth.read_terms(date(2026, 1, 15))["contracts"][0]["benefits"]}
+    assert homewallet.policy_year("2024-02-29", None, "2025-03-01") == {"from": "2025-02-28", "to": "2026-02-27"}
+    benefits = {b["benefit_id"]: b for b in homewallet.read_terms(date(2026, 1, 15))["contracts"][0]["benefits"]}
     # chỉ hồ sơ được duyệt trong năm hợp đồng này mới trừ; hạn mức chung ghìm hạn mức riêng
     assert benefits[1]["remaining"] == 6_000_000
     assert benefits[2]["remaining"] == 8_000_000 and benefits[2]["available"] == 6_000_000
@@ -122,7 +122,7 @@ def test_social_insurance_matches_by_birth_and_hides_birth(pii_family, fw_db):
     conn.commit()
     conn.close()
 
-    res = finwealth.read_social(date(2026, 12, 1))["people"][0]["result"]
+    res = homewallet.read_social(date(2026, 12, 1))["people"][0]["result"]
     assert res["paid"]["years"] == 16 and res["conditions"]["age"]["retire_day"] == "2047-04-12"
     assert res["contribution_now"]["base"] == 46_800_000                        # trần 20 × lương cơ sở
     assert res["pension_estimate"]["start"] == "2047-05-01" and res["pension_estimate"]["rate"] == 0.75

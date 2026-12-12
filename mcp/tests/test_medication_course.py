@@ -5,13 +5,13 @@ sau. Dữ liệu ở đây là người GIẢ."""
 import asyncio
 from datetime import date
 
-from health_finwealth import compact, dosage
-from health_finwealth.records import HealthRecords
-from health_finwealth.vn_import.fhir import build_bundle
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.validate import normalize
-from health_finwealth.web import fhir_view
-from health_finwealth.web.health_view import member_view
+from home_health import compact, dosage
+from home_health.records import HealthRecords
+from home_health.vn_import.fhir import build_bundle
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.vn_import.validate import normalize
+from home_health.web import fhir_view
+from home_health.web.health_view import member_view
 
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 

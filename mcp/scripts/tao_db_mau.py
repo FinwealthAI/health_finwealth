@@ -12,7 +12,7 @@ Kết quả trong thư mục đích:
 
 App chỉ lấy dữ liệu Ví qua MCP, không mở file của Ví. Muốn trang Bồi thường / get_insurance_terms / get_social_insurance
 có số khi chạy thử, bật MCP Ví giả ở terminal khác: `python3 scripts/vi_mcp_mau.py <thư mục>/vi-mau.json` (env.sh đã trỏ
-FINWEALTH_MCP_URL / FINWEALTH_MCP_TOKEN vào nó).
+WALLET_MCP_URL / WALLET_MCP_TOKEN vào nó).
 
 Một hộ (tài khoản quản trị `nha_mau`, tài khoản chỉ xem `xem_mau` thấy mẹ và con), bốn người bịa: bố, mẹ, con nhỏ, bà.
 Phiếu khám / xét nghiệm có chỉ số (2 lần đo để có xu hướng), đơn thuốc + lịch nhắc uống, tiêm chủng (có hẹn mũi sau),
@@ -74,7 +74,7 @@ def _prepare_env(out: Path) -> None:
     os.environ["LEDGER_DB"] = str(out / "family.db")
     os.environ["IMPORT_DRAFT_DIR"] = str(out / "drafts")
     os.environ["HF_DB_KEY"] = ""            # SQLite thường như test (DB thật dùng SQLCipher)
-    os.environ.pop("FINWEALTH_OWNER", None)
+    os.environ.pop("WALLET_OWNER", None)
     os.environ["MCP_OWNER"] = ADMIN
     sys.path.insert(0, str(MCP_DIR))
 
@@ -93,10 +93,10 @@ def _determinism(seed: int) -> None:
         clock["t"] += timedelta(seconds=1)
         return clock["t"].isoformat(timespec="seconds")
 
-    from health_finwealth import dates
+    from home_health import dates
     original = dates.now_iso
     for mod in list(sys.modules.values()):
-        if getattr(mod, "__name__", "").startswith("health_finwealth") and getattr(mod, "now_iso", None) is original:
+        if getattr(mod, "__name__", "").startswith("home_health") and getattr(mod, "now_iso", None) is original:
             mod.now_iso = now_iso
 
 
@@ -226,7 +226,7 @@ def _vi_export(path: Path) -> None:
     """Dựng bảng Ví giả trong bộ nhớ rồi ghi đúng định dạng get_health_insurance_data ra vi-mau.json."""
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    _finwealth_tables(conn)
+    _homewallet_tables(conn)
     data = {key: [dict(r) for r in conn.execute(sql)] for key, sql in VI_EXPORT_SQL.items()}
     data["claim_nos"] = [r[0] for r in conn.execute("SELECT claim_no FROM insurance_claims WHERE claim_no <> ''")]
     data["social_config"] = HEALTH_CONFIG["socialInsurance"]
@@ -234,8 +234,8 @@ def _vi_export(path: Path) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def _finwealth_tables(conn: sqlite3.Connection) -> None:
-    """Bảng/cột Ví giả tối thiểu (đủ cho healthExport) — như tests/test_finwealth_costs.py và tests/test_insurance_terms.py."""
+def _homewallet_tables(conn: sqlite3.Connection) -> None:
+    """Bảng/cột Ví giả tối thiểu (đủ cho healthExport) — như tests/test_homewallet_costs.py và tests/test_insurance_terms.py."""
     conn.executescript("""
     CREATE TABLE insurance_contracts (id INTEGER PRIMARY KEY, profile_id TEXT, kind TEXT, name TEXT, insurer TEXT,
       policy_no TEXT, policyholder TEXT, insured TEXT, insured_birth TEXT, beneficiary TEXT, start_date TEXT, end_date TEXT,
@@ -283,7 +283,7 @@ def _finwealth_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-HEALTH_CONFIG = {"socialInsurance": {   # tham số giả (cùng dạng health-config.json của Finwealth), không phải số luật
+HEALTH_CONFIG = {"socialInsurance": {   # tham số giả (cùng dạng health-config.json của Home Wallet), không phải số luật
     "checkedAt": "2026-11-01", "retirementAge": {"male": 62, "female": 60}, "minYears": 15, "pensionStartsNextMonth": True,
     "maxRate": 0.75, "roadmapCompleteBirth": {"male": "1966-10", "female": "1975-05"},
     "pensionRate": {"male": {"points": [[15, 0.40], [20, 0.45]], "perYearAfter": 0.02},
@@ -296,13 +296,13 @@ HEALTH_CONFIG = {"socialInsurance": {   # tham số giả (cùng dạng health-c
 
 
 async def _seed(out: Path) -> dict:
-    from health_finwealth import ledger, nutrition
-    from health_finwealth.records import HealthRecords
-    from health_finwealth.store import users
-    from health_finwealth.store.local import LocalStore
-    from health_finwealth.vn_import import importer
-    from health_finwealth.vn_import.schema import ExtractedDocument
-    from health_finwealth.web import reminders
+    from home_health import ledger, nutrition
+    from home_health.records import HealthRecords
+    from home_health.store import users
+    from home_health.store.local import LocalStore
+    from home_health.vn_import import importer
+    from home_health.vn_import.schema import ExtractedDocument
+    from home_health.web import reminders
 
     assert ledger.DB_PATH == out / "family.db" and importer.DRAFT_DIR == out / "drafts"
     with ledger.connect() as conn:
@@ -376,20 +376,20 @@ async def _seed(out: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description="Tạo bộ dữ liệu mẫu (bịa) cho Health Finwealth.")
+    ap = argparse.ArgumentParser(description="Tạo bộ dữ liệu mẫu (bịa) cho Home Health.")
     ap.add_argument("--out", help="thư mục đích (rỗng / chưa có); mặc định thư mục tạm mới")
     ap.add_argument("--seed", type=int, default=20261201, help="seed cố định cho id / dấu thời gian")
     args = ap.parse_args(argv)
     out = _check_out(Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="hf-mau-")))
     _prepare_env(out)
-    import health_finwealth.vn_import.importer  # noqa: F401  (nạp module trước khi vá now_iso)
-    import health_finwealth.web.reminders  # noqa: F401
-    import health_finwealth.nutrition  # noqa: F401
+    import home_health.vn_import.importer  # noqa: F401  (nạp module trước khi vá now_iso)
+    import home_health.web.reminders  # noqa: F401
+    import home_health.nutrition  # noqa: F401
     _determinism(args.seed)
     _vi_export(out / "vi-mau.json")
     info = asyncio.run(_seed(out))
     env_lines = [f"LEDGER_DB={out / 'family.db'}", f"IMPORT_DRAFT_DIR={out / 'drafts'}",
-                 f"FINWEALTH_MCP_URL=http://127.0.0.1:{VI_MAU_PORT}/mcp", f"FINWEALTH_MCP_TOKEN={VI_MAU_TOKEN}",
+                 f"WALLET_MCP_URL=http://127.0.0.1:{VI_MAU_PORT}/mcp", f"WALLET_MCP_TOKEN={VI_MAU_TOKEN}",
                  "HF_DB_KEY=", f"MCP_OWNER={ADMIN}", f"MCP_AUTH_TOKEN={FULL_TOKEN}", f"MCP_READ_TOKEN={READ_TOKEN}",
                  "MCP_HOST=127.0.0.1", "MCP_PORT=8799", "MCP_PRIVACY_MODE=strict"]
     (out / "env.sh").write_text("\n".join(env_lines) + "\n", encoding="utf-8")

@@ -6,12 +6,12 @@ from datetime import date
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import ledger
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore, StoreError
-from health_finwealth.vn_import.fhir import build_bundle
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.validate import normalize
+from home_health import ledger
+from home_health.store import users
+from home_health.store.local import LocalStore, StoreError
+from home_health.vn_import.fhir import build_bundle
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.vn_import.validate import normalize
 
 run = asyncio.run
 TODAY = date(2026, 12, 9)
@@ -105,8 +105,8 @@ def test_rejects_bad_future_foreign_and_non_import_sources(db):
 
 
 def test_web_edit_date_from_saved_list(db):
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     _, sid = _import(day=None)
     c = TestClient(appmod.build(Settings(http_host="testserver", http_port=80, mcp_auth_token="t",
                                          allowed_hosts=["testserver"])), base_url="http://testserver")

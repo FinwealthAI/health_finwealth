@@ -5,14 +5,14 @@ import time
 
 import pytest
 
-from health_finwealth import ledger, names
-from health_finwealth.records import HealthRecords
-from health_finwealth.store import fhir_index, users
-from health_finwealth.store.local import LocalStore, StoreError
-from health_finwealth.vn_import import importer
-from health_finwealth.web import practitioners, reminders, watch
-from health_finwealth.labvalues import number, parse_range
-from health_finwealth.web.health_view import is_flagged
+from home_health import ledger, names
+from home_health.records import HealthRecords
+from home_health.store import fhir_index, users
+from home_health.store.local import LocalStore, StoreError
+from home_health.vn_import import importer
+from home_health.web import practitioners, reminders, watch
+from home_health.labvalues import number, parse_range
+from home_health.web.health_view import is_flagged
 
 run = asyncio.run
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -99,7 +99,7 @@ def test_b16_vietnamese_names_family_first_western_given_first():
 
 
 def test_b4_duplicate_file_warning_is_per_account(db, tmp_path):
-    from health_finwealth.vn_import.schema import ExtractedDocument, PatientOnDocument
+    from home_health.vn_import.schema import ExtractedDocument, PatientOnDocument
     img = tmp_path / "lab.png"
     img.write_bytes(PNG)
     importer._ensure_dir()
@@ -131,7 +131,7 @@ def test_b6_import_only_accepts_real_images_and_pdfs(tmp_path):
 
 
 def test_b11_password_change_ends_sessions(db):
-    from health_finwealth.web import auth
+    from home_health.web import auth
     with ledger.connect() as conn:
         users.create(conn, "nha_a", "matkhau-a1")
     sid, _ = auth._new_session("nha_a")
@@ -173,8 +173,8 @@ def test_web_security_fixes_end_to_end(db):
     """B5 tệp bản nháp chạy được script, B8 chuyển hướng mở, B11 phiên của tài khoản đã xoá, chọn 'none' trên trang soát."""
     from starlette.testclient import TestClient
 
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod, auth
+    from home_health.config import Settings
+    from home_health.web import app as appmod, auth
     with ledger.connect() as conn:
         users.create(conn, "nha_a", "matkhau-a1", role="admin")
         cid = _claim_for(conn, "nha_a")["claim_id"]
@@ -199,7 +199,7 @@ def test_web_security_fixes_end_to_end(db):
                                            "patient.birth_date": "1961-04-21", "patient.gender": "female"},
                follow_redirects=False)
     assert r.status_code in (200, 303), r.text[:300]
-    from health_finwealth.vn_import import importer as _imp
+    from home_health.vn_import import importer as _imp
     d = _imp.load_draft(did, "nha_a")
     assert d["member"]["name"] == "Trần Thị Mai" and d["member"]["birth_date"] == "1961-04-21"
     assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong" and "KHÁC" in w["message"]]
@@ -216,8 +216,8 @@ def test_user_changes_own_password(db):
     """Tự đổi mật khẩu: phải đúng mật khẩu cũ; đổi xong thiết bị khác bị đăng xuất, trình duyệt này vẫn đăng nhập."""
     from starlette.testclient import TestClient
 
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     with ledger.connect() as conn:
         users.create(conn, "nha_b", "matkhau-cu1")
     settings = Settings(http_host="testserver", http_port=80,
@@ -266,8 +266,8 @@ def test_save_uploads_validates_before_writing(db):
 def test_mcp_prepare_import_accepts_uploaded_files(db):
     import base64
 
-    from health_finwealth.config import Settings
-    from health_finwealth.server import build_server
+    from home_health.config import Settings
+    from home_health.server import build_server
     with ledger.connect() as conn:
         users.create(conn, "nha_c", "matkhau-c1")
     mcp = build_server(Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha_c"))
@@ -298,8 +298,8 @@ def test_mcp_http_accepts_request_larger_than_4mib(db):
 
     from starlette.testclient import TestClient
 
-    from health_finwealth.config import Settings
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.web import app as appmod
     with ledger.connect() as conn:
         users.create(conn, "nha_d", "matkhau-d1")
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="t", allowed_hosts=["testserver"], mcp_owner="nha_d")

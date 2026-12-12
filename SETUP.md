@@ -1,10 +1,10 @@
-# Cài health_finwealth từ đầu
+# Cài home-health từ đầu
 
 Đi từ lúc clone code đến lúc chạy được, kèm cách nối với 3 dự án còn lại. Chi tiết kỹ thuật (sao lưu, đổi khoá, app
 điện thoại, AI đọc phiếu, bảo mật) ở [mcp/README.md](mcp/README.md). Cài cả hệ 4 dự án theo đúng thứ tự thì xem
 `docs/SYSTEM.md` trong repo central-brain.
 
-health_finwealth chạy **một tiến trình Python**: giao diện web và MCP cùng một cổng (mặc định `8765`, MCP ở `/mcp`).
+home-health chạy **một tiến trình Python**: giao diện web và MCP cùng một cổng (mặc định `8765`, MCP ở `/mcp`).
 Nó đọc bảo hiểm từ ví (home-wallet) qua MCP của ví, và mở MCP của mình cho central-brain.
 
 ## 0. Cần gì
@@ -22,8 +22,8 @@ Không cần Docker.
 
 ```bash
 mkdir -p ~/workspace && cd ~/workspace
-git clone https://github.com/FinwealthAI/health_finwealth.git
-cd health_finwealth
+git clone https://github.com/<your-org>/home_health.git
+cd home-health
 ```
 
 Nhánh có tách phần cấu hình cá nhân đang là `tach-cau-hinh-ca-nhan`. Chưa gộp vào `main` thì thêm `-b tach-cau-hinh-ca-nhan`
@@ -47,8 +47,8 @@ Sinh mỗi bí mật bằng `openssl rand -hex 32` (mỗi lần một giá trị
 | `MCP_OWNER` | tên tài khoản quản trị bạn tạo ở mục 4 |
 | `MCP_HOST`, `MCP_PORT` | `127.0.0.1` (hoặc IP Tailscale) và `8765` |
 | `MCP_ALLOWED_HOSTS` | khi mở trên IP Tailscale: `<IP>:8765,<tên máy>:8765` |
-| `FINWEALTH_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
-| `FINWEALTH_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
+| `WALLET_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
+| `WALLET_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `LOCAL_LLM_*` | AI đọc phiếu, tuỳ chọn |
 
 ## 3. Thử nhanh bằng dữ liệu mẫu (không cần tài khoản, không cần ví thật)
@@ -59,7 +59,7 @@ Dữ liệu bịa, SQLite thường, không đụng `mcp/data/`. Làm sau bướ
 cd mcp
 .venv/bin/python scripts/tao_db_mau.py --out /tmp/hf-mau                 # thư mục chưa có hoặc rỗng
 .venv/bin/python scripts/vi_mcp_mau.py /tmp/hf-mau/vi-mau.json &          # MCP ví giả, cổng 8792
-(set -a; . /tmp/hf-mau/env.sh; set +a; .venv/bin/python -m health_finwealth.web)   # cổng 8799
+(set -a; . /tmp/hf-mau/env.sh; set +a; .venv/bin/python -m home_health.web)   # cổng 8799
 ```
 
 Mở `http://127.0.0.1:8799`, đăng nhập `nha_mau` / `matkhau-mau-1` (quản trị) hoặc `xem_mau` / `matkhau-xem-1` (chỉ
@@ -78,7 +78,7 @@ Dừng: Ctrl+C, rồi `kill %1` cho MCP ví giả. Chạy test: `.venv/bin/pytho
 
 ```bash
 cd mcp
-.venv/bin/python -m health_finwealth.store user add <tên> --admin --name "Họ tên"   # tên này điền vào MCP_OWNER
+.venv/bin/python -m home_health.store user add <tên> --admin --name "Họ tên"   # tên này điền vào MCP_OWNER
 cd .. && ./start.sh                                                                # bật web + MCP nền
 ```
 
@@ -89,7 +89,7 @@ Tài khoản chỉ xem cho người nhà: tạo trong giao diện web hoặc `st
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/dang-nhap     # 200
-mcp/.venv/bin/python -m health_finwealth.store key-info                      # dấu vân tay khoá, so với bản đã cất
+mcp/.venv/bin/python -m home_health.store key-info                      # dấu vân tay khoá, so với bản đã cất
 ```
 
 Lệnh `curl … /mcp` ở mục 3 (đổi cổng thành 8765, token từ `mcp/.env`) trả về `instructions` là MCP dùng được. Trang
@@ -99,7 +99,7 @@ Bồi thường không báo lỗi đỏ về Ví là token ví đúng.
 
 | Hướng | Lấy gì | Dán vào |
 |---|---|---|
-| ví → health | trên máy ví: `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `FINWEALTH_MCP_TOKEN` trong `mcp/.env` (và `FINWEALTH_MCP_URL`) |
+| ví → health | trên máy ví: `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Home Health" --tools get_health_insurance_data` | `WALLET_MCP_TOKEN` trong `mcp/.env` (và `WALLET_MCP_URL`) |
 | health → central-brain, đọc | `MCP_READ_TOKEN` trong `mcp/.env` | `HEALTH_MCP_TOKEN` trong `central-brain/.env` |
 | health → central-brain, ghi | `MCP_AUTH_TOKEN` trong `mcp/.env` | `HEALTH_WRITE_MCP_TOKEN` trong `central-brain/.env` |
 | URL cho central-brain | `http://<MCP_HOST>:8765/mcp` | `HEALTH_MCP_URL` trong `central-brain/.env` |

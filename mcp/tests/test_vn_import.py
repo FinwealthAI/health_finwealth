@@ -1,10 +1,10 @@
 from datetime import date
 
-from health_finwealth.analytes import loinc_for
-from health_finwealth.labvalues import parse_range, to_number
-from health_finwealth.vn_import.fhir import build_bundle, member_patient_id
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.validate import normalize
+from home_health.analytes import loinc_for
+from home_health.labvalues import parse_range, to_number
+from home_health.vn_import.fhir import build_bundle, member_patient_id
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.vn_import.validate import normalize
 
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 
@@ -118,7 +118,7 @@ def _blocking(doc, member):
 
 
 def test_ai_misread_name_is_tolerated_but_other_person_still_blocks():
-    from health_finwealth.vn_import.importer import align_with_member
+    from home_health.vn_import.importer import align_with_member
     existing = {"name": "Trần Tấn Bình", "birth_date": "1961-04-21", "gender": "male", "existing": True}
     ocr = _doc(patient={"name": "TRAN TN BINH", "birth_date": "1961-04-21", "gender": "male"})   # AI sót dấu «Ấ»
     assert _blocking(ocr, existing) == []
@@ -139,7 +139,7 @@ def test_ai_misread_name_is_tolerated_but_other_person_still_blocks():
 
 
 def test_guess_member_from_name_on_sheet():
-    from health_finwealth.vn_import.importer import guess_member
+    from home_health.vn_import.importer import guess_member
     fam = [{"id": "a1", "name": "Trần Tấn Bình", "birth_date": "1961-04-21", "gender": "male"},
            {"id": "b2", "name": "Phan Thị Mỹ Huyền", "birth_date": "1965-02-01", "gender": "female"},
            {"id": "c3", "name": "Nguyễn Văn An", "birth_date": None, "gender": "male"},
@@ -174,7 +174,7 @@ def test_vaccination_book_becomes_one_immunization_per_dose():
     assert imms[0]["vaccineCode"]["text"] == "MMR II (Sởi – Quai bị – Rubella)" and imms[0]["lotNumber"] == "7299 - 11/24"
     assert imms[0]["doseQuantity"] == {"unit": "ml", "value": 0.5} and imms[0]["protocolApplied"][0]["doseNumberString"] == "Mũi 1"
     assert all(i["status"] == "completed" and None not in i.values() for i in imms)
-    from health_finwealth.web.health_view import immunization_list
+    from home_health.web.health_view import immunization_list
     rows = [{"source_id": "s", "source_resource_id": str(k), "sort_date": i["occurrenceDateTime"], "resource_raw": i}
             for k, i in enumerate(reversed(imms))]
     assert [(g["name"], g["count"]) for g in immunization_list(rows)] == [("MMR II (Sởi – Quai bị – Rubella)", 2)]

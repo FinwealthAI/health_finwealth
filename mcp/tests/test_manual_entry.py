@@ -4,19 +4,19 @@ import asyncio
 import pytest
 from starlette.testclient import TestClient
 
-from health_finwealth import ledger
-from health_finwealth.records import HealthRecords
-from health_finwealth.store import users
-from health_finwealth.store.local import LocalStore
-from health_finwealth.vn_import.schema import ExtractedDocument
-from health_finwealth.vn_import.tidy import tidy
+from home_health import ledger
+from home_health.records import HealthRecords
+from home_health.store import users
+from home_health.store.local import LocalStore
+from home_health.vn_import.schema import ExtractedDocument
+from home_health.vn_import.tidy import tidy
 
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    from health_finwealth.config import Settings
-    from health_finwealth.vn_import import importer
-    from health_finwealth.web import app as appmod
+    from home_health.config import Settings
+    from home_health.vn_import import importer
+    from home_health.web import app as appmod
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "t.db")
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     monkeypatch.delenv("HF_DB_KEY", raising=False)

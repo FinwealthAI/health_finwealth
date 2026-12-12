@@ -1,6 +1,6 @@
 import pytest
 
-from health_finwealth import fmt, ledger
+from home_health import fmt, ledger
 
 OWNER = "nha_binh"
 BINH = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "owner": OWNER}

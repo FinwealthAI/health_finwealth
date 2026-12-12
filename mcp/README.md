@@ -1,4 +1,4 @@
-# Health Finwealth — chi tiết kỹ thuật
+# Home Health — chi tiết kỹ thuật
 
 Một dịch vụ Python (Starlette + Jinja2): giao diện web ở `/` và MCP server ở `/mcp`, cùng một tiến trình, chạy
 trong mạng Tailscale nội bộ. Dữ liệu nằm trong **một file SQLite** `data/family.db`, được mã hoá cả file bằng
@@ -11,7 +11,7 @@ SQLCipher (`HF_DB_KEY`). File nằm ngoài DB — ảnh/PDF phiếu gốc (`data
 cd mcp
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY, MCP_OWNER, khoá AI (tuỳ chọn)
-.venv/bin/python -m health_finwealth.store user add <tên> --admin --name "Họ tên"
+.venv/bin/python -m home_health.store user add <tên> --admin --name "Họ tên"
 .venv/bin/python -m pytest -q tests
 ../start.sh                                   # bật web + MCP (cổng MCP_PORT)
 ```
@@ -21,7 +21,7 @@ sao lưu. Đối chiếu khoá đã cất: `store key-info` in dấu vân tay; t
 
 Dữ liệu mẫu (toàn bộ bịa, SQLite thường, không đụng `data/`): `python3 scripts/tao_db_mau.py [--out /tmp/hf-mau]` tạo `family.db`, `vi-mau.json` (bảo hiểm / BHXH giả theo định dạng MCP của Ví) và `env.sh` để chạy web / MCP thử; số bảo hiểm cần bật MCP Ví giả `python3 scripts/vi_mcp_mau.py /tmp/hf-mau/vi-mau.json` (đăng nhập `nha_mau` / `matkhau-mau-1`, chỉ xem `xem_mau` / `matkhau-xem-1`).
 
-Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
+Quản trị: `python -m home_health.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
 hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
 
 ### Sao lưu & khôi phục
@@ -29,28 +29,28 @@ hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật k
 Cùng cơ chế với Ví (home-wallet, trước là private_finance): máy chủ tự sao lưu mỗi đêm, laptop kéo về bằng systemd timer.
 
 - **Máy chủ** — crontab user `bot`:
-  `20 2 * * * cd ~/health_finwealth/mcp && .venv/bin/python -m health_finwealth.store backup >> ~/logs/health_finwealth-backup.log 2>&1`
-  Ghi vào `~/backups/health_finwealth_nightly/`: `db/family-<ngày-giờ>-k<vân tay khoá>.db` (bản chụp nhất quán, mã hoá,
+  `20 2 * * * cd ~/home-health/mcp && .venv/bin/python -m home_health.store backup >> ~/logs/home-health-backup.log 2>&1`
+  Ghi vào `~/backups/home-health_nightly/`: `db/family-<ngày-giờ>-k<vân tay khoá>.db` (bản chụp nhất quán, mã hoá,
   **mở thử bằng khoá mỗi đêm**, giữ 7 bản) + `files/`, `drafts/` (đồng bộ, đã mã hoá). Không kèm `.env`. Mỗi đêm một
   dòng `OK …` trong log; lỗi thì dòng `Lỗi: …`. (Bản `pre-deploy-*.tar.gz` của tự deploy vẫn giữ riêng để quay lại.)
 - **Laptop** — `~/.config/systemd/user/hf-server-backup.{service,timer}`, 03:45 mỗi ngày: `rsync` thư mục trên về
-  `~/backups/health_finwealth_server/` **không xoá theo máy chủ** (máy chủ bị xoá / mã độc thì laptop vẫn còn); bản DB
+  `~/backups/home-health_server/` **không xoá theo máy chủ** (máy chủ bị xoá / mã độc thì laptop vẫn còn); bản DB
   trên laptop quá 14 ngày tự xoá (~0,25 GB mỗi bản). Xem: `systemctl --user list-timers hf-server-backup.timer`,
   `journalctl --user -u hf-server-backup`.
 - **Khôi phục**: dừng web, chép `db/family-….db` → `data/family.db`, `files/` → `data/files/`, `drafts/` → `drafts/`,
   đặt `HF_DB_KEY` có đúng vân tay `k…` trong tên file vào `.env`, bật web. Thử trước không đụng bản thật:
-  `LEDGER_DB=/tmp/thu.db .venv/bin/python -m health_finwealth.store stats` (sau khi chép bản sao vào `/tmp/thu.db`).
+  `LEDGER_DB=/tmp/thu.db .venv/bin/python -m home_health.store stats` (sau khi chép bản sao vào `/tmp/thu.db`).
 
 ### Đổi khoá (`store rekey`)
 
 Chỉ khi nghi khoá bị lộ. Đổi cả DB (PRAGMA rekey) lẫn mọi file mã hoá; bản chụp DB bằng khoá cũ để ở
-`~/backups/health_finwealth_nightly/db/pre-rekey-…-k<vân tay cũ>.db`. Bị ngắt giữa chừng thì chạy lại `rekey` — nó đọc
+`~/backups/home-health_nightly/db/pre-rekey-…-k<vân tay cũ>.db`. Bị ngắt giữa chừng thì chạy lại `rekey` — nó đọc
 khoá mới từ `.env.rekey-pending` và làm tiếp.
 
 ```bash
-~/bin/health_finwealth-auto-deploy.sh pause && ./start.sh stop     # watchdog sẽ bật lại web nếu không tạm ngưng
-cd mcp && .venv/bin/python -m health_finwealth.store rekey --generate
-cd .. && ./start.sh && ~/bin/health_finwealth-auto-deploy.sh resume
+~/bin/home-health-auto-deploy.sh pause && ./start.sh stop     # watchdog sẽ bật lại web nếu không tạm ngưng
+cd mcp && .venv/bin/python -m home_health.store rekey --generate
+cd .. && ./start.sh && ~/bin/home-health-auto-deploy.sh resume
 ```
 Rồi chép khoá mới từ `mcp/.env` vào trình quản lý mật khẩu (lệnh in sẵn vân tay để đối chiếu). **Giữ khoá cũ** tới khi
 mọi bản sao lưu `k<vân tay cũ>` hết hạn (7 đêm trên máy chủ, 14 ngày trên laptop, 14 bản pre-deploy). Bản sao lưu cũ
@@ -95,19 +95,19 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 
 | Thư mục / file | Vai trò |
 |---|---|
-| `health_finwealth/store/` | Kho hồ sơ FHIR: `fhir_source` (mỗi lần nhập là một nguồn), `fhir_resource` (JSON gốc + `sort_date`/`sort_title`), tài khoản scrypt. Mọi truy vấn đều giới hạn theo tài khoản |
-| `health_finwealth/ledger.py` | Mở DB (SQLCipher), schema; sổ bảo hiểm & bồi thường; thư mục / ghi file gốc (`files_dir`, `write_private`) |
-| `health_finwealth/records.py` | Thành viên (gộp các nguồn theo tên bỏ dấu + ngày sinh), tra hồ sơ — web, MCP, trình nhập đều đọc qua `HealthRecords` |
-| `health_finwealth/analytes.py` | **Danh mục xét nghiệm duy nhất** (tên, mã LOINC, đơn vị, quy đổi) + chỉ số sinh tồn (`VITALS`); `identify`/`key` lúc đọc, `loinc_for` lúc nhập |
-| `health_finwealth/labvalues.py` | Đọc giá trị xét nghiệm: số kiểu VN, khoảng tham chiếu, đánh giá H/L/Cao/Thấp → trạng thái chuẩn, kết quả định tính, huyết áp |
-| `health_finwealth/compact.py` | Rút gọn FHIR cho model; quy ước trạng thái (bệnh đang có, thuốc còn dùng, dị ứng) và khoá một lần khám (`visit_key`) |
-| `health_finwealth/conditions.py` | Bệnh **nguy hiểm cao** / **cần theo dõi** (theo ICD-10 rồi tên trên phiếu, kể cả viết tắt THA, ĐTĐ, VGB…), gộp theo bệnh, hạn khám định kỳ |
-| `health_finwealth/fmt.py` · `dates.py` | Hiển thị kiểu VN (ngày, số, tiền) · ngày ISO, dấu thời gian, kiểm tra ngày |
-| `health_finwealth/dosage.py` · `text.py` | Đọc cách dùng trên đơn thuốc (buổi, số lần, số ngày của đợt) · bỏ dấu để so khớp (`fold`) |
-| `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
-| `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
-| `health_finwealth/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
-| `health_finwealth/server.py` · `mcp_privacy.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web; lớp ẩn danh & lọc PII (`MCP_PRIVACY_MODE`) |
+| `home-health/store/` | Kho hồ sơ FHIR: `fhir_source` (mỗi lần nhập là một nguồn), `fhir_resource` (JSON gốc + `sort_date`/`sort_title`), tài khoản scrypt. Mọi truy vấn đều giới hạn theo tài khoản |
+| `home-health/ledger.py` | Mở DB (SQLCipher), schema; sổ bảo hiểm & bồi thường; thư mục / ghi file gốc (`files_dir`, `write_private`) |
+| `home-health/records.py` | Thành viên (gộp các nguồn theo tên bỏ dấu + ngày sinh), tra hồ sơ — web, MCP, trình nhập đều đọc qua `HealthRecords` |
+| `home-health/analytes.py` | **Danh mục xét nghiệm duy nhất** (tên, mã LOINC, đơn vị, quy đổi) + chỉ số sinh tồn (`VITALS`); `identify`/`key` lúc đọc, `loinc_for` lúc nhập |
+| `home-health/labvalues.py` | Đọc giá trị xét nghiệm: số kiểu VN, khoảng tham chiếu, đánh giá H/L/Cao/Thấp → trạng thái chuẩn, kết quả định tính, huyết áp |
+| `home-health/compact.py` | Rút gọn FHIR cho model; quy ước trạng thái (bệnh đang có, thuốc còn dùng, dị ứng) và khoá một lần khám (`visit_key`) |
+| `home-health/conditions.py` | Bệnh **nguy hiểm cao** / **cần theo dõi** (theo ICD-10 rồi tên trên phiếu, kể cả viết tắt THA, ĐTĐ, VGB…), gộp theo bệnh, hạn khám định kỳ |
+| `home-health/fmt.py` · `dates.py` | Hiển thị kiểu VN (ngày, số, tiền) · ngày ISO, dấu thời gian, kiểm tra ngày |
+| `home-health/dosage.py` · `text.py` | Đọc cách dùng trên đơn thuốc (buổi, số lần, số ngày của đợt) · bỏ dấu để so khớp (`fold`) |
+| `home-health/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
+| `home-health/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
+| `home-health/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
+| `home-health/server.py` · `mcp_privacy.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web; lớp ẩn danh & lọc PII (`MCP_PRIVACY_MODE`) |
 
 ### Quy ước dùng chung (một quy tắc — một nơi)
 
@@ -125,7 +125,7 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | Diễn biến lần khám: tình huống, triệu chứng, lời bác sĩ, lời dặn trên phiếu (`Encounter.extension`) | `compact.VISIT_NOTES` |
 | Bệnh nào nguy hiểm cao, bệnh nào cần theo dõi, bao lâu nên khám lại | `conditions.py` |
 | Việc cần làm trên Tổng quan (chỉ ghép từ các nơi trên, không đặt quy tắc riêng) | `web/actions.py` |
-| Ghép tiền theo lần khám (hoá đơn, BHYT, bồi thường Finwealth / sổ của app, tự trả) | `web/costs.py` |
+| Ghép tiền theo lần khám (hoá đơn, BHYT, bồi thường Home Wallet / sổ của app, tự trả) | `web/costs.py` |
 | Ngưỡng chung khi phiếu không ghi ngưỡng, trạng thái từng người | `web/watch.py` |
 | Tên tiếng Việt của loại hồ sơ FHIR | `web/fhir_view.TYPE_LABEL` |
 | Ngày dd/mm/yyyy, số dấu phẩy, tiền | `fmt.py` (bộ lọc template `dmy`, `num`, `vnd`) |
@@ -177,7 +177,7 @@ Kiểm tra trước khi ghi:
 - ⛔ chặn (chỉ ghi được với force): khác người hoặc năm sinh, ngày ở tương lai, file đã nhập rồi (xét riêng từng tài khoản), phiếu trống;
 - ⚠️ cần xem: cờ mâu thuẫn với số, thiếu đơn vị, dấu thập phân mơ hồ.
 
-Dòng lệnh: `python -m health_finwealth.vn_import extract|list|show|commit|discard`.
+Dòng lệnh: `python -m home_health.vn_import extract|list|show|commit|discard`.
 
 ## MCP
 
@@ -189,15 +189,15 @@ Server đọc và ghi trong tài khoản `MCP_OWNER`. Hai loại token (quy ư�
 | `MCP_AUTH_TOKEN` | mọi tool (đọc + ghi: `set_nutrition`, nhập phiếu, bảo hiểm…) | bạn, qua Claude/Cursor |
 | `MCP_READ_TOKEN` | chỉ tool `readOnlyHint` — tool ghi **không được đăng ký** trên server này, gọi thẳng cũng không có | client tự động (central-brain / OpenClaw) |
 
-Hai token phải khác nhau; để trống token nào thì lối đó tắt. stdio chỉ đọc: `python -m health_finwealth.server --read-only`.
+Hai token phải khác nhau; để trống token nào thì lối đó tắt. stdio chỉ đọc: `python -m home_health.server --read-only`.
 
 ```bash
 claude mcp add --transport http family-health http://100.x.y.z:8765/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
-# hoặc stdio: claude mcp add family-health -- /đường/dẫn/mcp/.venv/bin/python -m health_finwealth.server
+# hoặc stdio: claude mcp add family-health -- /đường/dẫn/mcp/.venv/bin/python -m home_health.server
 ```
 Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_lab_tests`, `get_lab_trend`,
 `get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`,
-`get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Finwealth, che số hợp
+`get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Home Wallet, che số hợp
 đồng, bên mua, thụ hưởng; `get_social_insurance` — BHXH bắt buộc: thời gian đóng, điều kiện và ước tính lương hưu, tính
 theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu).
 Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
@@ -225,30 +225,30 @@ claude.ai web/mobile không vào được địa chỉ Tailscale.
   vào ngày khám, thì app tự mở hồ sơ bồi thường (hạn nộp, danh sách giấy tờ). Hoá đơn trùng số không bị cộng hai lần.
 - Trạng thái: Chưa nộp → Đã nộp → Chờ bổ sung → Đã chi trả / Bị từ chối / Không nộp. Hạn mức còn lại tính theo kỳ hợp đồng.
 
-### Nối Finwealth (kết quả duyệt bảo hiểm tư nhân)
+### Nối Home Wallet (kết quả duyệt bảo hiểm tư nhân)
 
-Mọi ghi bảo hiểm (hợp đồng, sao kê, hồ sơ bồi thường) làm ở Finwealth / Ví (Tài khoản › Bảo hiểm). App này **không ghi
+Mọi ghi bảo hiểm (hợp đồng, sao kê, hồ sơ bồi thường) làm ở Home Wallet / Ví (Tài khoản › Bảo hiểm). App này **không ghi
 bảo hiểm**: MCP không còn `set_insurance` và `update_claim` (bật lại tạm thời bằng `MCP_ALLOW_INSURANCE_WRITE=1`). Dữ
-liệu được tự nhập từ Ví (`finwealth.py`) **chỉ qua MCP của Ví**, theo quy tắc chung của cả hệ thống: mỗi thành phần chỉ
+liệu được tự nhập từ Ví (`homewallet.py`) **chỉ qua MCP của Ví**, theo quy tắc chung của cả hệ thống: mỗi thành phần chỉ
 nói chuyện với thành phần khác qua API / MCP, không mở DB, file cấu hình hay thư mục của nhau.
 
 - Một lệnh `get_health_insurance_data` trả hợp đồng (bỏ bảo hiểm xe), hồ sơ bồi thường, quyền lợi, số duyệt phân bổ vào
   quyền lợi, giá trị tài khoản, BHXH và tham số luật BHXH. Kết quả giữ 60 giây.
 - Token: **token dịch vụ** của Ví, chỉ đọc, chỉ mở đúng công cụ này, tạo bằng email chủ trên máy chủ:
-  `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data`,
-  rồi đặt `FINWEALTH_MCP_URL` (mặc định `http://127.0.0.1:8082/mcp`) và `FINWEALTH_MCP_TOKEN` trong `mcp/.env`. Token này
+  `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Home Health" --tools get_health_insurance_data`,
+  rồi đặt `WALLET_MCP_URL` (mặc định `http://127.0.0.1:8082/mcp`) và `WALLET_MCP_TOKEN` trong `mcp/.env`. Token này
   không bị "Đăng xuất mọi thiết bị" hay khởi động lại `wallet_mcp` thu hồi; chỉ ngừng khi hết hạn hoặc bị `revoke`.
 - Ví tắt hay lỗi: trang Bồi thường và hai tool dùng số đọc được gần nhất trong 6 giờ, kèm ghi chú giờ đọc; quá 6 giờ thì
   báo lỗi rõ (token sai hay hết hạn, không kết nối được `wallet_mcp`, Ví đổi định dạng) và dùng sổ của app, không hiện số sai.
 - Ghép theo người (họ tên người được bảo hiểm trùng họ tên trên phiếu khám; trùng tên thì theo ngày sinh, rồi tuổi), rồi
   theo ngày khám (nằm viện: lần khám đầu trong khoảng ngày điều trị) và nơi khám (chi nhánh cùng hệ thống là một nơi) —
   `web/costs.py`.
-- Lần khám đã có hồ sơ bên Finwealth thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
+- Lần khám đã có hồ sơ bên Home Wallet thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
   (cả ở "Việc cần làm"). Chưa có thì dùng sổ của app.
 - `get_insurance_terms` (điều khoản sức khoẻ / nhân thọ, hạn mức còn lại theo năm hợp đồng — cùng cách tính với
   `WalletUIClone/insurance.js`) và `get_social_insurance` (bản Python của `WalletUIClone/social.js`) dùng cùng dữ liệu đó,
-  không lưu bản sao nào xuống đĩa. BHXH nối với thành viên bằng ngày sinh + giới tính (Finwealth không lưu họ tên ở đó);
-  người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `FINWEALTH_OWNER` (mặc định `MCP_OWNER`) đọc được.
+  không lưu bản sao nào xuống đĩa. BHXH nối với thành viên bằng ngày sinh + giới tính (Home Wallet không lưu họ tên ở đó);
+  người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `WALLET_OWNER` (mặc định `MCP_OWNER`) đọc được.
   Chế độ riêng tư KHÔNG trả ghi chú tự do của hợp đồng (thường chứa số thẻ, số hồ sơ, tên đại lý): điều khoản muốn AI
   thấy thì ghi vào điều kiện của quyền lợi. Quá 40 quyền lợi thì trả mỗi quyền lợi một dòng.
 - Lịch sử: 22/11/2026 (b287e11) app đọc qua MCP của Ví bằng token thường; 23/11 (4daf946) chuyển sang đọc thẳng

@@ -7,10 +7,10 @@ from datetime import date
 
 import pytest
 
-from health_finwealth import analytes, compact, errors, fmt, labvalues
-from health_finwealth.records import HealthRecords
-from health_finwealth.vn_import import importer
-from health_finwealth.web import fhir_view, health_view, watch
+from home_health import analytes, compact, errors, fmt, labvalues
+from home_health.records import HealthRecords
+from home_health.vn_import import importer
+from home_health.web import fhir_view, health_view, watch
 
 
 def ob(name, value, unit=None, code=None, **kw):
