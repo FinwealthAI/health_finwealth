@@ -58,6 +58,10 @@ _FACILITY_KEYS = frozenset({"facility", "primary_facility"})
 _ALL_KEYWORDS = frozenset({"all", "tat ca", "ca nha"})
 
 
+# Khoá bảng bí danh là id (8 ký tự hex, uuid, p1…) chứ không phải tên người.
+_ID_KEY = re.compile(r"^(?:[0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f-]{27}|p\d+)$", re.IGNORECASE)
+
+
 def _vn_phrase_regex(phrase: str) -> re.Pattern[str] | None:
     """Biên dịch cụm từ thành regex không phân biệt hoa/thường & dấu tiếng Việt, khớp đúng ranh giới từ."""
     tokens = fold(phrase).split()
@@ -188,11 +192,24 @@ class PrivacyGuard:
             if member_keys and entry.real_id in member_keys:
                 self.by_ledger_key[member_keys[entry.real_id]] = entry
 
+        # Tên trong bảng bí danh (bảng chung của comm-radar hoặc MCP_MEMBER_ALIASES) không phải thành viên hồ sơ:
+        # vẫn che trong văn bản tự do (ghi chú khám, diễn giải chi phí…). Khoá là id thì bỏ qua.
+        self.extra_names: list[tuple[str, str]] = []
+        member_ids = {m["id"].lower() for m in members}
+        for k, v in (custom_aliases or {}).items():
+            key, alias_val = k.strip(), v.strip()
+            if not key or not alias_val or key.lower() in member_ids or _ID_KEY.match(key):
+                continue
+            if fold(key) in self.by_folded_name:
+                continue
+            self.extra_names.append((key, alias_val))
+
         # Biên dịch bộ quét PII (tên dài đứng trước để tránh thay một phần)
         self._name_patterns: list[tuple[re.Pattern[str], str]] = []
         seen_phrases: set[str] = set()
-        for entry in sorted(self.entries, key=lambda e: -len(e.real_name)):
-            parts = fold(entry.real_name).split()
+        named = [(e.real_name, e.alias) for e in self.entries] + self.extra_names
+        for real_name, alias_val in sorted(named, key=lambda t: -len(t[0])):
+            parts = fold(real_name).split()
             candidates: list[str] = []
             if len(parts) >= 2:
                 candidates.append(" ".join(parts))
@@ -210,7 +227,7 @@ class PrivacyGuard:
                 seen_phrases.add(cand)
                 pat = _vn_phrase_regex(cand)
                 if pat:
-                    self._name_patterns.append((pat, entry.alias))
+                    self._name_patterns.append((pat, alias_val))
 
         self._dob_patterns: list[re.Pattern[str]] = []
         for entry in self.entries:

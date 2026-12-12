@@ -113,11 +113,16 @@ Bồi thường không báo lỗi đỏ về Ví là token ví đúng.
 | health → central-brain, đọc | `MCP_READ_TOKEN` trong `mcp/.env` | `HEALTH_MCP_TOKEN` trong `central-brain/.env` |
 | health → central-brain, ghi | `MCP_AUTH_TOKEN` trong `mcp/.env` | `HEALTH_WRITE_MCP_TOKEN` trong `central-brain/.env` |
 | URL cho central-brain | `http://<MCP_HOST>:8765/mcp` | `HEALTH_MCP_URL` trong `central-brain/.env` |
+| comm-radar → health (bảng bí danh chung, tuỳ chọn) | `ALIASES_READ_TOKEN` trong `.env` của comm-radar | `COMM_RADAR_ALIASES_TOKEN` trong `mcp/.env`, cùng `COMM_RADAR_ALIASES_URL=http://127.0.0.1:8710/internal/aliases` (máy khác: IP Tailscale) |
 
 central-brain ở máy khác thì đặt `MCP_HOST` là IP Tailscale và thêm đúng `host:cổng` mà central-brain dùng vào
 `MCP_ALLOWED_HOSTS`, rồi `./start.sh`. Email dùng tạo token ví phải đã đăng nhập web ví một lần.
 
 Bảo hiểm chỉ ghi ở ví. App này chỉ đọc lại qua MCP của ví, không mở DB hay file của ví.
+
+Bí danh của cả 4 dự án nằm ở comm-radar (trang `/aliases`). Health đọc qua API, giữ bản sao khi comm-radar tắt. Bí danh cũ
+trong `MCP_MEMBER_ALIASES`: dán nguyên giá trị vào ô "Nhập danh sách có sẵn" ở `/aliases` (mục khoá bằng id 8 ký tự cứ để
+lại trong biến này). Trùng tên thì `MCP_MEMBER_ALIASES` thắng.
 
 ## 7. Sự cố hay gặp
 

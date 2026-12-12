@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .shared_aliases import SharedAliasConfig, parse_shared_alias_config
+
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
@@ -81,6 +83,8 @@ class Settings:
     mcp_privacy_hide_facility: bool = False
     # token CHỈ ĐỌC cho /mcp (quy ước MCP nội bộ): chỉ thấy tool readOnlyHint — cấp cho client tự động (central-brain)
     mcp_read_token: str = ""
+    # bảng bí danh chung của 4 dự án (comm-radar giữ, đọc qua API); None = tắt — xem shared_aliases.py
+    shared_aliases: SharedAliasConfig | None = None
 
     @property
     def mcp_hosts(self) -> list[str]:
@@ -110,4 +114,9 @@ class Settings:
             mcp_privacy_hide_insurance=env_flag("MCP_PRIVACY_HIDE_INSURANCE"),
             mcp_allow_insurance_write=env_flag("MCP_ALLOW_INSURANCE_WRITE"),
             mcp_privacy_hide_facility=env_flag("MCP_PRIVACY_HIDE_FACILITY"),
+            shared_aliases=parse_shared_alias_config(
+                {k: env(k) for k in ("COMM_RADAR_ALIASES_URL", "COMM_RADAR_ALIASES_TOKEN", "COMM_RADAR_ALIASES_CACHE",
+                                     "COMM_RADAR_ALIASES_TTL_S")},
+                default_cache=Path(env("LEDGER_DB") or Path(__file__).resolve().parents[1] / "data" / "family.db").parent
+                / "shared-aliases.json"),
         )
