@@ -21,6 +21,7 @@ cp .env.example .env && chmod 600 .env        # điền khoá, xem mcp/README.md
 cd .. && ./start.sh                            # http://<MCP_HOST>:<MCP_PORT>/
 ```
 
-Chi tiết kỹ thuật ở [mcp/README.md](mcp/README.md).
+Từng bước từ lúc clone, kèm thử bằng dữ liệu mẫu và cách nối với ví và central-brain: [SETUP.md](SETUP.md). Chi tiết kỹ
+thuật ở [mcp/README.md](mcp/README.md).
 
 Phần mềm nội bộ của Finwealth — xem [LICENSE.md](LICENSE.md).
