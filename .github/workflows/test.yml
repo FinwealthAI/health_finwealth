@@ -1,0 +1,19 @@
+# Chạy test mỗi lần push và mở pull request. Chỉ báo kết quả: muốn chặn merge khi đỏ thì bật branch protection.
+# Test chỉ dùng database giả trong thư mục tạm, không cần khoá hay dữ liệu thật.
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r mcp/requirements.txt
+      - run: python -m pytest -q tests
+        working-directory: mcp
