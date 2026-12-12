@@ -28,6 +28,7 @@ from .errors import USER_ERRORS, ImportFailed, StoreError
 from .fmt import dmy, vnd
 from .mcp_privacy import PrivacyGuard, sanitize_claim_dict, sanitize_coverage_dict
 from .records import HealthRecords, public_member
+from .shared_aliases import SharedAliasConfig, SharedAliases, merge_aliases
 from .store.local import LocalStore
 from .vn_import import extract_ai, importer
 from .vn_import.schema import ExtractedDocument
@@ -212,11 +213,24 @@ def _benefit_line(b: dict, contract: dict) -> str:
     return " · ".join(parts)
 
 
+_SHARED_ALIASES: dict[SharedAliasConfig, SharedAliases] = {}
+
+
+def shared_aliases_for(cfg: SharedAliasConfig | None) -> SharedAliases | None:
+    """Một bộ đọc bảng bí danh chung cho mỗi cấu hình (server đầy đủ và server chỉ đọc dùng chung bản sao)."""
+    if cfg is None:
+        return None
+    if cfg not in _SHARED_ALIASES:
+        _SHARED_ALIASES[cfg] = SharedAliases(cfg)
+    return _SHARED_ALIASES[cfg]
+
+
 def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
     """read_only=True: chỉ đăng ký tool có readOnlyHint (dùng cho MCP_READ_TOKEN và `--read-only`)."""
     client = LocalStore(settings.mcp_owner)
     records = HealthRecords(client)
     strict = settings.mcp_strict
+    shared = shared_aliases_for(settings.shared_aliases) if strict else None
     instructions = (
         STRICT_INSTRUCTIONS.format(insurance_section="" if settings.mcp_privacy_hide_insurance else STRICT_INSURANCE_LINE)
         if strict else INSTRUCTIONS
@@ -250,9 +264,13 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
     async def _guard() -> tuple[list[dict], PrivacyGuard]:
         members = await records.members()
         mkeys = {m["id"]: records.ledger_key(m) for m in members}
+        # Bảng bí danh chung (comm-radar) + MCP_MEMBER_ALIASES; biến riêng thắng khi trùng tên.
+        aliases = settings.mcp_member_aliases
+        if shared is not None:
+            aliases = merge_aliases(await asyncio.to_thread(shared.get), aliases)
         return members, PrivacyGuard(
             members,
-            custom_aliases=settings.mcp_member_aliases,
+            custom_aliases=aliases,
             known_secrets=_known_secrets(),
             member_keys=mkeys,
             hide_facility=settings.mcp_privacy_hide_facility,
