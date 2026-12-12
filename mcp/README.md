@@ -27,7 +27,7 @@ hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật k
 Cùng cơ chế với private_finance: máy chủ tự sao lưu mỗi đêm, laptop kéo về bằng systemd timer.
 
 - **Máy chủ** — crontab user `bot`:
-  `20 2 * * * cd /home/bot/health_finwealth/mcp && .venv/bin/python -m health_finwealth.store backup >> /home/bot/logs/health_finwealth-backup.log 2>&1`
+  `20 2 * * * cd ~/health_finwealth/mcp && .venv/bin/python -m health_finwealth.store backup >> ~/logs/health_finwealth-backup.log 2>&1`
   Ghi vào `~/backups/health_finwealth_nightly/`: `db/family-<ngày-giờ>-k<vân tay khoá>.db` (bản chụp nhất quán, mã hoá,
   **mở thử bằng khoá mỗi đêm**, giữ 7 bản) + `files/`, `drafts/` (đồng bộ, đã mã hoá). Không kèm `.env`. Mỗi đêm một
   dòng `OK …` trong log; lỗi thì dòng `Lỗi: …`. (Bản `pre-deploy-*.tar.gz` của tự deploy vẫn giữ riêng để quay lại.)

@@ -1,7 +1,7 @@
 """Làm sạch định dạng sau khi đọc phiếu (AI, MCP hay nhập tay) — KHÔNG đổi nội dung y khoa:
 
-- ngày kiểu Việt Nam '16/07/1961', '03-11-2026', '2026/11/03' → '1961-07-16' (lược đồ yêu cầu YYYY-MM-DD; bước kiểm tra
-  lấy 4 ký tự đầu làm năm, nên '16/07/1961' bị hiểu là năm "16/0" và báo ⛔ sai người)
+- ngày kiểu Việt Nam '21/04/1961', '03-11-2026', '2026/11/03' → '1961-04-21' (lược đồ yêu cầu YYYY-MM-DD; bước kiểm tra
+  lấy 4 ký tự đầu làm năm, nên '21/04/1961' bị hiểu là năm "16/0" và báo ⛔ sai người)
 - giá trị dính chữ cờ '8,4 H', '3.22 L', '264 ↑' → giá trị '8,4' + cờ cao/thấp (nếu phiếu chưa có cờ)
 
 Số giữ nguyên văn (không đổi dấu phẩy/chấm, không làm tròn) — việc đọc số là của validate.to_number.

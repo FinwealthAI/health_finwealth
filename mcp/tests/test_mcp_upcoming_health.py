@@ -45,7 +45,7 @@ def test_get_upcoming_health_vaccines_and_privacy(tmp_path, monkeypatch):
     kid_ref = {"reference": "urn:uuid:pat-kid"}
     enc_ref = {"reference": "urn:uuid:enc-vac"}
     bundle = _bundle(
-        {"resourceType": "Patient", "id": "pat-kid", "name": [{"text": "Phan Minh Khôi"}],
+        {"resourceType": "Patient", "id": "pat-kid", "name": [{"text": "Lê Minh Khang"}],
          "birthDate": "2025-07-15", "gender": "male"},
         {"resourceType": "Encounter", "id": "enc-vac", "subject": kid_ref,
          "type": [{"text": "Phiếu tiêm chủng"}],
@@ -64,20 +64,20 @@ def test_get_upcoming_health_vaccines_and_privacy(tmp_path, monkeypatch):
     run(store.upload_bundle(bundle))
 
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha",
-                        mcp_privacy_mode="strict", mcp_member_aliases={"Phan Minh Khôi": "Sonic"})
+                        mcp_privacy_mode="strict", mcp_member_aliases={"Lê Minh Khang": "Bin"})
     mcp = build_server(settings, read_only=True)
     names = {t.name for t in run(mcp.list_tools())}
     assert "get_upcoming_health" in names
 
     res = _call(mcp, "get_upcoming_health", days=14)
     raw = json.dumps(res, ensure_ascii=False)
-    assert "Phan Minh Khôi" not in raw
+    assert "Lê Minh Khang" not in raw
     assert "2025-07-15" not in raw
 
     assert res["counts"]["vaccines"] == 2
     by_date = {v["date"]: v for v in res["vaccines"]}
     assert today_s in by_date
-    assert by_date[today_s]["member"] == "Sonic"
+    assert by_date[today_s]["member"] == "Bin"
     assert by_date[today_s]["member_id"] == "p1"
     assert by_date[today_s]["status"] == "today"
     assert "6 trong 1 mũi 4" in by_date[today_s]["name"]
@@ -87,7 +87,7 @@ def test_get_upcoming_health_vaccines_and_privacy(tmp_path, monkeypatch):
     assert "Vaxigrip Tetra" in by_date[in_5_days]["name"]
 
     # get_records(immunizations) giờ giữ lại dose & note
-    recs = _call(mcp, "get_records", record_type="immunizations", member="Sonic")
+    recs = _call(mcp, "get_records", record_type="immunizations", member="Bin")
     imm_item = recs["results"][0]["items"][0]
     assert imm_item["dose"] == "1"
     assert in_5_days in imm_item["note"]
@@ -108,7 +108,7 @@ def test_get_upcoming_health_encounter_only_vaccine_slip(tmp_path, monkeypatch):
     store = LocalStore("nha")
     kid_ref = {"reference": "urn:uuid:pat-kid"}
     bundle = _bundle(
-        {"resourceType": "Patient", "id": "pat-kid", "name": [{"text": "Phan Minh Khôi"}],
+        {"resourceType": "Patient", "id": "pat-kid", "name": [{"text": "Lê Minh Khang"}],
          "birthDate": "2025-07-15", "gender": "male"},
         {"resourceType": "Encounter", "id": "enc-vac", "subject": kid_ref,
          "type": [{"text": "Phiếu tiêm chủng"}],
@@ -119,12 +119,12 @@ def test_get_upcoming_health_encounter_only_vaccine_slip(tmp_path, monkeypatch):
     run(store.upload_bundle(bundle))
 
     settings = Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha",
-                        mcp_privacy_mode="strict", mcp_member_aliases={"Phan Minh Khôi": "Sonic"})
+                        mcp_privacy_mode="strict", mcp_member_aliases={"Lê Minh Khang": "Bin"})
     mcp = build_server(settings, read_only=True)
     res = _call(mcp, "get_upcoming_health", days=14)
     assert res["counts"]["vaccines"] == 1
     v = res["vaccines"][0]
-    assert v["member"] == "Sonic"
+    assert v["member"] == "Bin"
     assert v["date"] == today_s
     assert v["status"] == "today"
     assert "6 trong 1 mũi 4" in v["name"]

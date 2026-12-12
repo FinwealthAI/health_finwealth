@@ -194,14 +194,14 @@ def test_web_security_fixes_end_to_end(db):
     r = c.post(f"/nhap-phieu/{did}", data={"action": "ai", "ai": "none"})
     assert r.status_code == 200 and "Chọn một AI" in r.text
     # gõ nhầm tên người mới lúc tạo bản nháp → sửa được ngay trên trang soát, hết cảnh báo lệch tên
-    r = c.post(f"/nhap-phieu/{did}", data={"action": "save", "member.name": "Trần Thị Mai", "member.birth_date": "1961-07-16",
+    r = c.post(f"/nhap-phieu/{did}", data={"action": "save", "member.name": "Trần Thị Mai", "member.birth_date": "1961-04-21",
                                            "member.gender": "female", "patient.name": "Trần Thị Mai",
-                                           "patient.birth_date": "1961-07-16", "patient.gender": "female"},
+                                           "patient.birth_date": "1961-04-21", "patient.gender": "female"},
                follow_redirects=False)
     assert r.status_code in (200, 303), r.text[:300]
     from health_finwealth.vn_import import importer as _imp
     d = _imp.load_draft(did, "nha_a")
-    assert d["member"]["name"] == "Trần Thị Mai" and d["member"]["birth_date"] == "1961-07-16"
+    assert d["member"]["name"] == "Trần Thị Mai" and d["member"]["birth_date"] == "1961-04-21"
     assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong" and "KHÁC" in w["message"]]
     r = c.post(f"/boi-thuong/{cid}", data={"status": "da_nop", "back": "//evil.com"}, follow_redirects=False)
     assert r.headers["location"] == "/boi-thuong"
@@ -272,9 +272,9 @@ def test_mcp_prepare_import_accepts_uploaded_files(db):
         users.create(conn, "nha_c", "matkhau-c1")
     mcp = build_server(Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha_c"))
     doc = {"document_kind": "xet_nghiem", "document_date": "2026-11-12",
-           "patient": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+           "patient": {"name": "Trần Thị Mai", "birth_date": "1961-04-21", "gender": "female"},
            "lab_results": [{"name": "Glucose", "value": "5,1", "unit": "mmol/L"}]}
-    new = {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"}
+    new = {"name": "Trần Thị Mai", "birth_date": "1961-04-21", "gender": "female"}
 
     def call(**kw):
         res = run(mcp.call_tool("prepare_import", {"document": doc, "new_member": new, **kw}))
@@ -306,9 +306,9 @@ def test_mcp_http_accepts_request_larger_than_4mib(db):
     big = PNG + b"\0" * (5 * 1024 * 1024)          # ~5 MB → ~6.7 MB base64
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "prepare_import", "arguments": {
         "document": {"document_kind": "chan_doan_hinh_anh", "document_date": "2026-11-12",
-                     "patient": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+                     "patient": {"name": "Trần Thị Mai", "birth_date": "1961-04-21", "gender": "female"},
                      "imaging_or_procedures": [{"name": "Siêu âm", "conclusion": "Bình thường"}]},
-        "new_member": {"name": "Trần Thị Mai", "birth_date": "1961-07-16", "gender": "female"},
+        "new_member": {"name": "Trần Thị Mai", "birth_date": "1961-04-21", "gender": "female"},
         "upload_files": [{"name": "sa.png", "content_base64": base64.b64encode(big).decode()}]}}}
     with TestClient(appmod.build(settings), base_url="http://testserver") as c:   # 'with' chạy lifespan của MCP
         r = c.post("/mcp", json=body, headers={"Authorization": "Bearer t", "Accept": "application/json, text/event-stream"})

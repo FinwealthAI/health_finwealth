@@ -46,7 +46,7 @@ def _edit1(x: str, y: str) -> bool:
 
 
 def _token_close(x: str, y: str, *, is_given: bool = False) -> bool:
-    """Cùng một từ, hoặc viết tắt 1 chữ cái (vd 'V' cho 'Vinh'), hoặc lệch nhẹ do AI sót dấu.
+    """Cùng một từ, hoặc viết tắt 1 chữ cái (vd 'A' cho 'An'), hoặc lệch nhẹ do AI sót dấu.
     Với tên gọi (từ cuối): KHÔNG cho khớp prefix nhiều ký tự hay đổi chữ cái ở tên ngắn — tránh trộn hai người khác tên
     trong gia đình (An/Anh, Hà/Hải, Lan/Lam, Hùng/Dũng, Minh/Mạnh)."""
     if x == y:
@@ -60,7 +60,7 @@ def _token_close(x: str, y: str, *, is_given: bool = False) -> bool:
 
 def names_match(doc_name: str, member_name: str, lenient: bool = False) -> bool:
     """Tên trên phiếu có là của thành viên đã chọn không (bỏ dấu, không phân biệt hoa thường, cho phép thiếu tên đệm
-    khi cùng ít nhất 2 từ và trùng TÊN GỌI). `lenient`: nới thêm cho AI đọc sót dấu (vd «PHAN TN VINH» → «PHAN TẤN VINH»)."""
+    khi cùng ít nhất 2 từ và trùng TÊN GỌI). `lenient`: nới thêm cho AI đọc sót dấu (vd «NGUYEN VN AN» → «NGUYỄN VĂN AN»)."""
     a, b = fold(doc_name), fold(member_name)
     if not a or not b:
         return False

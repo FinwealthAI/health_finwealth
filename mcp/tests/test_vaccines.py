@@ -1,6 +1,6 @@
 """Trang tiêm chủng (web/vaccines.py): lộ trình đã tiêm theo tuổi, mũi cần tiêm tiếp theo (hẹn trên phiếu trước, lịch
 tham khảo sau), từng bệnh đủ mũi chưa; hồ sơ thiếu mũi thì nói "chưa có trong hồ sơ", không nói "chưa tiêm"; hẹn của
-phiếu tiêm chủng không còn hiện thành "Tái khám". Dữ liệu mẫu theo sổ tiêm thật của một bé sinh 08/08/2025."""
+phiếu tiêm chủng không còn hiện thành "Tái khám". Dữ liệu mẫu: lịch tiêm giả định của một bé sinh 08/08/2025."""
 import asyncio
 from datetime import date
 
@@ -43,8 +43,8 @@ def newest_first(rows):
 
 
 IMMS = newest_first([
-    imm("i1", "Vắc xin viêm gan B (sơ sinh)", "Viêm gan B", "2025-08-09", "Sơ sinh", place="BV Phương Nam — Q.7"),
-    imm("i2", "BCG", "Lao", "2025-08-09", "1", place="BV Phương Nam — Q.7"),
+    imm("i1", "Vắc xin viêm gan B (sơ sinh)", "Viêm gan B", "2025-08-09", "Sơ sinh", place="BV Đa khoa mẫu — Q.1"),
+    imm("i2", "BCG", "Lao", "2025-08-09", "1", place="BV Đa khoa mẫu — Q.1"),
     imm("i3", "Vaxneuvance", "Phế cầu", "2025-10-08", "1"), imm("i4", "Vaxneuvance", "Phế cầu", "2025-11-08", "2"),
     imm("i5", "Vaxneuvance", "Phế cầu", "2025-12-08", "3"),
     imm("i6", "Vaxneuvance", "Phế cầu", "2026-07-11", "4", notes=["Hẹn mũi kế tiếp: 2027-08-11"]),
@@ -99,7 +99,7 @@ def test_child_roadmap_next_doses_from_paper_first_then_reference_schedule():
     assert [d["label"] for d in by["vga"]["dots"]] == ["Mũi 1", "Mũi 2"] and by["vga"]["dots"][1]["state"] == "next"
     assert p["gaps"] == [] and [x["key"] for x in p["later"]] == ["sxh", "hpv"]
     first = p["by_visit"][0]
-    assert (first["date"], first["age"], len(first["items"]), first["places"]) == ("2025-08-09", "sơ sinh", 2, ["BV Phương Nam — Q.7"])
+    assert (first["date"], first["age"], len(first["items"]), first["places"]) == ("2025-08-09", "sơ sinh", 2, ["BV Đa khoa mẫu — Q.1"])
     assert p["by_visit"][1]["age"] == "2 tháng tuổi"
 
 
@@ -133,17 +133,17 @@ def test_vaccine_slip_appointment_is_a_vaccination_not_a_follow_up_visit():
     visit_ = next(a for a in fu["upcoming"] if a["date"] == "2026-11-25")
     assert (shot["vaccine"], shot["what"]) == ("6 trong 1 mũi 4", "Tiêm 6 trong 1 mũi 4")
     assert (visit_["vaccine"], visit_["what"]) == (None, "Tái khám")
-    ics = reminders.followups_ics([{**shot, "member_name": "Phan Hà Thiện Khôi"}])
-    assert "SUMMARY:Tiêm 6 trong 1 mũi 4 (Khôi)" in ics and "Tái khám" not in ics
+    ics = reminders.followups_ics([{**shot, "member_name": "Lê Minh Khang"}])
+    assert "SUMMARY:Tiêm 6 trong 1 mũi 4 (Khang)" in ics and "Tái khám" not in ics
     # việc cần làm: một mục "Tiêm 6 trong 1 mũi 4" dẫn tới trang tiêm chủng; tái khám bệnh viện vẫn là "Tái khám"
-    m = {"id": "khoi", "name": "Phan Hà Thiện Khôi", "source_ids": ["s1", "s2", "s3"], "age": 1, "birth_date": BIRTH}
+    m = {"id": "khang", "name": "Lê Minh Khang", "source_ids": ["s1", "s2", "s3"], "age": 1, "birth_date": BIRTH}
     v = asyncio.run(member_view(FakeRecords({"Immunization": IMMS, "Encounter": ENCS, "Appointment": APPTS}), m,
                                 today_d=TODAY))
     acts = actions.member_actions(v, watch.member_status(v, None, TODAY), None, TODAY, "s1", None)
     titles = [a["title"] for a in acts]
     assert "Tiêm 6 trong 1 mũi 4: Thứ Ba 08/12/2026" in titles
     assert not any("08/12/2026" in t and "Tái khám" in t for t in titles)
-    assert next(a for a in acts if a["title"].startswith("Tiêm 6 trong 1"))["href"] == "/thanh-vien/khoi/tiem-chung"
+    assert next(a for a in acts if a["title"].startswith("Tiêm 6 trong 1"))["href"] == "/thanh-vien/khang/tiem-chung"
     assert any(t.startswith("Tái khám") and "25/11/2026" in t for t in titles)
     assert v["vaccine_soon"]                                                   # chấm màu trên nút Tiêm chủng
 

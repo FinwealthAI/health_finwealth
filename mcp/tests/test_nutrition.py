@@ -10,7 +10,7 @@ from health_finwealth import ledger, nutrition
 from tests.test_viewer_access import app, family, login, make_viewer  # noqa: F401 — fixture kho cả nhà
 
 TODAY = date(2026, 11, 26)
-BE = {"id": "khoi", "name": "Phan Bé", "birth_date": "2025-08-08"}           # 15 tháng
+BE = {"id": "khang", "name": "Phan Bé", "birth_date": "2025-08-08"}           # 15 tháng
 
 
 def w(day, value, unit="kg"):

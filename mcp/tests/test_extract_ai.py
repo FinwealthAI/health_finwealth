@@ -214,7 +214,7 @@ def test_manual_draft_can_be_read_by_ai_from_review_page(keys, tmp_path, monkeyp
     # «Tự nhận theo phiếu»: không chọn người, AI đọc tên trên phiếu → chưa có ai khớp → gợi ý người mới để soát
     def reads_vinh(files, model=None, provider_id=None):
         return ExtractedDocument.model_validate({"document_kind": "xet_nghiem", "document_date": "2026-11-03",
-                                                 "patient": {"name": "PHAN TN VINH", "birth_date": "1961-07-16",
+                                                 "patient": {"name": "TRAN TN BINH", "birth_date": "1961-04-21",
                                                              "gender": "male"}}), {"model": "m", "seconds": 1}
     monkeypatch.setattr(extract_ai, "extract", reads_vinh)
     r = client.post("/nhap-phieu", data={"member": "__auto__", "ai": "none"},
@@ -225,10 +225,10 @@ def test_manual_draft_can_be_read_by_ai_from_review_page(keys, tmp_path, monkeyp
     assert r.status_code == 303
     d = importer.load_draft(r.headers["location"].rsplit("/", 1)[-1], "nha_a")
     assert d["member"]["auto"] and d["member"]["existing"] is False
-    assert d["member"]["name"] == "Phan Tn Vinh" and d["member"]["birth_date"] == "1961-07-16"
+    assert d["member"]["name"] == "Tran Tn Binh" and d["member"]["birth_date"] == "1961-04-21"
     assert any("NGƯỜI MỚI" in w["message"] for w in d["warnings"])
     page = client.get(r.headers["location"]).text
-    assert "Duyệt phiếu của Phan Tn Vinh" in page and "Tự nhận theo tên trên phiếu" in page
+    assert "Duyệt phiếu của Tran Tn Binh" in page and "Tự nhận theo tên trên phiếu" in page
     assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong" and "thành viên" in w["message"]]  # chỉ nhắc, không chặn
 
 
@@ -260,12 +260,12 @@ from health_finwealth.vn_import.schema import ExtractedDocument  # noqa: E402
 def test_tidy_vietnamese_dates_and_flags_stuck_to_values():
     doc = ExtractedDocument.model_validate({
         "document_kind": "xet_nghiem", "document_date": "03/11/2026", "follow_up_date": "2026/12/01",
-        "patient": {"name": "Phan Tấn Vinh", "birth_date": "16/07/1961"},
+        "patient": {"name": "Trần Tấn Bình", "birth_date": "21/04/1961"},
         "lab_results": [{"name": "Glucose", "value": "8,4 H"}, {"name": "Kali", "value": "3.22 L"},
                         {"name": "TG", "value": "264 ↑", "flag": "bat_thuong"}, {"name": "CRP", "value": "< 5"},
                         {"name": "HIV", "value": "Âm tính"}, {"name": "HbA1c", "value": "7,6"}]})
     t = tidy_mod.tidy(doc)
-    assert (t.document_date, t.follow_up_date, t.patient.birth_date) == ("2026-11-03", "2026-12-01", "1961-07-16")
+    assert (t.document_date, t.follow_up_date, t.patient.birth_date) == ("2026-11-03", "2026-12-01", "1961-04-21")
     assert [(r.value, r.flag) for r in t.lab_results] == [("8,4", "cao"), ("3.22", "thap"), ("264", "bat_thuong"),
                                                           ("< 5", None), ("Âm tính", None), ("7,6", None)]
     assert doc.lab_results[0].value == "8,4 H"                                      # không sửa bản gốc
@@ -276,11 +276,11 @@ def test_vietnamese_birth_date_no_longer_blocks_as_wrong_member(tmp_path, monkey
     from health_finwealth.vn_import import importer
     monkeypatch.setattr(importer, "DRAFT_DIR", tmp_path / "drafts")
     doc = ExtractedDocument.model_validate({"document_kind": "xet_nghiem", "document_date": "03/11/2026",
-                                            "patient": {"name": "PHAN TÂN VINH", "birth_date": "16/07/1961"},
+                                            "patient": {"name": "TRAN TÂN BINH", "birth_date": "21/04/1961"},
                                             "lab_results": [{"name": "Glucose", "value": "97.2", "unit": "mg/dl"}]})
-    d = importer.create_draft(doc, {"name": "Phan Tấn Vinh", "birth_date": "1961-07-16"}, [], mode="api", owner="a")
+    d = importer.create_draft(doc, {"name": "Trần Tấn Bình", "birth_date": "1961-04-21"}, [], mode="api", owner="a")
     assert not [w for w in d["warnings"] if w["level"] == "nghiem_trong"], d["warnings"]
-    assert d["document"]["patient"]["birth_date"] == "1961-07-16"
+    assert d["document"]["patient"]["birth_date"] == "1961-04-21"
 
 
 def _lmstudio(content: str, models=None, finish="stop", seen=None):

@@ -19,9 +19,9 @@ CREATE TABLE insurance_claims (id INTEGER PRIMARY KEY, contract_id INTEGER, clai
   created_at TEXT, updated_at TEXT);
 """
 CONTRACTS = [  # id, kind, name, insurer, insured, insured_birth, start, end, status
-    (6, "health", "PJICO sức khoẻ ba", "PJICO", "Phan Tấn Vinh", "1960-01-05", "2025-12-01", "2027-11-30", "active"),
+    (6, "health", "PJICO sức khoẻ ba", "PJICO", "Trần Tấn Bình", "1960-02-10", "2025-11-01", "2027-10-31", "active"),
     (9, "health", "PTI người lạ", "PTI", "Nguyễn Văn Lạ", "1986-03-01", None, None, "active"),
-    (2, "life", "Nhân thọ", "Manulife", "Phan Tấn Vinh", "1960-01-05", None, None, "active"),
+    (2, "life", "Nhân thọ", "Manulife", "Trần Tấn Bình", "1960-02-10", None, None, "active"),
 ]
 CLAIMS = [  # id, contract_id, claim_no, treatment_date, end_date, facility, claimed, approved, status, note
     (1, 6, "HS-1", "2026-03-10", None, "Bệnh viện Hồng Ngọc", 1500000, 1200000, "partial", "đồng chi trả 20%"),
@@ -60,9 +60,9 @@ def test_reads_only_health_contracts_and_their_claims_without_touching_the_file(
     assert {c["contract_id"] for c in data["claims"]} == {6}                             # hồ sơ nhân thọ bỏ qua
     first = next(c for c in data["claims"] if c["claim_no"] == "HS-1")
     assert (first["insured"], first["date"], first["claimed"], first["approved"], first["status_label"], first["insurer"]) == \
-        ("Phan Tấn Vinh", "2026-03-10", 1500000, 1200000, "Duyệt một phần", "PJICO")
-    vinh = data["contracts"][0]
-    assert (vinh["insured_birth"], vinh["insured_age"], vinh["start"], vinh["end"]) == ("1960-01-05", 66, "2025-12-01", "2027-11-30")
+        ("Trần Tấn Bình", "2026-03-10", 1500000, 1200000, "Duyệt một phần", "PJICO")
+    binh = data["contracts"][0]
+    assert (binh["insured_birth"], binh["insured_age"], binh["start"], binh["end"]) == ("1960-02-10", 66, "2025-11-01", "2027-10-31")
     assert asyncio.run(finwealth.health_claims())["status"] == "ok"
     assert hashlib.sha256(fw_server.read_bytes()).hexdigest() == before                  # chỉ đọc, không đổi gì
 
@@ -95,9 +95,9 @@ def test_same_name_contracts_match_by_birth_date_first():
     assert finwealth.match_members(contracts, [a, b])[1]["id"] == "b"
 
 
-VINH = {"id": "vinh", "name": "Phan Tấn Vinh", "age": 66}
-ANH = {"id": "anh", "name": "Lê Thị Lệ Ảnh", "age": 62}
-KEYS = {"vinh": "nha|phan tan vinh|1960", "anh": "nha|le thi le anh|1964"}
+BINH = {"id": "binh", "name": "Trần Tấn Bình", "age": 66}
+ANH = {"id": "anh", "name": "Nguyễn Thị Hoa", "age": 62}
+KEYS = {"binh": "nha|tran tan binh|1960", "anh": "nha|nguyen thi hoa|1964"}
 
 
 def inv(key, day, facility, total, bhyt, paid):
@@ -107,36 +107,36 @@ def inv(key, day, facility, total, bhyt, paid):
 
 def test_costs_per_visit_bhyt_private_and_self_paid(fw_server):
     fw = finwealth.read(today=date(2026, 11, 22))
-    visits = {"vinh": [{"date": "2026-03-10", "facility": "BV Hồng Ngọc"}, {"date": "2026-04-15", "facility": "BV Bạch Mai"},
+    visits = {"binh": [{"date": "2026-03-10", "facility": "BV Hồng Ngọc"}, {"date": "2026-04-15", "facility": "BV Bạch Mai"},
                        {"date": "2026-05-02", "facility": "PK Medlatec"}, {"date": "2026-07-02", "facility": "BV Hồng Ngọc"}],
               "anh": [{"date": "2026-02-01", "facility": "Phòng khám Thu Cúc"}]}
-    invoices = [inv("vinh", "2026-03-10", "Bệnh viện Hồng Ngọc", 1500000, None, 1500000),
-                inv("vinh", "2026-04-15", "Bệnh viện Bạch Mai", 800000, 640000, 160000),
+    invoices = [inv("binh", "2026-03-10", "Bệnh viện Hồng Ngọc", 1500000, None, 1500000),
+                inv("binh", "2026-04-15", "Bệnh viện Bạch Mai", 800000, 640000, 160000),
                 inv("anh", "2026-02-01", "Phòng khám Thu Cúc", 900000, None, 900000)]
-    local = [{"id": 7, "member_key": KEYS["vinh"], "visit_date": "2026-03-10", "facility": "Bệnh viện Hồng Ngọc",
+    local = [{"id": 7, "member_key": KEYS["binh"], "visit_date": "2026-03-10", "facility": "Bệnh viện Hồng Ngọc",
               "amount_claimed": 1500000, "amount_paid": None, "status": "chua_nop", "status_label": "Chưa nộp", "insurer": "PJICO"},
              {"id": 8, "member_key": KEYS["anh"], "visit_date": "2026-02-01", "facility": "Phòng khám Thu Cúc",
               "amount_claimed": 900000, "amount_paid": 720000, "status": "da_tra", "status_label": "Đã chi trả", "insurer": "PTI"}]
-    t = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31")
+    t = costs.build([BINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31")
     rows = {(r["member"]["id"], r["date"]): r for r in t["rows"]}
-    a = rows[("vinh", "2026-03-10")]
+    a = rows[("binh", "2026-03-10")]
     assert (a["total"], a["bhyt"], a["paid"], a["private"], a["self"], a["claim_status"], a["claim_source"]) == \
         (1500000, None, 1500000, 1200000, 300000, "Duyệt một phần", "Finwealth")             # Finwealth thắng sổ của app
-    b = rows[("vinh", "2026-04-15")]
+    b = rows[("binh", "2026-04-15")]
     assert (b["total"], b["bhyt"], b["self"], b["claim_status"]) == (800000, 640000, 160000, "Chưa có hồ sơ bồi thường")
-    stay = rows[("vinh", "2026-07-02")]                                    # nằm viện 01–04/07 khớp lần khám 02/07
+    stay = rows[("binh", "2026-07-02")]                                    # nằm viện 01–04/07 khớp lần khám 02/07
     assert (stay["pending"], stay["paid"], stay["self"], stay["claim_level"]) == (10000000, 10000000, 10000000, "pending")
-    vinmec = rows[("vinh", "2026-08-20")]                                  # có hồ sơ bồi thường, chưa nhập phiếu khám
+    vinmec = rows[("binh", "2026-08-20")]                                  # có hồ sơ bồi thường, chưa nhập phiếu khám
     assert (vinmec["visit"], vinmec["paid"], vinmec["private"], vinmec["self"]) == (False, 600000, 500000, 100000)
     anh = rows[("anh", "2026-02-01")]
     assert (anh["private"], anh["self"], anh["claim_source"]) == (720000, 180000, "Sổ của app")
-    assert [(r["member"]["id"], r["date"]) for r in t["bare"]] == [("vinh", "2026-05-02")]
-    assert ("vinh", "2025-12-20") not in rows                              # năm khác
+    assert [(r["member"]["id"], r["date"]) for r in t["bare"]] == [("binh", "2026-05-02")]
+    assert ("binh", "2025-12-20") not in rows                              # năm khác
     assert t["totals"] == {"total": 3200000, "bhyt": 640000, "paid": 13160000, "private": 2420000, "pending": 10000000,
                            "self": 10740000, "with_cost": 5}
-    assert [(p["member"]["id"], p["visits"], p["private"]) for p in t["people"]] == [("vinh", 5, 1700000), ("anh", 1, 720000)]
+    assert [(p["member"]["id"], p["visits"], p["private"]) for p in t["people"]] == [("binh", 5, 1700000), ("anh", 1, 720000)]
     assert t["superseded"] == {7} and [c["insured"] for c in t["unmatched"]] == ["Nguyễn Văn Lạ"]
-    only = costs.build([VINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31", who="anh")
+    only = costs.build([BINH, ANH], KEYS, visits, invoices, local, fw, "2026-01-01", "2026-12-31", who="anh")
     assert [r["member"]["id"] for r in only["rows"]] == ["anh"]
 
 
@@ -157,36 +157,36 @@ def test_claims_page_shows_costs_from_finwealth(fw_server, tmp_path, monkeypatch
     page = login(app(), "nha", "matkhau-nha1").get("/boi-thuong?nam=2026")
     assert page.status_code == 200
     assert "Chi phí từng lần khám" in page.text and "lấy từ <b>Finwealth</b>" in page.text
-    assert "Phan Tấn Vinh" in page.text and "chưa khớp được với ai" in page.text      # kho trống: hợp đồng chưa khớp ai
+    assert "Trần Tấn Bình" in page.text and "chưa khớp được với ai" in page.text      # kho trống: hợp đồng chưa khớp ai
 
 
 def test_insured_names_with_notes_and_claim_dates_a_day_off_still_match():
-    """Dữ liệu thật 22/11/2026: Finwealth ghi 'Phan Tấn Vinh (ba)', 'Phan Hà Thiện Khôi (Sonic)'; hồ sơ của Khôi ghi khám
+    """Tình huống mẫu: Finwealth ghi 'Trần Tấn Bình (ba)', 'Lê Minh Khang (Bin)'; hồ sơ của Khang ghi khám
     01/11 ở Nhi Đồng 1 trong khi phiếu khám ghi 02/11 (cùng nơi) → vẫn là lần khám đó; lần 07/11 cùng nơi thì quá xa."""
-    khoi = {"id": "khoi", "name": "Phan Hà Thiện Khôi", "age": 1}
-    vinh2 = {"id": "vinh2", "name": "Phan Tấn Vinh", "age": 65}
-    other = {"id": "khoi2", "name": "Phan Hà Thiện Khôi", "age": 30}                   # trùng tên → phân biệt theo tuổi
-    contracts = [{"id": 8, "insured": "Phan Hà Thiện Khôi (Sonic)", "insured_age": 1, "start": "2026-10-01", "end": "2027-09-30"},
-                 {"id": 6, "insured": "Phan Tấn Vinh (ba)", "insured_age": 65}]
-    assert finwealth.person_name("Lê Thị Lệ Ảnh (mẹ)") == "Lê Thị Lệ Ảnh"
-    assert {k: m["id"] for k, m in finwealth.match_members(contracts, [khoi, vinh2, other]).items()} == {8: "khoi", 6: "vinh2"}
+    khang = {"id": "khang", "name": "Lê Minh Khang", "age": 1}
+    binh2 = {"id": "binh2", "name": "Trần Tấn Bình", "age": 65}
+    other = {"id": "khang2", "name": "Lê Minh Khang", "age": 30}                   # trùng tên → phân biệt theo tuổi
+    contracts = [{"id": 8, "insured": "Lê Minh Khang (Bin)", "insured_age": 1, "start": "2026-10-01", "end": "2027-09-30"},
+                 {"id": 6, "insured": "Trần Tấn Bình (ba)", "insured_age": 65}]
+    assert finwealth.person_name("Nguyễn Thị Hoa (mẹ)") == "Nguyễn Thị Hoa"
+    assert {k: m["id"] for k, m in finwealth.match_members(contracts, [khang, binh2, other]).items()} == {8: "khang", 6: "binh2"}
     fw = {"contracts": contracts, "claims": [
         {"contract_id": 8, "date": "2026-11-01", "end": "2026-11-01", "facility": "Bệnh viện Nhi Đồng 1", "claimed": 1100000,
          "approved": 1000000, "status": "partial", "status_label": "Duyệt một phần", "insurer": "PTICARE"},
         {"contract_id": 6, "date": "2026-11-03", "end": None, "facility": "Bệnh viện Đa khoa Hồng Hưng", "claimed": 832718,
          "approved": 465438, "status": "partial", "status_label": "Duyệt một phần", "insurer": "PJICO"}]}
-    keys = {"khoi": "k1", "vinh2": "k2", "khoi2": "k3"}
-    visits = {"khoi": [{"date": "2026-11-07", "facility": "Bệnh viện Nhi Đồng 1"},
+    keys = {"khang": "k1", "binh2": "k2", "khang2": "k3"}
+    visits = {"khang": [{"date": "2026-11-07", "facility": "Bệnh viện Nhi Đồng 1"},
                        {"date": "2026-11-03", "facility": "Phòng khám Đa khoa Tâm Anh Quận 7"},
                        {"date": "2026-11-02", "facility": "Bệnh viện Nhi Đồng 1"}],
-              "vinh2": [{"date": "2026-11-03", "facility": "Bệnh viện Đa khoa Hồng Hưng"}]}
+              "binh2": [{"date": "2026-11-03", "facility": "Bệnh viện Đa khoa Hồng Hưng"}]}
     local = [{"id": 1, "member_key": "k1", "visit_date": "2026-11-02", "facility": "Bệnh viện Nhi Đồng 1", "amount_claimed": 1100000,
               "status": "chua_nop", "status_label": "Chưa nộp"},
              {"id": 2, "member_key": "k1", "visit_date": "2026-11-03", "facility": "Phòng khám Đa khoa Tâm Anh Quận 7",
               "amount_claimed": 500000, "status": "chua_nop", "status_label": "Chưa nộp"}]
-    t = costs.build([khoi, vinh2, other], keys, visits, [], local, fw, "2026-01-01", "2026-12-31")
+    t = costs.build([khang, binh2, other], keys, visits, [], local, fw, "2026-01-01", "2026-12-31")
     got = {(r["member"]["id"], r["date"]): (r["private"], r["claim_status"]) for r in t["rows"] if r["fw"]}
-    assert got == {("khoi", "2026-11-02"): (1000000, "Duyệt một phần"), ("vinh2", "2026-11-03"): (465438, "Duyệt một phần")}
+    assert got == {("khang", "2026-11-02"): (1000000, "Duyệt một phần"), ("binh2", "2026-11-03"): (465438, "Duyệt một phần")}
     assert not any(r["date"] == "2026-11-01" for r in t["rows"])                       # không tách thành dòng riêng
     assert t["superseded"] == {1} and t["unmatched"] == [] and t["totals"]["private"] == 1465438
 
@@ -204,14 +204,14 @@ def test_period_filter_presets_custom_range_and_links():
     assert costs.period({"tu": "2026-10-01", "den": "sai"}, today)["label"] == "Từ 01/10/2026"
     assert costs.period({"nam": "2024"}, today)["query"] == {"nam": "2024"}
     assert costs.period({"ky": "hack"}, today)["key"] == "nam"
-    fw = {"contracts": [{"id": 6, "insured": "Phan Tấn Vinh (ba)"}], "claims": [
+    fw = {"contracts": [{"id": 6, "insured": "Trần Tấn Bình (ba)"}], "claims": [
         {"contract_id": 6, "date": "2026-11-03", "facility": "BV A", "claimed": 100, "approved": 80, "status": "partial",
          "status_label": "Duyệt một phần", "insurer": "PJICO"},
         {"contract_id": 6, "date": "2026-05-03", "facility": "BV A", "claimed": 50, "approved": 50, "status": "approved",
          "status_label": "Đã duyệt", "insurer": "PJICO"}]}
-    t = costs.build([VINH], {"vinh": "k"}, {}, [], [], fw, "2026-10-01", "2026-11-30")
+    t = costs.build([BINH], {"binh": "k"}, {}, [], [], fw, "2026-10-01", "2026-11-30")
     assert [r["date"] for r in t["rows"]] == ["2026-11-03"] and t["totals"]["private"] == 80
-    assert costs.build([VINH], {"vinh": "k"}, {}, [], [], fw)["totals"]["private"] == 130     # tất cả
+    assert costs.build([BINH], {"binh": "k"}, {}, [], [], fw)["totals"]["private"] == 130     # tất cả
 
 
 def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, tmp_path, monkeypatch):
