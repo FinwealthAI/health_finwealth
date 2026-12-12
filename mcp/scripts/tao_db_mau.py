@@ -12,7 +12,7 @@ Kết quả trong thư mục đích:
 
 App chỉ lấy dữ liệu Ví qua MCP, không mở file của Ví. Muốn trang Bồi thường / get_insurance_terms / get_social_insurance
 có số khi chạy thử, bật MCP Ví giả ở terminal khác: `python3 scripts/vi_mcp_mau.py <thư mục>/vi-mau.json` (env.sh đã trỏ
-FINWEALTH_MCP_URL / FINWEALTH_MCP_TOKEN vào nó).
+WALLET_MCP_URL / WALLET_MCP_TOKEN vào nó).
 
 Một hộ (tài khoản quản trị `nha_mau`, tài khoản chỉ xem `xem_mau` thấy mẹ và con), bốn người bịa: bố, mẹ, con nhỏ, bà.
 Phiếu khám / xét nghiệm có chỉ số (2 lần đo để có xu hướng), đơn thuốc + lịch nhắc uống, tiêm chủng (có hẹn mũi sau),
@@ -74,7 +74,7 @@ def _prepare_env(out: Path) -> None:
     os.environ["LEDGER_DB"] = str(out / "family.db")
     os.environ["IMPORT_DRAFT_DIR"] = str(out / "drafts")
     os.environ["HF_DB_KEY"] = ""            # SQLite thường như test (DB thật dùng SQLCipher)
-    os.environ.pop("FINWEALTH_OWNER", None)
+    os.environ.pop("WALLET_OWNER", None)
     os.environ["MCP_OWNER"] = ADMIN
     sys.path.insert(0, str(MCP_DIR))
 
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> None:
     _vi_export(out / "vi-mau.json")
     info = asyncio.run(_seed(out))
     env_lines = [f"LEDGER_DB={out / 'family.db'}", f"IMPORT_DRAFT_DIR={out / 'drafts'}",
-                 f"FINWEALTH_MCP_URL=http://127.0.0.1:{VI_MAU_PORT}/mcp", f"FINWEALTH_MCP_TOKEN={VI_MAU_TOKEN}",
+                 f"WALLET_MCP_URL=http://127.0.0.1:{VI_MAU_PORT}/mcp", f"WALLET_MCP_TOKEN={VI_MAU_TOKEN}",
                  "HF_DB_KEY=", f"MCP_OWNER={ADMIN}", f"MCP_AUTH_TOKEN={FULL_TOKEN}", f"MCP_READ_TOKEN={READ_TOKEN}",
                  "MCP_HOST=127.0.0.1", "MCP_PORT=8799", "MCP_PRIVACY_MODE=strict"]
     (out / "env.sh").write_text("\n".join(env_lines) + "\n", encoding="utf-8")

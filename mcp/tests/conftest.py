@@ -5,8 +5,10 @@ import pytest
 def no_real_finwealth(monkeypatch):
     """Test không bao giờ gọi Ví thật: bỏ token, xoá bộ nhớ đệm. Test nào cần thì bật MCP giả (tests/fake_wallet.serve)."""
     from health_finwealth import finwealth
-    monkeypatch.delenv("FINWEALTH_MCP_TOKEN", raising=False)
-    monkeypatch.setenv("FINWEALTH_MCP_URL", "http://127.0.0.1:9/mcp")
+    monkeypatch.delenv("WALLET_MCP_TOKEN", raising=False)
+    for old in ("FINWEALTH_MCP_TOKEN", "FINWEALTH_MCP_URL", "FINWEALTH_OWNER"):
+        monkeypatch.delenv(old, raising=False)
+    monkeypatch.setenv("WALLET_MCP_URL", "http://127.0.0.1:9/mcp")
     finwealth.clear_cache()
     yield
     finwealth.clear_cache()

@@ -79,8 +79,8 @@ class FakeWalletMcp:
 def serve(monkeypatch, request, export) -> FakeWalletMcp:
     """Bật MCP giả, trỏ app vào nó, tắt bộ nhớ đệm và bản dự phòng (test đọc lại ngay sau khi sửa dữ liệu)."""
     fake = FakeWalletMcp(export)
-    monkeypatch.setenv("FINWEALTH_MCP_URL", fake.url)
-    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", TOKEN)
+    monkeypatch.setenv("WALLET_MCP_URL", fake.url)
+    monkeypatch.setenv("WALLET_MCP_TOKEN", TOKEN)
     monkeypatch.setattr(finwealth, "CACHE_TTL", 0)
     monkeypatch.setattr(finwealth, "ERROR_TTL", 0)
     monkeypatch.setattr(finwealth, "STALE_MAX", 0)        # test nào thử bản cũ thì tự đặt lại

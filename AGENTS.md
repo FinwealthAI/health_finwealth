@@ -29,4 +29,4 @@ chỉ lấy hay gửi dữ liệu của thành phần khác qua API / MCP mà b�
 KHÔNG mở DB, file cấu hình, thư mục dữ liệu hay volume của dự án khác, kể cả chỉ đọc, kể cả làm "đường dự phòng".
 Cần dữ liệu mà bên kia chưa có API: thêm API bên đó (chỉ đọc, đúng phạm vi cần) rồi gọi, không đọc thẳng file.
 Ở đây: Health lấy bảo hiểm, BHXH và tham số luật BHXH của Ví chỉ qua MCP `get_health_insurance_data`
-(`FINWEALTH_MCP_URL` / `FINWEALTH_MCP_TOKEN`), không mở `wallet-ui.db` hay `health-config.json` của Ví, không ghi bảo hiểm.
+(`WALLET_MCP_URL` / `WALLET_MCP_TOKEN`), không mở `wallet-ui.db` hay `health-config.json` của Ví, không ghi bảo hiểm.

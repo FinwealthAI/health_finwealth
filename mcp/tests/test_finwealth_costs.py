@@ -69,9 +69,9 @@ def test_reads_only_health_contracts_and_their_claims_via_mcp(fw_server, request
 
 def test_off_unreachable_or_changed_format_degrade_to_a_message(fw_server, monkeypatch, request):
     fake = request.node.fake_wallet
-    monkeypatch.delenv("FINWEALTH_MCP_TOKEN")                                           # chưa đặt token → tắt
+    monkeypatch.delenv("WALLET_MCP_TOKEN")                                           # chưa đặt token → tắt
     assert finwealth.read()["status"] == "off" and not finwealth.configured()
-    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", "t" * 40)
+    monkeypatch.setenv("WALLET_MCP_TOKEN", "t" * 40)
     good = fake.export
     fake.export = lambda: {**good(), "contracts": [{"kind": "health", "name": "x"}]}       # Ví đổi định dạng (thiếu cột)
     out = finwealth.read()
@@ -227,3 +227,19 @@ def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, t
     assert "Ví trả về HTTP 503" in err and 'href="?tu=2026-06-01&amp;den=2026-11-30">Thử lại' in err   # thử lại giữ kỳ
     assert 'class="chip on" href="?ky=tatca"' in c.get("/boi-thuong?ky=tatca").text
     assert c.get("/boi-thuong?tu=abc&den=").status_code == 200
+
+
+def test_ten_bien_cu_van_dung_kem_canh_bao(monkeypatch, caplog):
+    """FINWEALTH_* là tên cũ của WALLET_*: vẫn đọc được, ghi cảnh báo một lần; tên mới thắng khi đặt cả hai."""
+    from health_finwealth import finwealth
+    monkeypatch.setattr(finwealth, "_warned", set())
+    monkeypatch.delenv("WALLET_MCP_URL", raising=False)
+    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", "c" * 40)
+    monkeypatch.setenv("FINWEALTH_MCP_URL", "http://127.0.0.1:7/mcp")
+    with caplog.at_level("WARNING"):
+        assert finwealth.api_configured()
+        assert finwealth.wenv("WALLET_MCP_URL") == "http://127.0.0.1:7/mcp"
+        finwealth.wenv("WALLET_MCP_TOKEN")
+    assert sum("FINWEALTH_MCP_TOKEN" in r.message for r in caplog.records) == 1
+    monkeypatch.setenv("WALLET_MCP_TOKEN", "m" * 40)
+    assert finwealth.wenv("WALLET_MCP_TOKEN") == "m" * 40

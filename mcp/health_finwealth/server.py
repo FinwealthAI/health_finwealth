@@ -831,10 +831,10 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
             async def run(members, g):
                 user = await owner()
                 if not finwealth.allowed_for(user, settings.mcp_owner):
-                    return {"error": "Tài khoản MCP này không được đọc sổ bảo hiểm Finwealth (xem FINWEALTH_OWNER)."}
+                    return {"error": "Tài khoản MCP này không được đọc sổ bảo hiểm Finwealth (xem WALLET_OWNER)."}
                 data = await asyncio.to_thread(finwealth.read_terms)
                 if data["status"] != "ok":
-                    return {"error": data["error"] or "Chưa nối sổ bảo hiểm Finwealth (FINWEALTH_MCP_TOKEN)."}
+                    return {"error": data["error"] or "Chưa nối sổ bảo hiểm Finwealth (WALLET_MCP_TOKEN)."}
                 everyone = members if members is not None else await records.members()
                 wanted = None
                 if member and not (g and g.is_all(member)):
@@ -914,10 +914,10 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
             async def run(members, g):
                 user = await owner()
                 if not finwealth.allowed_for(user, settings.mcp_owner):
-                    return {"error": "Tài khoản MCP này không được đọc sổ BHXH Finwealth (xem FINWEALTH_OWNER)."}
+                    return {"error": "Tài khoản MCP này không được đọc sổ BHXH Finwealth (xem WALLET_OWNER)."}
                 data = await asyncio.to_thread(finwealth.read_social)
                 if data["status"] != "ok":
-                    return {"error": data["error"] or "Chưa nối Finwealth (FINWEALTH_MCP_TOKEN)."}
+                    return {"error": data["error"] or "Chưa nối Finwealth (WALLET_MCP_TOKEN)."}
                 everyone = members if members is not None else await records.members()
                 wanted = None
                 if member and not (g and g.is_all(member)):

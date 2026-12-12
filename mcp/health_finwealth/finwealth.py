@@ -11,11 +11,13 @@ thu hồi nó (lý do bản 22/11 hỏng). Ví khởi động lại hay tạm l�
 kèm lời nhắc; quá hạn thì báo lỗi rõ và trang Bồi thường dùng sổ của app (không hiện số sai).
 
 Cấu hình (.env):
-  FINWEALTH_MCP_URL    MCP của Ví, mặc định http://127.0.0.1:8082/mcp (hai app cùng máy chủ).
-  FINWEALTH_MCP_TOKEN  tạo trên máy chủ Ví:
+  WALLET_MCP_URL    MCP của Ví, mặc định http://127.0.0.1:8082/mcp (hai app cùng máy chủ).
+  WALLET_MCP_TOKEN  tạo trên máy chủ Ví:
                        docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" \
                          --tools get_health_insurance_data
                        Không đặt → "off": trang Bồi thường chỉ dùng sổ của app.
+  WALLET_OWNER      tài khoản duy nhất được đọc (mặc định MCP_OWNER).
+  Tên cũ FINWEALTH_MCP_URL / FINWEALTH_MCP_TOKEN / FINWEALTH_OWNER vẫn đọc được nhưng ghi cảnh báo một lần; nên đổi.
 """
 from __future__ import annotations
 
@@ -44,13 +46,31 @@ class FinwealthError(Exception):
     pass
 
 
+_OLD_NAMES = {"WALLET_MCP_URL": "FINWEALTH_MCP_URL", "WALLET_MCP_TOKEN": "FINWEALTH_MCP_TOKEN",
+              "WALLET_OWNER": "FINWEALTH_OWNER"}
+_warned: set[str] = set()
+
+
+def wenv(name: str) -> str:
+    """Biến cấu hình nối Ví (WALLET_*). Còn đặt tên cũ FINWEALTH_* thì vẫn dùng, kèm cảnh báo một lần."""
+    value = env(name)
+    if value:
+        return value
+    old = _OLD_NAMES.get(name)
+    value = env(old) if old else ""
+    if value and old not in _warned:
+        _warned.add(old)
+        log.warning("%s là tên cũ, hãy đổi thành %s trong .env (tên cũ sẽ bị bỏ).", old, name)
+    return value
+
+
 def allowed_for(user: str, fallback_owner: str = "", *, is_admin: bool = False) -> bool:
-    """Chỉ ĐÚNG một tài khoản được đọc dữ liệu từ file Finwealth dùng chung của máy chủ: FINWEALTH_OWNER, mặc định
+    """Chỉ ĐÚNG một tài khoản được đọc dữ liệu từ file Finwealth dùng chung của máy chủ: WALLET_OWNER, mặc định
     MCP_OWNER (hoặc fallback_owner từ Settings). Nếu chưa đặt chủ sở hữu nào, chỉ tài khoản admin mới được đọc —
     tài khoản kho riêng khác không bao giờ thấy hợp đồng / hồ sơ bồi thường của người khác."""
     if not user:
         return False
-    target = env("FINWEALTH_OWNER") or env("MCP_OWNER") or fallback_owner
+    target = wenv("WALLET_OWNER") or env("MCP_OWNER") or fallback_owner
     return user == target if target else is_admin
 
 
@@ -78,16 +98,16 @@ _api_lock = threading.Lock()
 
 
 def api_configured() -> bool:
-    return bool(env("FINWEALTH_MCP_TOKEN"))
+    return bool(wenv("WALLET_MCP_TOKEN"))
 
 
 def _mcp_call() -> dict:
     """Một lệnh tools/call get_health_insurance_data → dữ liệu JSON trong khối <ket_qua_cong_cu>."""
-    url = env("FINWEALTH_MCP_URL") or DEFAULT_MCP_URL
+    url = wenv("WALLET_MCP_URL") or DEFAULT_MCP_URL
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                        "params": {"name": MCP_TOOL, "arguments": {}}}).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Authorization": f"Bearer {env('FINWEALTH_MCP_TOKEN')}", "Content-Type": "application/json",
+        "Authorization": f"Bearer {wenv('WALLET_MCP_TOKEN')}", "Content-Type": "application/json",
         "Accept": "application/json", "MCP-Protocol-Version": MCP_PROTOCOL})
     try:
         with urllib.request.urlopen(req, timeout=MCP_TIMEOUT) as r:     # noqa: S310 — URL do chủ máy chủ đặt trong .env
@@ -95,12 +115,12 @@ def _mcp_call() -> dict:
     except urllib.error.HTTPError as e:
         if e.code == 401:
             raise FinwealthError("Token MCP của Ví không hợp lệ, đã hết hạn hoặc bị thu hồi — tạo token dịch vụ mới trên máy chủ "
-                                 "Ví (mcp-admin.js service) rồi đặt FINWEALTH_MCP_TOKEN.") from e
+                                 "Ví (mcp-admin.js service) rồi đặt WALLET_MCP_TOKEN.") from e
         if e.code == 403:
-            raise FinwealthError("Ví từ chối địa chỉ này (Host/Origin) — kiểm tra FINWEALTH_MCP_URL.") from e
+            raise FinwealthError("Ví từ chối địa chỉ này (Host/Origin) — kiểm tra WALLET_MCP_URL.") from e
         raise FinwealthError(f"Ví trả về HTTP {e.code}.") from e
     except (urllib.error.URLError, OSError) as e:
-        raise FinwealthError("Không kết nối được MCP của Ví — kiểm tra dịch vụ wallet_mcp còn chạy và FINWEALTH_MCP_URL.") from e
+        raise FinwealthError("Không kết nối được MCP của Ví — kiểm tra dịch vụ wallet_mcp còn chạy và WALLET_MCP_URL.") from e
     try:
         msg = json.loads(raw)
     except ValueError as e:
@@ -126,7 +146,7 @@ def api_export() -> tuple[dict | None, str | None]:
     """(dữ liệu, None) khi đọc được qua MCP; (None, lỗi) khi MCP lỗi; (None, None) khi chưa đặt token. Có bộ nhớ đệm."""
     if not api_configured():
         return None, None
-    key = (env("FINWEALTH_MCP_URL") or DEFAULT_MCP_URL, env("FINWEALTH_MCP_TOKEN"))
+    key = (wenv("WALLET_MCP_URL") or DEFAULT_MCP_URL, wenv("WALLET_MCP_TOKEN"))
     with _api_lock:
         age = time.monotonic() - _api_cache["at"]
         if _api_cache["key"] == key and (_api_cache["data"] is not None and age < CACHE_TTL

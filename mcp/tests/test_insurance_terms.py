@@ -53,7 +53,7 @@ def fw_db(tmp_path, monkeypatch, request):
     conn.commit()
     conn.close()
     serve(monkeypatch, request, lambda: export_of(path, CFG["socialInsurance"]))
-    monkeypatch.delenv("FINWEALTH_OWNER", raising=False)
+    monkeypatch.delenv("WALLET_OWNER", raising=False)
     monkeypatch.delenv("MCP_OWNER", raising=False)
     return path
 

@@ -236,7 +236,7 @@ nói chuyện với thành phần khác qua API / MCP, không mở DB, file cấ
   quyền lợi, giá trị tài khoản, BHXH và tham số luật BHXH. Kết quả giữ 60 giây.
 - Token: **token dịch vụ** của Ví, chỉ đọc, chỉ mở đúng công cụ này, tạo bằng email chủ trên máy chủ:
   `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data`,
-  rồi đặt `FINWEALTH_MCP_URL` (mặc định `http://127.0.0.1:8082/mcp`) và `FINWEALTH_MCP_TOKEN` trong `mcp/.env`. Token này
+  rồi đặt `WALLET_MCP_URL` (mặc định `http://127.0.0.1:8082/mcp`) và `WALLET_MCP_TOKEN` trong `mcp/.env`. Token này
   không bị "Đăng xuất mọi thiết bị" hay khởi động lại `wallet_mcp` thu hồi; chỉ ngừng khi hết hạn hoặc bị `revoke`.
 - Ví tắt hay lỗi: trang Bồi thường và hai tool dùng số đọc được gần nhất trong 6 giờ, kèm ghi chú giờ đọc; quá 6 giờ thì
   báo lỗi rõ (token sai hay hết hạn, không kết nối được `wallet_mcp`, Ví đổi định dạng) và dùng sổ của app, không hiện số sai.
@@ -248,7 +248,7 @@ nói chuyện với thành phần khác qua API / MCP, không mở DB, file cấ
 - `get_insurance_terms` (điều khoản sức khoẻ / nhân thọ, hạn mức còn lại theo năm hợp đồng — cùng cách tính với
   `WalletUIClone/insurance.js`) và `get_social_insurance` (bản Python của `WalletUIClone/social.js`) dùng cùng dữ liệu đó,
   không lưu bản sao nào xuống đĩa. BHXH nối với thành viên bằng ngày sinh + giới tính (Finwealth không lưu họ tên ở đó);
-  người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `FINWEALTH_OWNER` (mặc định `MCP_OWNER`) đọc được.
+  người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `WALLET_OWNER` (mặc định `MCP_OWNER`) đọc được.
   Chế độ riêng tư KHÔNG trả ghi chú tự do của hợp đồng (thường chứa số thẻ, số hồ sơ, tên đại lý): điều khoản muốn AI
   thấy thì ghi vào điều kiện của quyền lợi. Quá 40 quyền lợi thì trả mỗi quyền lợi một dòng.
 - Lịch sử: 22/11/2026 (b287e11) app đọc qua MCP của Ví bằng token thường; 23/11 (4daf946) chuyển sang đọc thẳng

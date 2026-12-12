@@ -47,8 +47,8 @@ Sinh mỗi bí mật bằng `openssl rand -hex 32` (mỗi lần một giá trị
 | `MCP_OWNER` | tên tài khoản quản trị bạn tạo ở mục 4 |
 | `MCP_HOST`, `MCP_PORT` | `127.0.0.1` (hoặc IP Tailscale) và `8765` |
 | `MCP_ALLOWED_HOSTS` | khi mở trên IP Tailscale: `<IP>:8765,<tên máy>:8765` |
-| `FINWEALTH_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
-| `FINWEALTH_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
+| `WALLET_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
+| `WALLET_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `LOCAL_LLM_*` | AI đọc phiếu, tuỳ chọn |
 
 ## 3. Thử nhanh bằng dữ liệu mẫu (không cần tài khoản, không cần ví thật)
@@ -99,7 +99,7 @@ Bồi thường không báo lỗi đỏ về Ví là token ví đúng.
 
 | Hướng | Lấy gì | Dán vào |
 |---|---|---|
-| ví → health | trên máy ví: `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `FINWEALTH_MCP_TOKEN` trong `mcp/.env` (và `FINWEALTH_MCP_URL`) |
+| ví → health | trên máy ví: `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `WALLET_MCP_TOKEN` trong `mcp/.env` (và `WALLET_MCP_URL`) |
 | health → central-brain, đọc | `MCP_READ_TOKEN` trong `mcp/.env` | `HEALTH_MCP_TOKEN` trong `central-brain/.env` |
 | health → central-brain, ghi | `MCP_AUTH_TOKEN` trong `mcp/.env` | `HEALTH_WRITE_MCP_TOKEN` trong `central-brain/.env` |
 | URL cho central-brain | `http://<MCP_HOST>:8765/mcp` | `HEALTH_MCP_URL` trong `central-brain/.env` |

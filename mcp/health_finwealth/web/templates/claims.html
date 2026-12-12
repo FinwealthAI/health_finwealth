@@ -37,7 +37,7 @@
   <a href="{{ link({}) }}">Thử lại</a></div></div>
 {% else %}
 <div class="alert info ic-row">{{ icon('link') }}<div>Chưa nối Finwealth: kết quả duyệt bảo hiểm tư nhân đang lấy từ sổ của app.
-  Đặt <code>FINWEALTH_MCP_TOKEN</code> (token dịch vụ của Finwealth) để app tự nhập qua MCP (xem README).</div></div>
+  Đặt <code>WALLET_MCP_TOKEN</code> (token dịch vụ của Finwealth) để app tự nhập qua MCP (xem README).</div></div>
 {% endif %}
 {% for c in table.unmatched %}<div class="alert amber ic-row">{{ icon('info') }}<div>Hợp đồng <b>{{ c.name }}</b> ({{ c.insured }}) bên Finwealth
   chưa khớp được với ai trong hồ sơ — tên người được bảo hiểm phải trùng họ tên trên phiếu khám.</div></div>{% endfor %}
