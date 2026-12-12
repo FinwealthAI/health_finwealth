@@ -35,7 +35,8 @@ def _secret(secret: str | None) -> str:
 def file_key(secret: str) -> bytes:
     """Khoá AES-256 cho file: HKDF-SHA256 (RFC 5869, một khối) của HF_DB_KEY — không trùng khoá SQLCipher của DB."""
     if secret not in _keys:
-        prk = hmac.new(b"home-health/sealed", secret.encode(), hashlib.sha256).digest()
+        # Hằng số HKDF giữ nguyên tên cũ để file đã mã hoá vẫn mở được.
+        prk = hmac.new(b"health-finwealth/sealed", secret.encode(), hashlib.sha256).digest()
         _keys[secret] = hmac.new(prk, b"files v1\x01", hashlib.sha256).digest()
     return _keys[secret]
 
