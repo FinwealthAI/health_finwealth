@@ -10,6 +10,15 @@ from home_health.vn_import.schema import ExtractedDocument
 
 from home_health.vn_import import extract_ai, extract_openrouter as orx
 
+
+@pytest.fixture(autouse=True)
+def _chon_nha_cung_cap_kieu_cu(monkeypatch):
+    """Các test ở đây thử cách chọn nhà cung cấp khi KHÔNG đặt IMAGE_MODE (bỏ trống). Bản chia sẻ coi bỏ trống là local;
+    IMAGE_MODE có test riêng ở test_image_mode.py."""
+    from home_health import config
+    monkeypatch.setattr(config, "IMAGE_MODE_DEFAULT", "")
+
+
 DOC_JSON = {"document_kind": "xet_nghiem", "document_date": "2026-11-12",
             "patient": {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"},
             "lab_results": [{"name": "Glucose", "value": "8,4", "unit": "mmol/L", "reference_range": "3,9 - 6,4"}]}

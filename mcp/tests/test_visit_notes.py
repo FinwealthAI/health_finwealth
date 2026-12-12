@@ -16,6 +16,15 @@ from home_health.web import app, fhir_view, forms
 from home_health.web.health_view import member_view
 from home_health.web.history import build_history
 
+
+@pytest.fixture(autouse=True)
+def _chon_nha_cung_cap_kieu_cu(monkeypatch):
+    """Các test ở đây thử cách chọn nhà cung cấp khi KHÔNG đặt IMAGE_MODE (bỏ trống). Bản chia sẻ coi bỏ trống là local;
+    IMAGE_MODE có test riêng ở test_image_mode.py."""
+    from home_health import config
+    monkeypatch.setattr(config, "IMAGE_MODE_DEFAULT", "")
+
+
 MEMBER = {"name": "Nguyễn Văn Bình", "birth_date": "1960-03-05", "gender": "male"}
 TODAY = date(2026, 3, 10)
 NOTES = {"situation": "Trượt cầu thang 16:00 ngày 09/03", "symptoms": "Đau cổ chân\nKhông tê",

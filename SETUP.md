@@ -50,7 +50,16 @@ Sinh mỗi bí mật bằng `openssl rand -hex 32` (mỗi lần một giá trị
 | `WALLET_MCP_URL` | MCP của ví: `http://127.0.0.1:8082/mcp` (cùng máy) |
 | `WALLET_MCP_TOKEN` | **lấy từ ví**: token dịch vụ (mục 6) |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `LOCAL_LLM_*` | AI đọc phiếu, tuỳ chọn |
-| `IMAGE_MODE` | `local` (ảnh không rời máy), `cloud` (gửi ảnh lên AI đám mây) hoặc `auto`; xem mcp/README.md |
+| `IMAGE_MODE` | `local`, `cloud` hoặc `auto` (bắt buộc chọn, xem dưới) |
+
+**Chọn `IMAGE_MODE` (ảnh, PDF phiếu khám bạn nhập):**
+
+- `local`: ảnh không bao giờ rời máy. Cần model đọc ảnh chạy trong LM Studio (`LOCAL_LLM_*`). Máy không đủ mạnh hoặc
+  model chưa chạy thì trang Nhập phiếu báo là chưa đọc được và chỉ biến cần đổi. Bỏ trống cũng là `local`.
+- `cloud`: gửi ảnh lên OpenRouter hoặc Gemini, máy không có AI riêng vẫn dùng được. Đổi lại, mọi chữ in trong phiếu
+  (họ tên, ngày sinh, số thẻ BHYT, chẩn đoán) tới nhà cung cấp đó nguyên văn, vì không thể che chữ trong ảnh. Nên dùng
+  khoá trả phí và tắt cho phép lưu hoặc huấn luyện dữ liệu ở trang cài đặt của nhà cung cấp.
+- `auto`: dùng model trên máy khi nó đang chạy, không thì gửi lên đám mây. Log ghi lần nào đi đường nào.
 
 ## 3. Thử nhanh bằng dữ liệu mẫu (không cần tài khoản, không cần ví thật)
 

@@ -25,9 +25,8 @@ def env(name: str, default: str = "") -> str:
 
 
 IMAGE_MODES = ("local", "cloud", "auto")
-# Bỏ trống IMAGE_MODE thì giữ cách cũ (nhánh cá nhân hoá): web cho chọn mọi nhà cung cấp đã cấu hình,
-# MCP / dòng lệnh dùng model trên máy nếu có cấu hình, không thì AI đám mây.
-IMAGE_MODE_DEFAULT = ""
+# Bản chia sẻ: bỏ trống IMAGE_MODE = local (an toàn nhất khi người cài chưa chọn). SETUP.md mục 2 yêu cầu chọn rõ.
+IMAGE_MODE_DEFAULT = "local"
 
 
 def image_mode() -> str:

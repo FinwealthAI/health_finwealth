@@ -1,8 +1,8 @@
 """IMAGE_MODE: ảnh phiếu khám có được gửi lên AI đám mây không (tên biến chung với central-brain)."""
 import pytest
 
-from health_finwealth.errors import ExtractionError
-from health_finwealth.vn_import import extract_ai, extract_local
+from home_health.errors import ExtractionError
+from home_health.vn_import import extract_ai, extract_local
 
 
 @pytest.fixture
@@ -19,11 +19,10 @@ def local_up(monkeypatch, up: bool):
     monkeypatch.setattr(extract_local, "probe", lambda *a, **k: (up, "vlm-gia" if up else "", "" if up else "tắt"))
 
 
-def test_bo_trong_giu_cach_cu(keys):
+def test_bo_trong_la_local(keys):
     local_up(keys, False)
-    assert extract_ai.provider() == "openrouter"
-    keys.setenv("LOCAL_LLM_MODEL", "vlm-gia")
     assert extract_ai.provider() == "local"
+    assert not {o["id"]: o for o in extract_ai.providers()}["openrouter"]["available"]
 
 
 def test_local_khong_bao_gio_gui_anh_ra_ngoai(keys, tmp_path):
