@@ -32,6 +32,11 @@ Quy tắc bắt buộc:
 4. `flag` chỉ điền khi giấy có đánh dấu (H, L, ↑, ↓, *, in đậm/đỏ). Không tự so với ngưỡng.
 5. Mã ICD-10 chỉ điền khi giấy GHI SẴN. Mã LOINC chỉ điền khi chắc chắn.
 6. Ngày dạng YYYY-MM-DD (giấy VN ghi ngày/tháng/năm: 05/03/2026 là ngày 5 tháng 3).
+   `document_date` hay bị sót, hãy dò KỸ trước khi để null. Trên giấy VN, ngày của phiếu thường nằm ở CUỐI trang,
+   ngay TRÊN chỗ ký tên của bác sĩ / người đọc kết quả, dạng "…, ngày 05 tháng 03 năm 2026" hoặc
+   "TP.HCM, 05/03/2026" (có thể viết tay hoặc lẫn với con dấu). Thứ tự dò: dòng ngày ở chỗ ký → "Ngày trả kết quả" /
+   "Ngày khám" / "Ngày kê đơn" / "Ngày chụp/thực hiện" → ngày in ở đầu phiếu. KHÔNG lấy ngày sinh, ngày hẹn tái khám,
+   hạn thẻ BHYT hay ngày in trang làm ngày phiếu. Nhiều trang có ngày khác nhau → lấy ngày ký kết quả của trang chính.
 7. Không thêm lời khuyên, không diễn giải.
 8. `situation`, `symptoms` chỉ điền điều giấy có ghi. `doctor_notes` luôn để null (dành cho người nhà thuật lại);
    lời dặn in hoặc viết tay trên giấy ghi vào `conclusion`.

@@ -59,19 +59,25 @@
   {{ delbox('imaging_or_procedures.' ~ i) }}
 </div>
 {%- endmacro %}
+{#- class "vax" (không phải "imm": trùng .imm{display:flex} của trang Tiêm chủng làm vỡ lưới) -#}
 {% macro imm_row(i, r) -%}
-<div class="rowedit imm">
-  {{ inp('immunizations.' ~ i ~ '.vaccine', r.vaccine, ph='Tên vắc-xin', cls='wide') }}
-  {{ inp('immunizations.' ~ i ~ '.disease', r.disease, ph='Phòng bệnh', cls='wide') }}
+<div class="rowedit vax">
+  {{ inp('immunizations.' ~ i ~ '.vaccine', r.vaccine, 'Vắc-xin', ph='vd Vaxigrip Tetra', cls='wide') }}
+  {{ inp('immunizations.' ~ i ~ '.disease', r.disease, 'Phòng bệnh', ph='vd Cúm') }}
   {{ inp('immunizations.' ~ i ~ '.date', r.date, 'Ngày tiêm', type='date') }}
-  {{ inp('immunizations.' ~ i ~ '.dose', r.dose, 'Mũi', ph='Mũi 1, Nhắc lại…') }}
-  {{ inp('immunizations.' ~ i ~ '.dose_ml', r.dose_ml, 'Liều (ml)', mode='decimal') }}
-  {{ inp('immunizations.' ~ i ~ '.lot', r.lot, 'Số lô') }}
-  {{ inp('immunizations.' ~ i ~ '.manufacturer', r.manufacturer, 'Nơi sản xuất') }}
-  {{ inp('immunizations.' ~ i ~ '.route_site', r.route_site, 'Đường / vị trí tiêm') }}
-  {{ inp('immunizations.' ~ i ~ '.next_due', r.next_due, 'Hẹn mũi kế tiếp', type='date') }}
-  {{ inp('immunizations.' ~ i ~ '.note', r.note, 'Ghi chú', cls='wide') }}
+  {{ inp('immunizations.' ~ i ~ '.dose', r.dose, 'Mũi', ph='Mũi 1…') }}
+  {{ inp('immunizations.' ~ i ~ '.next_due', r.next_due, 'Hẹn mũi sau', type='date') }}
   {{ delbox('immunizations.' ~ i) }}
+  <details class="vax-more" {{ 'open' if r.dose_ml or r.lot or r.manufacturer or r.route_site or r.note }}>
+    <summary class="small">Số lô, liều, vị trí tiêm, ghi chú</summary>
+    <div class="fields">
+      {{ inp('immunizations.' ~ i ~ '.lot', r.lot, 'Số lô') }}
+      {{ inp('immunizations.' ~ i ~ '.dose_ml', r.dose_ml, 'Liều (ml)', mode='decimal') }}
+      {{ inp('immunizations.' ~ i ~ '.manufacturer', r.manufacturer, 'Nơi sản xuất') }}
+      {{ inp('immunizations.' ~ i ~ '.route_site', r.route_site, 'Đường / vị trí tiêm') }}
+      {{ inp('immunizations.' ~ i ~ '.note', r.note, 'Ghi chú', cls='wide') }}
+    </div>
+  </details>
 </div>
 {%- endmacro %}
 {% macro line_row(i, r) -%}
@@ -134,18 +140,16 @@
         {{ sel('member.gender', m.gender, {'male': 'Nam', 'female': 'Nữ'}, 'Giới tính') }}
       </div>
     </div>
-    <div class="card">
-      <h3>Thông tin chung</h3>
-      <div class="fields" style="margin-top:8px">
-        {{ sel('document_kind', doc.document_kind, KIND_LABEL, 'Loại giấy') }}
-        {{ inp('document_date', doc.document_date, 'Ngày (của phiếu)', type='date') }}
+    {#- Phiếu tiêm chủng: chỉ hiện ô cần cho mũi tiêm; các mục của phiếu khám (chẩn đoán, thuốc, viện phí…) gom vào
+        «Mục khác» thu gọn — ô vẫn nằm trong form nên lưu không mất dữ liệu. -#}
+    {% set vax = doc.document_kind == 'tiem_chung' %}
+    {% set visit_fields %}
         {{ sel('visit_kind', doc.visit_kind, VISIT_KINDS, 'Hình thức khám') }}
-        {{ inp('facility', doc.facility, 'Nơi khám', cls='wide') }}
         {{ inp('department', doc.department, 'Khoa / phòng') }}
-        {{ inp('doctor', doc.doctor, 'Bác sĩ') }}
         {{ inp('reason', doc.reason, 'Lý do khám', cls='wide') }}
         {{ inp('follow_up_date', doc.follow_up_date, 'Hẹn tái khám', type='date') }}
-      </div>
+    {% endset %}
+    {% set patient_block %}
       <h3 style="margin-top:14px">Người bệnh ghi trên phiếu</h3>
       <div class="fields" style="margin-top:8px">
         {{ inp('patient.name', doc.patient.name, 'Họ tên') }}
@@ -153,8 +157,8 @@
         {{ sel('patient.gender', doc.patient.gender, {'male': 'Nam', 'female': 'Nữ'}, 'Giới tính') }}
         {{ inp('patient.patient_code', doc.patient.patient_code, 'Mã bệnh nhân') }}
       </div>
-    </div>
-
+    {% endset %}
+    {% set rest %}
     <div class="card" id="dien-bien" style="margin-top:12px">
       <h3>Diễn biến &amp; lời bác sĩ</h3>
       <div class="small muted">Ghi theo lời người nhà. Đọc lại bằng AI không xoá phần này.</div>
@@ -170,7 +174,7 @@
     {{ section('sec-vital', 'Chỉ số sinh tồn', doc.vital_signs or [], vital_row) }}
     {{ section('sec-med', 'Thuốc', doc.medications or [], med_row) }}
     {{ section('sec-img', 'Chẩn đoán hình ảnh / thăm dò', doc.imaging_or_procedures or [], img_row) }}
-    {{ section('sec-imm', 'Tiêm chủng', doc.immunizations or [], imm_row) }}
+    {% if not vax %}{{ section('sec-imm', 'Tiêm chủng', doc.immunizations or [], imm_row) }}{% endif %}
 
     <div class="card" style="margin-top:12px">
       <h3>Viện phí</h3>
@@ -183,13 +187,43 @@
       </div>
     </div>
     {{ section('sec-line', 'Dòng chi phí', b.lines or [], line_row) }}
-
+    {% endset %}
+    {% set notes_card %}
     <div class="card" style="margin-top:12px">
       <div class="fields">
         <div class="wide"><label>{{ VISIT_NOTE_LABEL.conclusion }}</label><textarea name="conclusion">{{ doc.conclusion or '' }}</textarea></div>
         <div class="wide"><label>Chỗ đọc không chắc (để nhớ kiểm lại)</label><textarea name="unreadable_notes">{{ doc.unreadable_notes or '' }}</textarea></div>
       </div>
     </div>
+    {% endset %}
+
+    <div class="card">
+      <h3>Thông tin chung</h3>
+      <div class="fields" style="margin-top:8px">
+        {{ sel('document_kind', doc.document_kind, KIND_LABEL, 'Loại giấy') }}
+        {{ inp('document_date', doc.document_date, 'Ngày (của phiếu)', type='date') }}
+        {{ inp('facility', doc.facility, 'Nơi tiêm' if vax else 'Nơi khám', cls='wide') }}
+        {{ inp('doctor', doc.doctor, 'Bác sĩ') }}
+        {% if not vax %}{{ visit_fields }}{% endif %}
+      </div>
+      {% if not vax %}{{ patient_block }}{% endif %}
+    </div>
+
+    {% if vax %}
+    {{ section('sec-imm', 'Tiêm chủng', doc.immunizations or [], imm_row) }}
+    {{ notes_card }}
+    {% set filled = doc.diagnoses or doc.lab_results or doc.vital_signs or doc.medications or doc.imaging_or_procedures
+                    or doc.reason or doc.situation or doc.symptoms or b.total_amount or b.lines %}
+    <details class="card more-sections" style="margin-top:12px" {{ 'open' if filled }}>
+      <summary>Mục khác (người bệnh trên phiếu, khám, chẩn đoán, thuốc, viện phí…)</summary>
+      <div class="fields" style="margin-top:8px">{{ visit_fields }}</div>
+      {{ patient_block }}
+      {{ rest }}
+    </details>
+    {% else %}
+    {{ rest }}
+    {{ notes_card }}
+    {% endif %}
 
     <div class="sticky-actions actions">
       <button class="btn ghost" name="action" value="save">Lưu bản sửa</button>

@@ -3,6 +3,20 @@
 {% block main %}
 <a class="crumb" href="/nhap-phieu#da-luu">{{ icon('back') }} Nhập hồ sơ</a>
 <div class="page-h"><h1>Bản ghi trong nguồn</h1></div>
+{% if doc.draft_id %}
+<div class="card" id="ngay">
+  <div class="card-h"><span class="chip-ic">{{ icon('calendar') }}</span><h3>Ngày của phiếu</h3>
+    {% if doc.date %}<span class="badge">{{ doc.date|dmy }}</span>{% else %}<span class="badge" style="color:var(--warn)">chưa có ngày</span>{% endif %}</div>
+  {% if saved %}<p class="small" style="color:var(--ok, inherit)">Đã cập nhật ngày cho các bản ghi của phiếu.</p>{% endif %}
+  {% if error %}<p class="small" style="color:var(--warn)">{{ error }}</p>{% endif %}
+  <form method="post" action="/nguon/{{ sid }}/ngay" class="actions" style="margin-top:6px">
+    <input type="date" name="date" value="{{ doc.date or '' }}" max="{{ today }}" required>
+    <button class="btn sm">{{ 'Sửa ngày' if doc.date else 'Thêm ngày' }}</button>
+  </form>
+  <p class="small muted" style="margin-top:6px">Đổi ngày cho lần khám, chẩn đoán, xét nghiệm, đơn thuốc, tài liệu của phiếu này.
+    Mũi tiêm có ngày riêng và hẹn tái khám giữ nguyên; hồ sơ bồi thường đã mở không đổi theo.</p>
+</div>
+{% endif %}
 <div class="chips">
   {% for t, n in counts %}<a class="chip {{ 'on' if t == rtype }}" href="?loai={{ t }}">{{ TYPE_LABEL.get(t, t) }} ({{ n }})</a>{% endfor %}
 </div>
