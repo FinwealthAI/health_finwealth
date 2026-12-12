@@ -53,8 +53,9 @@ Cách dùng:
   đơn và MUỐN lưu → đưa bản tóm tắt cho họ xác nhận rồi mới gọi set_nutrition (mỗi lần lưu là một thời kỳ mới).
 - Bảo hiểm: BHYT thanh toán trực tiếp tại viện (chỉ ghi nhận số quỹ đã trả); bảo hiểm tư nhân (công ty có thể đổi mỗi năm) là BỒI
   THƯỜNG SAU qua app. Hồ sơ bồi thường tự mở khi nhập hoá đơn có tiền gia đình trả và người đó có bảo hiểm tư
-  nhân CÒN HIỆU LỰC vào ngày khám → list_claims (hạn nộp, giấy còn thiếu, file để nộp), update_claim khi người dùng báo đã nộp / bổ sung /
-  nhận tiền, get_cost_summary cho câu hỏi tiền. Khai thẻ bằng set_insurance.
+  nhân CÒN HIỆU LỰC vào ngày khám → list_claims (hạn nộp, giấy còn thiếu, file để nộp), get_cost_summary cho câu hỏi tiền.
+  App này KHÔNG ghi bảo hiểm: hợp đồng, thẻ và kết quả bồi thường ghi ở Ví (private-finance, propose_insurance_claim);
+  app tự nhập lại từ Ví.
 - Câu hỏi quyền lợi / điều khoản (có chi trả không, hạn mức còn lại, thời gian chờ) của bảo hiểm sức khoẻ / nhân thọ
   → get_insurance_terms (kind); bảo hiểm xã hội (thời gian đóng, điều kiện và ước tính lương hưu) → get_social_insurance.
 
@@ -731,7 +732,9 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         m = await _resolve(member, members, g)
         return m, records.ledger_key(m)
 
-    if not strict:
+    # Bảo hiểm chỉ ghi ở Ví (quyết định 3): hai tool ghi sổ bảo hiểm riêng của app chỉ đăng ký khi đặt
+    # MCP_ALLOW_INSURANCE_WRITE=1 (tạm, cho việc chuyển dần); đọc (list_insurance, list_claims) giữ nguyên.
+    if not strict and settings.mcp_allow_insurance_write:
         @tool(annotations=WRITES)
         async def set_insurance(member: str, kind: Literal["bhyt", "tu_nhan"], insurer: str,
                                 card_number: str | None = None, benefit_percent: int | None = None,
@@ -831,7 +834,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     return {"error": "Tài khoản MCP này không được đọc sổ bảo hiểm Finwealth (xem FINWEALTH_OWNER)."}
                 data = await asyncio.to_thread(finwealth.read_terms)
                 if data["status"] != "ok":
-                    return {"error": data["error"] or "Chưa nối sổ bảo hiểm Finwealth (FINWEALTH_DB)."}
+                    return {"error": data["error"] or "Chưa nối sổ bảo hiểm Finwealth (FINWEALTH_MCP_TOKEN)."}
                 everyone = members if members is not None else await records.members()
                 wanted = None
                 if member and not (g and g.is_all(member)):
@@ -914,7 +917,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     return {"error": "Tài khoản MCP này không được đọc sổ BHXH Finwealth (xem FINWEALTH_OWNER)."}
                 data = await asyncio.to_thread(finwealth.read_social)
                 if data["status"] != "ok":
-                    return {"error": data["error"] or "Chưa nối Finwealth (FINWEALTH_DB)."}
+                    return {"error": data["error"] or "Chưa nối Finwealth (FINWEALTH_MCP_TOKEN)."}
                 everyone = members if members is not None else await records.members()
                 wanted = None
                 if member and not (g and g.is_all(member)):

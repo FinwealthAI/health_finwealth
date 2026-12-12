@@ -20,6 +20,7 @@ from health_finwealth.vn_import.schema import ExtractedDocument
 from health_finwealth.web import app as appmod
 from health_finwealth.web import health_view
 from tests.test_finwealth_costs import make_db as make_fw_db
+from health_finwealth import finwealth
 from tests.test_viewer_access import app, family, login, make_viewer  # noqa: F401 (fixture)
 
 run = asyncio.run
@@ -156,9 +157,10 @@ def test_p0_5_names_match_blocks_distinct_vietnamese_names_and_partial_surnames(
 
 
 # ------------------------------------------------------------------ P1.1: Finwealth không rò rỉ sang tài khoản kho riêng khác
-def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_path, monkeypatch):
-    fw_path = make_fw_db(tmp_path / "wallet-ui.db")
-    monkeypatch.setenv("FINWEALTH_DB", str(fw_path))
+def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_path, monkeypatch, request):
+    from tests.fake_wallet import TOKEN, export_of, serve
+    fw_path = make_fw_db(tmp_path / "vi_gia.db")
+    fake = serve(monkeypatch, request, lambda: export_of(fw_path))
     monkeypatch.setattr(ledger, "DB_PATH", tmp_path / "family.db")
     monkeypatch.delenv("HF_DB_KEY", raising=False)
     with ledger.connect() as conn:
@@ -181,12 +183,12 @@ def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_p
     nha = login(asgi, "nha", "matkhau-nha1")
     assert "lấy từ <b>Finwealth</b>" in nha.get("/boi-thuong?nam=2026").text
 
-    # đường dẫn tuyệt đối trên server không lộ ra HTML khi file thiếu
-    secret_path = tmp_path / "secret-dir-xyz" / "wallet-ui.db"
-    monkeypatch.setenv("FINWEALTH_DB", str(secret_path))
+    # địa chỉ MCP và token không lộ ra HTML khi Ví lỗi
+    fake.status = 401
+    finwealth.clear_cache()
     err_page = nha.get("/boi-thuong?nam=2026").text
-    assert "Không thấy file dữ liệu Finwealth" in err_page
-    assert "secret-dir-xyz" not in err_page
+    assert "Token MCP của Ví" in err_page
+    assert TOKEN not in err_page and fake.url not in err_page
 
 
 # ------------------------------------------------------------------ P1.2: check_files chặn thư mục kho/nháp, MCP_IMPORT_DIR, pdf_to_images an toàn

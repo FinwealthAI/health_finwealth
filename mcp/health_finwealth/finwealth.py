@@ -1,32 +1,34 @@
-"""Hồ sơ bồi thường bảo hiểm sức khoẻ tư nhân bên Finwealth (app tài chính gia đình) — CHỈ ĐỌC.
+"""Bảo hiểm (sức khoẻ, nhân thọ) và BHXH bên Finwealth / Ví (app tài chính gia đình) — CHỈ ĐỌC, CHỈ QUA API.
 
-Người dùng ghi hồ sơ bồi thường ở Finwealth (Tài khoản › Bảo hiểm › hợp đồng sức khoẻ). Hai app chạy trên CÙNG máy chủ,
-CÙNG người dùng hệ thống, nên app này đọc thẳng file SQLite của Finwealth ở chế độ chỉ đọc (`mode=ro`): không token,
-không gọi mạng — không hỏng vì token hết hạn / bị thu hồi ("Đăng xuất mọi thiết bị" bên Finwealth từng thu hồi token cũ)
-hay vì container wallet_mcp đang khởi động lại. Không ghi gì sang Finwealth: SQLite từ chối mọi lệnh ghi trên kết nối
-mode=ro; file ở chế độ WAL nên Finwealth vẫn ghi bình thường trong lúc app đọc. (Token cũng không che chắn thêm được gì:
-app chạy bằng đúng người dùng sở hữu file đó.)
+Quy tắc của cả hệ thống: mỗi thành phần chỉ nói chuyện với thành phần khác qua API / MCP của nó, KHÔNG mở database hay
+file cấu hình của thành phần khác. Mọi ghi bảo hiểm (hợp đồng, sao kê, hồ sơ bồi thường) làm ở Ví; app này tự nhập lại
+bằng MỘT lệnh MCP tools/call get_health_insurance_data (cách gọi như bản 22/11, b287e11), dùng cho trang Bồi thường,
+MCP get_insurance_terms và get_social_insurance. Ví trả: hợp đồng bảo hiểm con người (bỏ xe), hồ sơ bồi thường, quyền lợi,
+số duyệt phân bổ vào quyền lợi, giá trị tài khoản mới nhất, BHXH và tham số luật BHXH (social_config).
 
-Chỉ đọc hai bảng: insurance_contracts (kind = 'health') và insurance_claims của các hợp đồng đó (CONTRACT_SQL,
-CLAIM_SQL). Điều khoản (read_terms, cho tool MCP get_insurance_terms) đọc thêm insurance_benefits — bảng quyền lợi
-người dùng chép từ hợp đồng — và insurance_claim_lines (số đã duyệt phân bổ vào từng quyền lợi) để tính hạn mức còn lại. Finwealth đổi tên bảng / cột → status "error" kèm lời nhắn, trang Bồi thường dùng sổ của app (không hiện số
-sai); tests/test_finwealth_costs.py dựng đúng các cột đang đọc.
+Token: token DỊCH VỤ của Ví (mcp-admin.js service), chỉ đọc, chỉ mở công cụ này; "Đăng xuất mọi thiết bị" bên Ví không
+thu hồi nó (lý do bản 22/11 hỏng). Ví khởi động lại hay tạm lỗi thì app dùng bản đọc được gần nhất (tối đa STALE_MAX giây)
+kèm lời nhắc; quá hạn thì báo lỗi rõ và trang Bồi thường dùng sổ của app (không hiện số sai).
 
 Cấu hình (.env):
-  FINWEALTH_DB   file wallet-ui.db của Finwealth (thư mục /data/db của container wallet_ui / wallet_mcp được gắn từ đây).
-                 Mặc định DEFAULT_DB; "off" = tắt. Không đặt và không có file ở chỗ mặc định → "off".
-Đọc mỗi lần mở trang (vài mili giây) — không bộ nhớ đệm, số liệu luôn mới.
+  FINWEALTH_MCP_URL    MCP của Ví, mặc định http://127.0.0.1:8082/mcp (hai app cùng máy chủ).
+  FINWEALTH_MCP_TOKEN  tạo trên máy chủ Ví:
+                       docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" \
+                         --tools get_health_insurance_data
+                       Không đặt → "off": trang Bồi thường chỉ dùng sổ của app.
 """
 from __future__ import annotations
 
 import asyncio
 import calendar
+import json
 import logging
 import re
-import sqlite3
+import threading
 import time
-from datetime import date, timedelta
-from pathlib import Path
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timedelta
 
 from .compact import fold
 from .config import env
@@ -34,14 +36,8 @@ from .dates import parse_day
 
 log = logging.getLogger(__name__)
 
-DEFAULT_DB = Path.home() / "private_finance" / "firefly-iii" / "import" / "db" / "wallet-ui.db"
 APPROVED = ("approved", "partial")
 STATUS_LABEL = {"approved": "Đã duyệt", "partial": "Duyệt một phần", "pending": "Đang xét", "rejected": "Từ chối"}
-CONTRACT_SQL = ("SELECT id, name, insurer, insured, insured_birth, start_date, end_date, status FROM insurance_contracts "
-                "WHERE kind = 'health' ORDER BY id")
-CLAIM_SQL = ("SELECT contract_id, claim_no, treatment_date, end_date, approved_date, facility, diagnosis, claimed, approved, "
-             "status, note FROM insurance_claims WHERE contract_id IN (SELECT id FROM insurance_contracts WHERE kind = 'health') "
-             "ORDER BY contract_id, treatment_date DESC, id DESC")
 
 
 class FinwealthError(Exception):
@@ -62,42 +58,114 @@ def off_result() -> dict:
     return {"status": "off", "error": None, "contracts": [], "claims": [], "at": None}
 
 
-def db_path() -> Path | None:
-    """File DB của Finwealth; None = tắt (FINWEALTH_DB=off, hoặc không đặt và không có file ở chỗ mặc định)."""
-    raw = env("FINWEALTH_DB")
-    if raw.lower() in ("off", "0", "false", "no"):
-        return None
-    if raw:
-        return Path(raw).expanduser()
-    return DEFAULT_DB if DEFAULT_DB.is_file() else None
-
-
 def configured() -> bool:
-    return db_path() is not None
+    return api_configured()
+
+
+# ------------------------------------------------------------------ đường 1: MCP của Ví (get_health_insurance_data)
+DEFAULT_MCP_URL = "http://127.0.0.1:8082/mcp"
+MCP_TOOL = "get_health_insurance_data"
+MCP_PROTOCOL = "2025-06-18"      # bản không cần phiên: mỗi lệnh tools/call tự mang token
+MCP_TIMEOUT = 10.0
+CACHE_TTL = 60                   # giây; Ví giới hạn 60 lượt gọi/phút mỗi kết nối
+ERROR_TTL = 15                   # lỗi cũng giữ một lúc để không gọi dồn khi Ví đang tắt
+RESULT_RE = re.compile(r"<ket_qua_cong_cu[^>]*>\s*(.*?)\s*</ket_qua_cong_cu>", re.S)
+EXPORT_KEYS = ("contracts", "claims", "claim_nos", "benefits", "claim_lines", "values", "social_people", "social_salaries")
+STALE_MAX = 6 * 3600              # Ví tạm lỗi: dùng bản đọc được gần nhất tối đa chừng này giây, kèm lời nhắc
+_api_cache: dict = {"at": 0.0, "data": None, "error": None, "key": None}
+_last_good: dict = {"at": 0.0, "data": None}
+_api_lock = threading.Lock()
+
+
+def api_configured() -> bool:
+    return bool(env("FINWEALTH_MCP_TOKEN"))
+
+
+def _mcp_call() -> dict:
+    """Một lệnh tools/call get_health_insurance_data → dữ liệu JSON trong khối <ket_qua_cong_cu>."""
+    url = env("FINWEALTH_MCP_URL") or DEFAULT_MCP_URL
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": MCP_TOOL, "arguments": {}}}).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Authorization": f"Bearer {env('FINWEALTH_MCP_TOKEN')}", "Content-Type": "application/json",
+        "Accept": "application/json", "MCP-Protocol-Version": MCP_PROTOCOL})
+    try:
+        with urllib.request.urlopen(req, timeout=MCP_TIMEOUT) as r:     # noqa: S310 — URL do chủ máy chủ đặt trong .env
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise FinwealthError("Token MCP của Ví không hợp lệ, đã hết hạn hoặc bị thu hồi — tạo token dịch vụ mới trên máy chủ "
+                                 "Ví (mcp-admin.js service) rồi đặt FINWEALTH_MCP_TOKEN.") from e
+        if e.code == 403:
+            raise FinwealthError("Ví từ chối địa chỉ này (Host/Origin) — kiểm tra FINWEALTH_MCP_URL.") from e
+        raise FinwealthError(f"Ví trả về HTTP {e.code}.") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise FinwealthError("Không kết nối được MCP của Ví — kiểm tra dịch vụ wallet_mcp còn chạy và FINWEALTH_MCP_URL.") from e
+    try:
+        msg = json.loads(raw)
+    except ValueError as e:
+        raise FinwealthError("MCP của Ví trả về dữ liệu lạ.") from e
+    if msg.get("error"):
+        raise FinwealthError(f"MCP của Ví báo lỗi: {str((msg['error'] or {}).get('message'))[:160]} (token cần mở công cụ "
+                             f"{MCP_TOOL}; Ví đã cập nhật chưa?)")
+    result = msg.get("result") or {}
+    text = "".join(c.get("text", "") for c in result.get("content") or [] if c.get("type") == "text")
+    if result.get("isError"):
+        raise FinwealthError(f"Ví: {text[:200]} (cần token dịch vụ của email chủ tài khoản Ví, mở công cụ {MCP_TOOL}).")
+    hit = RESULT_RE.search(text)
+    try:
+        data = json.loads(hit.group(1) if hit else text)
+    except ValueError as e:
+        raise FinwealthError("Không đọc được kết quả từ MCP của Ví.") from e
+    if not isinstance(data, dict) or any(not isinstance(data.get(k), list) for k in EXPORT_KEYS):
+        raise FinwealthError("Kết quả từ Ví thiếu bảng — có thể Ví đã đổi định dạng get_health_insurance_data.")
+    return data
+
+
+def api_export() -> tuple[dict | None, str | None]:
+    """(dữ liệu, None) khi đọc được qua MCP; (None, lỗi) khi MCP lỗi; (None, None) khi chưa đặt token. Có bộ nhớ đệm."""
+    if not api_configured():
+        return None, None
+    key = (env("FINWEALTH_MCP_URL") or DEFAULT_MCP_URL, env("FINWEALTH_MCP_TOKEN"))
+    with _api_lock:
+        age = time.monotonic() - _api_cache["at"]
+        if _api_cache["key"] == key and (_api_cache["data"] is not None and age < CACHE_TTL
+                                         or _api_cache["error"] is not None and age < ERROR_TTL):
+            return _api_cache["data"], _api_cache["error"]
+        try:
+            data, error = _mcp_call(), None
+        except FinwealthError as e:
+            log.warning("finwealth: %s", e)
+            data, error = None, str(e)
+        _api_cache.update(at=time.monotonic(), data=data, error=error, key=key)
+        if data is not None:
+            _last_good.update(at=time.time(), data=data)
+        return data, error
+
+
+def clear_cache() -> None:
+    with _api_lock:
+        _api_cache.update(at=0.0, data=None, error=None, key=None)
+        _last_good.update(at=0.0, data=None)
+
+
+def _source() -> tuple[dict | None, str | None, str | None]:
+    """(dữ liệu, lỗi, cảnh báo). Chưa đặt token → (None, None, None). MCP lỗi mà còn bản đọc được trong STALE_MAX giây
+    → dùng bản đó kèm cảnh báo (Ví khởi động lại, tạm mất kết nối)."""
+    data, error = api_export()
+    if data is not None or error is None:
+        return data, None, None
+    with _api_lock:
+        last, at = _last_good["data"], _last_good["at"]
+    if last is not None and time.time() - at < STALE_MAX:
+        when = datetime.fromtimestamp(at).strftime("%H:%M %d/%m")
+        return last, None, f"{error} Đang dùng số đọc được lúc {when}."
+    return None, error, None
 
 
 def _age(birth: str | None, today: date) -> int | None:
     b = parse_day(birth)
     return None if b is None else today.year - b.year - ((today.month, today.day) < (b.month, b.day))
-
-
-def _query(path: Path) -> tuple[list[dict], list[dict]]:
-    if not path.is_file():
-        log.warning("finwealth: không thấy file %s", path)
-        raise FinwealthError("Không thấy file dữ liệu Finwealth — kiểm tra biến môi trường FINWEALTH_DB.")
-    try:
-        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
-    except sqlite3.Error as e:
-        log.warning("finwealth: không mở được %s (%s)", path, e)
-        raise FinwealthError("Không mở được file dữ liệu Finwealth — kiểm tra quyền đọc file DB.") from e
-    try:
-        conn.row_factory = sqlite3.Row
-        return [dict(r) for r in conn.execute(CONTRACT_SQL)], [dict(r) for r in conn.execute(CLAIM_SQL)]
-    except sqlite3.Error as e:
-        log.warning("finwealth: lỗi đọc bảng từ %s (%s)", path, e)
-        raise FinwealthError("Không đọc được dữ liệu bảo hiểm của Finwealth — có thể Finwealth đã đổi cấu trúc bảng.") from e
-    finally:
-        conn.close()
 
 
 def _claim(contract: dict, r: dict) -> dict:
@@ -112,23 +180,29 @@ def _claim(contract: dict, r: dict) -> dict:
             "status_label": STATUS_LABEL.get(status, status), "note": r.get("note")}
 
 
-def read(today: date | None = None) -> dict:
-    """Đọc ngay từ file của Finwealth → {status: ok|off|error, error, contracts, claims, at}."""
-    path = db_path()
-    if path is None:
-        return off_result()
-    try:
-        rows, claim_rows = _query(path)
-    except FinwealthError as e:
-        log.warning("finwealth: %s", e)
-        return {"status": "error", "error": str(e), "contracts": [], "claims": [], "at": time.time()}
-    today = today or date.today()
+def _build(rows: list[dict], claim_rows: list[dict], today: date) -> dict:
     contracts = [{"id": r["id"], "name": r["name"], "insurer": r["insurer"], "insured": r["insured"],
                   "insured_birth": (r["insured_birth"] or "")[:10] or None, "insured_age": _age(r["insured_birth"], today),
                   "start": r["start_date"], "end": r["end_date"], "status": r["status"]} for r in rows]
     by_id = {c["id"]: c for c in contracts}
     claims = [_claim(by_id[r["contract_id"]], r) for r in claim_rows if r["contract_id"] in by_id]
     return {"status": "ok", "error": None, "contracts": contracts, "claims": claims, "at": time.time()}
+
+
+def read(today: date | None = None) -> dict:
+    """Hợp đồng sức khoẻ và hồ sơ bồi thường từ Ví (qua MCP) → {status: ok|off|error, error, contracts, claims, at[, via,
+    warning]}."""
+    data, error, warning = _source()
+    if data is None:
+        return {"status": "error", "error": error, "contracts": [], "claims": [], "at": time.time()} if error else off_result()
+    try:
+        health = [c for c in data["contracts"] if c.get("kind") == "health"]
+        out = {**_build(health, data["claims"], today or date.today()), "via": "mcp"}
+    except (KeyError, TypeError, AttributeError) as e:
+        log.warning("finwealth: dữ liệu MCP thiếu cột (%s)", e)
+        return {"status": "error", "error": "Dữ liệu bảo hiểm từ Ví thiếu cột — có thể Ví đã đổi định dạng "
+                f"{MCP_TOOL}.", "contracts": [], "claims": [], "at": time.time()}
+    return {**out, "warning": warning} if warning else out
 
 
 async def health_claims() -> dict:
@@ -169,13 +243,6 @@ HEALTH_CATEGORIES = ("medical", "critical", "accident")
 KIND_LABEL = {"health": "Sức khoẻ", "life": "Nhân thọ", "other": "Khác"}
 PERIOD_LABEL = {"month": "tháng", "quarter": "quý", "half": "nửa năm", "year": "năm", "single": "một lần"}
 CHILD_FACTORS = (0.2, 0.4, 0.6, 0.8)
-# Bảo hiểm con người (sức khoẻ, nhân thọ, khác) — bỏ bảo hiểm xe. Nơi gọi lọc theo loại bằng terms_for_kind().
-TERMS_CONTRACT_SQL = "SELECT * FROM insurance_contracts WHERE kind <> 'vehicle' ORDER BY id"
-TERMS_VALUE_SQL = ("SELECT contract_id, as_of, value FROM insurance_values v WHERE as_of = "
-                   "(SELECT MAX(as_of) FROM insurance_values w WHERE w.contract_id = v.contract_id)")
-TERMS_BENEFIT_SQL = "SELECT * FROM insurance_benefits ORDER BY contract_id, sort, id"
-TERMS_LINE_SQL = ("SELECT l.benefit_id, l.amount, l.days, c.contract_id, c.treatment_date FROM insurance_claim_lines l "
-                  "JOIN insurance_claims c ON c.id = l.claim_id WHERE c.status IN ('approved', 'partial')")
 
 
 def _add_months(day: str, months: int) -> str:
@@ -300,35 +367,9 @@ def _benefit_terms(b: dict, contract: dict, lines: list[dict], all_benefits: lis
     return {k: v for k, v in out.items() if v is not None}
 
 
-def read_terms(today: date | None = None) -> dict:
-    """Điều khoản bảo hiểm sức khoẻ từ Finwealth → {status: ok|off|error, error, contracts, secrets}.
-    `secrets` (số hợp đồng, số hồ sơ bồi thường, tên bên mua / thụ hưởng) KHÔNG trả ra ngoài — nơi gọi dùng để che trong ghi chú tự do."""
-    path = db_path()
-    if path is None:
-        return {"status": "off", "error": None, "contracts": [], "secrets": []}
-    if not path.is_file():
-        return {"status": "error", "error": "Không thấy file dữ liệu Finwealth — kiểm tra biến môi trường FINWEALTH_DB.",
-                "contracts": [], "secrets": []}
-    try:
-        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
-    except sqlite3.Error as e:
-        log.warning("finwealth: không mở được %s (%s)", path, e)
-        return {"status": "error", "error": "Không mở được file dữ liệu Finwealth — kiểm tra quyền đọc file DB.",
-                "contracts": [], "secrets": []}
-    try:
-        conn.row_factory = sqlite3.Row
-        contracts = [dict(r) for r in conn.execute(TERMS_CONTRACT_SQL)]
-        benefits = [dict(r) for r in conn.execute(TERMS_BENEFIT_SQL)]
-        lines = [dict(r) for r in conn.execute(TERMS_LINE_SQL)]
-        values = {r["contract_id"]: dict(r) for r in conn.execute(TERMS_VALUE_SQL)}
-        claim_nos = [r[0] for r in conn.execute("SELECT claim_no FROM insurance_claims WHERE claim_no <> ''")]
-    except sqlite3.Error as e:
-        log.warning("finwealth: lỗi đọc bảng quyền lợi từ %s (%s)", path, e)
-        return {"status": "error", "error": "Không đọc được bảng quyền lợi bảo hiểm của Finwealth — có thể Finwealth đã đổi "
-                "cấu trúc bảng.", "contracts": [], "secrets": []}
-    finally:
-        conn.close()
-    today_s = (today or date.today()).isoformat()
+def _build_terms(contracts: list[dict], benefits: list[dict], lines: list[dict], values: dict, claim_nos: list,
+                 today: date) -> dict:
+    today_s = today.isoformat()
     out, secrets = [], {str(n).strip() for n in claim_nos}
     for c in contracts:
         for k in ("policy_no", "policyholder", "beneficiary"):
@@ -356,6 +397,23 @@ def read_terms(today: date | None = None) -> dict:
     return {"status": "ok", "error": None, "contracts": out, "secrets": sorted(s for s in secrets if len(s) >= 3)}
 
 
+def read_terms(today: date | None = None) -> dict:
+    """Điều khoản bảo hiểm từ Ví (qua MCP) → {status: ok|off|error, error, contracts, secrets[, via, warning]}.
+    `secrets` (số hợp đồng, số hồ sơ bồi thường, tên bên mua / thụ hưởng) KHÔNG trả ra ngoài — nơi gọi dùng để che trong ghi chú tự do."""
+    data, error, warning = _source()
+    if data is None:
+        return {"status": "error" if error else "off", "error": error, "contracts": [], "secrets": []}
+    try:
+        values = {v["contract_id"]: v for v in data["values"]}
+        out = {**_build_terms(data["contracts"], data["benefits"], data["claim_lines"], values, data["claim_nos"],
+                              today or date.today()), "via": "mcp"}
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        log.warning("finwealth: dữ liệu quyền lợi từ MCP thiếu cột (%s)", e)
+        return {"status": "error", "error": "Dữ liệu quyền lợi bảo hiểm từ Ví thiếu cột — có thể Ví đã đổi định dạng "
+                f"{MCP_TOOL}.", "contracts": [], "secrets": []}
+    return {**out, "warning": warning} if warning else out
+
+
 def terms_for_kind(contract: dict, kind: str) -> list[dict] | None:
     """Quyền lợi của hợp đồng cần trả theo loại hỏi; None = bỏ hợp đồng.
     suc_khoe: hợp đồng sức khoẻ + quyền lợi y tế / bệnh hiểm nghèo / tai nạn gắn trong hợp đồng khác (sản phẩm bổ trợ).
@@ -371,16 +429,8 @@ def terms_for_kind(contract: dict, kind: str) -> list[dict] | None:
 
 
 # ------------------------------------------------------------------ BHXH bắt buộc — cho MCP get_social_insurance
-# Bản Python của WalletUIClone/social.js compute(); tham số luật đọc từ health-config.json của Finwealth (mục
-# socialInsurance) — KHÔNG chép số luật vào đây, để hai app luôn cùng một bộ tham số.
-def config_path() -> Path | None:
-    raw = env("FINWEALTH_CONFIG")
-    if raw:
-        return Path(raw).expanduser()
-    db = db_path()
-    return db.parents[3] / "WalletUIClone" / "health-config.json" if db and len(db.parents) > 3 else None
-
-
+# Bản Python của WalletUIClone/social.js compute(); tham số luật là mục socialInsurance trong health-config.json của
+# Ví, Ví gửi kèm qua MCP (social_config) — KHÔNG chép số luật vào đây, để hai app luôn cùng một bộ tham số.
 def _mi(month: str) -> int:
     return int(month[:4]) * 12 + int(month[5:7]) - 1
 
@@ -506,37 +556,8 @@ def social_compute(person: dict, salaries: list[dict], today: str, cfg: dict) ->
     }
 
 
-def read_social(today: date | None = None) -> dict:
-    """BHXH của mọi người đã khai trong Finwealth → {status, error, people: [{birth, sex, result}]}. CHỈ ĐỌC."""
-    import json
-    path, cpath = db_path(), config_path()
-    if path is None:
-        return {"status": "off", "error": None, "people": []}
-    if not path.is_file():
-        return {"status": "error", "error": "Không thấy file dữ liệu Finwealth — kiểm tra biến môi trường FINWEALTH_DB.",
-                "people": []}
-    try:
-        cfg = json.loads(cpath.read_text(encoding="utf-8"))["socialInsurance"] if cpath else None
-        if not cfg:
-            raise KeyError
-    except (OSError, ValueError, KeyError, TypeError):
-        return {"status": "error", "error": "Không đọc được tham số BHXH (health-config.json của Finwealth, biến "
-                "FINWEALTH_CONFIG).", "people": []}
-    try:
-        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
-    except sqlite3.Error:
-        return {"status": "error", "error": "Không mở được file dữ liệu Finwealth — kiểm tra quyền đọc file DB.", "people": []}
-    try:
-        conn.row_factory = sqlite3.Row
-        people = [dict(r) for r in conn.execute("SELECT profile_id, birth, sex FROM social_people")]
-        sal = [dict(r) for r in conn.execute("SELECT profile_id, from_month, salary FROM social_salaries")]
-    except sqlite3.Error as e:
-        log.warning("finwealth: lỗi đọc bảng BHXH từ %s (%s)", path, e)
-        return {"status": "error", "error": "Không đọc được dữ liệu BHXH của Finwealth — có thể Finwealth đã đổi cấu "
-                "trúc bảng.", "people": []}
-    finally:
-        conn.close()
-    today_s = (today or date.today()).isoformat()
+def _build_social(people: list[dict], sal: list[dict], cfg: dict, today: date) -> dict:
+    today_s = today.isoformat()
     out = []
     for p in people:
         try:
@@ -546,3 +567,25 @@ def read_social(today: date | None = None) -> dict:
             return {"status": "error", "error": "Tham số BHXH trong health-config.json không đúng dạng.", "people": []}
         out.append({"birth": p["birth"], "sex": p["sex"], "result": res})
     return {"status": "ok", "error": None, "people": out}
+
+
+def read_social(today: date | None = None) -> dict:
+    """BHXH của mọi người đã khai trong Ví (qua MCP) → {status, error, people: [{birth, sex, result}][, via, warning]}.
+    Tham số luật là mục socialInsurance trong health-config.json của Ví, Ví gửi kèm (social_config)."""
+    data, error, warning = _source()
+    if data is None:
+        return {"status": "error" if error else "off", "error": error, "people": []}
+    cfg = data.get("social_config")
+    if not isinstance(cfg, dict) or not cfg:
+        return {"status": "error", "error": "Ví chưa gửi tham số BHXH (mục socialInsurance của health-config.json).",
+                "people": []}
+    try:
+        out = _build_social(data["social_people"], data["social_salaries"], cfg, today or date.today())
+    except (KeyError, TypeError, AttributeError) as e:
+        log.warning("finwealth: dữ liệu BHXH từ MCP thiếu cột (%s)", e)
+        return {"status": "error", "error": f"Dữ liệu BHXH từ Ví thiếu cột — có thể Ví đã đổi định dạng {MCP_TOOL}.",
+                "people": []}
+    if out["status"] != "ok":
+        return out
+    out = {**out, "via": "mcp"}
+    return {**out, "warning": warning} if warning else out

@@ -58,6 +58,8 @@ class Settings:
     mcp_member_aliases: dict[str, str] = field(default_factory=dict)
     # ẩn luôn các tool bảo hiểm / bồi thường / chi phí trong chế độ strict
     mcp_privacy_hide_insurance: bool = False
+    # bảo hiểm chỉ ghi ở Ví: set_insurance / update_claim chỉ có trên MCP khi bật (mặc định tắt)
+    mcp_allow_insurance_write: bool = False
     # ẩn luôn tên cơ sở khám trong chế độ strict
     mcp_privacy_hide_facility: bool = False
     # token CHỈ ĐỌC cho /mcp (quy ước MCP nội bộ): chỉ thấy tool readOnlyHint — cấp cho client tự động (central-brain)
@@ -89,5 +91,6 @@ class Settings:
             mcp_privacy_mode=mode,
             mcp_member_aliases=parse_aliases(env("MCP_MEMBER_ALIASES")),
             mcp_privacy_hide_insurance=env_flag("MCP_PRIVACY_HIDE_INSURANCE"),
+            mcp_allow_insurance_write=env_flag("MCP_ALLOW_INSURANCE_WRITE"),
             mcp_privacy_hide_facility=env_flag("MCP_PRIVACY_HIDE_FACILITY"),
         )

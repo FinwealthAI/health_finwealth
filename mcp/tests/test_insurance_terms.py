@@ -1,4 +1,4 @@
-"""MCP get_insurance_terms: bảng quyền lợi đọc từ file Finwealth (chỉ đọc), hạn mức còn lại và che PII."""
+"""MCP get_insurance_terms: bảng quyền lợi nhận từ Ví qua MCP (chỉ đọc), hạn mức còn lại và che PII."""
 import json
 import sqlite3
 from datetime import date
@@ -26,8 +26,10 @@ CREATE TABLE insurance_claim_lines (id INTEGER PRIMARY KEY, claim_id INTEGER, be
 
 
 @pytest.fixture
-def fw_db(tmp_path, monkeypatch):
-    path = tmp_path / "wallet-ui.db"
+def fw_db(tmp_path, monkeypatch, request):
+    """Ví giả: dữ liệu trong file tạm, app chỉ nhận qua MCP giả (tests/fake_wallet.py), kèm tham số BHXH."""
+    from tests.fake_wallet import export_of, serve
+    path = tmp_path / "vi_gia.db"
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
     conn.execute("INSERT INTO insurance_contracts VALUES (1,'health','Thẻ sức khoẻ','PJICO','POL-778899','Lê Thị Ngoài',"
@@ -50,7 +52,7 @@ def fw_db(tmp_path, monkeypatch):
         (1, 1, 3, 4_000_000, None), (2, 2, 2, 1_000_000, None), (3, 3, 2, 1_000_000, None)])
     conn.commit()
     conn.close()
-    monkeypatch.setenv("FINWEALTH_DB", str(path))
+    serve(monkeypatch, request, lambda: export_of(path, CFG["socialInsurance"]))
     monkeypatch.delenv("FINWEALTH_OWNER", raising=False)
     monkeypatch.delenv("MCP_OWNER", raising=False)
     return path
@@ -111,10 +113,7 @@ CFG = {"socialInsurance": {
     "luongCoSo": [["2024-07", 2340000]], "capTimes": 20, "adjustFactors": {"2010": 1.5, "2025": 1.0}}}
 
 
-def test_social_insurance_matches_by_birth_and_hides_birth(pii_family, fw_db, tmp_path, monkeypatch):
-    cfg = tmp_path / "health-config.json"
-    cfg.write_text(json.dumps(CFG))
-    monkeypatch.setenv("FINWEALTH_CONFIG", str(cfg))
+def test_social_insurance_matches_by_birth_and_hides_birth(pii_family, fw_db):
     conn = sqlite3.connect(fw_db)
     conn.executescript("CREATE TABLE social_people (profile_id TEXT, birth TEXT, sex TEXT);"
                        "CREATE TABLE social_salaries (profile_id TEXT, from_month TEXT, salary REAL);")

@@ -1,7 +1,6 @@
 """Chi phí từng lần khám: đọc kết quả bồi thường bảo hiểm tư nhân thẳng từ file SQLite của Finwealth (chỉ đọc) và ghép
 với lần khám, hoá đơn (BHYT, người bệnh trả), sổ bồi thường của app → tổng chi phí, BHYT, tư nhân, tự trả."""
 import asyncio
-import hashlib
 import sqlite3
 from datetime import date
 
@@ -46,17 +45,17 @@ def make_db(path):
 
 
 @pytest.fixture
-def fw_server(tmp_path, monkeypatch):
-    """File Finwealth giả (đúng cột thật) cho app đọc."""
-    path = make_db(tmp_path / "wallet-ui.db")
-    monkeypatch.setenv("FINWEALTH_DB", str(path))
+def fw_server(tmp_path, monkeypatch, request):
+    """Ví giả: dữ liệu (đúng cột thật) trong file tạm, app chỉ nhận qua MCP giả (tests/fake_wallet.py)."""
+    from tests.fake_wallet import export_of, serve
+    path = make_db(tmp_path / "vi_gia.db")
+    request.node.fake_wallet = serve(monkeypatch, request, lambda: export_of(path))
     return path
 
 
-def test_reads_only_health_contracts_and_their_claims_without_touching_the_file(fw_server):
-    before = hashlib.sha256(fw_server.read_bytes()).hexdigest()
+def test_reads_only_health_contracts_and_their_claims_via_mcp(fw_server, request):
     data = finwealth.read(today=date(2026, 11, 22))
-    assert data["status"] == "ok" and [c["id"] for c in data["contracts"]] == [6, 9]      # hợp đồng nhân thọ bỏ qua
+    assert data["status"] == "ok" and data["via"] == "mcp" and [c["id"] for c in data["contracts"]] == [6, 9]   # bỏ nhân thọ
     assert {c["contract_id"] for c in data["claims"]} == {6}                             # hồ sơ nhân thọ bỏ qua
     first = next(c for c in data["claims"] if c["claim_no"] == "HS-1")
     assert (first["insured"], first["date"], first["claimed"], first["approved"], first["status_label"], first["insurer"]) == \
@@ -64,28 +63,24 @@ def test_reads_only_health_contracts_and_their_claims_without_touching_the_file(
     binh = data["contracts"][0]
     assert (binh["insured_birth"], binh["insured_age"], binh["start"], binh["end"]) == ("1960-02-10", 66, "2025-11-01", "2027-10-31")
     assert asyncio.run(finwealth.health_claims())["status"] == "ok"
-    assert hashlib.sha256(fw_server.read_bytes()).hexdigest() == before                  # chỉ đọc, không đổi gì
+    req = request.node.fake_wallet.requests[0]
+    assert req["body"]["params"]["name"] == "get_health_insurance_data" and req["auth"].startswith("Bearer ")
 
 
-def test_off_missing_file_or_changed_columns_degrade_to_a_message(fw_server, monkeypatch, tmp_path):
-    monkeypatch.setenv("FINWEALTH_DB", "off")
+def test_off_unreachable_or_changed_format_degrade_to_a_message(fw_server, monkeypatch, request):
+    fake = request.node.fake_wallet
+    monkeypatch.delenv("FINWEALTH_MCP_TOKEN")                                           # chưa đặt token → tắt
     assert finwealth.read()["status"] == "off" and not finwealth.configured()
-    monkeypatch.delenv("FINWEALTH_DB")                                                   # không đặt, chỗ mặc định không có file
-    monkeypatch.setattr(finwealth, "DEFAULT_DB", tmp_path / "khong-co.db")
-    assert finwealth.read()["status"] == "off"
-    monkeypatch.setattr(finwealth, "DEFAULT_DB", fw_server)                              # chỗ mặc định có file → tự nối
-    assert finwealth.read()["status"] == "ok"
-    monkeypatch.setenv("FINWEALTH_DB", str(tmp_path / "da-chuyen-cho.db"))              # đặt rõ mà không thấy file → báo lỗi
+    monkeypatch.setenv("FINWEALTH_MCP_TOKEN", "t" * 40)
+    good = fake.export
+    fake.export = lambda: {**good(), "contracts": [{"kind": "health", "name": "x"}]}       # Ví đổi định dạng (thiếu cột)
     out = finwealth.read()
-    assert out["status"] == "error" and "Không thấy file" in out["error"] and out["claims"] == []
-    assert not (tmp_path / "da-chuyen-cho.db").exists()                                  # mode=ro: không tạo file mới
-    conn = sqlite3.connect(fw_server)
-    conn.execute("ALTER TABLE insurance_claims RENAME COLUMN approved TO approved_amount")  # Finwealth đổi tên cột
-    conn.commit()
-    conn.close()
-    monkeypatch.setenv("FINWEALTH_DB", str(fw_server))
+    assert out["status"] == "error" and "thiếu cột" in out["error"] and out["claims"] == []
+    fake.export = lambda: {k: v for k, v in good().items() if k != "benefits"}          # Ví thiếu hẳn một bảng
+    assert "thiếu bảng" in finwealth.read()["error"]
+    fake.status = 401                                                                    # token bị thu hồi / hết hạn
     out = finwealth.read()
-    assert out["status"] == "error" and "đổi cấu trúc" in out["error"]
+    assert out["status"] == "error" and "mcp-admin.js service" in out["error"]
 
 
 def test_same_name_contracts_match_by_birth_date_first():
@@ -214,7 +209,7 @@ def test_period_filter_presets_custom_range_and_links():
     assert costs.build([BINH], {"binh": "k"}, {}, [], [], fw)["totals"]["private"] == 130     # tất cả
 
 
-def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, tmp_path, monkeypatch):
+def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, tmp_path, monkeypatch, request):
     from tests.test_viewer_access import app, login
     from health_finwealth import ledger
     from health_finwealth.store import users
@@ -225,10 +220,10 @@ def test_claims_page_period_filter_keeps_person_and_period_in_links(fw_server, t
     c = login(app(), "nha", "matkhau-nha1")
     page = c.get("/boi-thuong?tu=2026-06-01&den=2026-11-30").text
     assert "01/06/2026 – 30/11/2026" in page and 'value="2026-06-01"' in page and 'value="2026-11-30"' in page
-    assert "lấy từ <b>Finwealth</b>" in page and "lam-moi" not in page               # đọc thẳng, luôn mới: không cần "Cập nhật lại"
-    broken = fw_server.with_name("khac.db")
-    monkeypatch.setenv("FINWEALTH_DB", str(broken))
+    assert "lấy từ <b>Finwealth</b>" in page and "lam-moi" not in page
+    request.node.fake_wallet.status = 503                                               # Ví đang khởi động lại
+    finwealth.clear_cache()
     err = c.get("/boi-thuong?tu=2026-06-01&den=2026-11-30").text
-    assert "Không thấy file dữ liệu Finwealth" in err and 'href="?tu=2026-06-01&amp;den=2026-11-30">Thử lại' in err   # thử lại giữ kỳ
+    assert "Ví trả về HTTP 503" in err and 'href="?tu=2026-06-01&amp;den=2026-11-30">Thử lại' in err   # thử lại giữ kỳ
     assert 'class="chip on" href="?ky=tatca"' in c.get("/boi-thuong?ky=tatca").text
     assert c.get("/boi-thuong?tu=abc&den=").status_code == 200

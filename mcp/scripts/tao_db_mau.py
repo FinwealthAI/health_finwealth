@@ -7,9 +7,12 @@ Cách dùng (từ thư mục mcp/):
 Kết quả trong thư mục đích:
     family.db           DB của app (SQLite THƯỜNG, không mã hoá — giống test: HF_DB_KEY trống, máy thử không cần SQLCipher)
     drafts/             thư mục bản nháp nhập phiếu (IMPORT_DRAFT_DIR) — các phiếu mẫu đã ghi nằm ở drafts/committed/
-    wallet-ui.db        file Finwealth giả tối thiểu (đúng các bảng/cột finwealth.py đọc) → FINWEALTH_DB
-    health-config.json  tham số BHXH giả (mục socialInsurance) → FINWEALTH_CONFIG
+    vi-mau.json         dữ liệu bảo hiểm / BHXH giả đúng định dạng get_health_insurance_data của Ví (kèm tham số BHXH giả)
     env.sh              các biến môi trường để chạy web / MCP trên bộ mẫu (`set -a; . <thư mục>/env.sh; set +a`)
+
+App chỉ lấy dữ liệu Ví qua MCP, không mở file của Ví. Muốn trang Bồi thường / get_insurance_terms / get_social_insurance
+có số khi chạy thử, bật MCP Ví giả ở terminal khác: `python3 scripts/vi_mcp_mau.py <thư mục>/vi-mau.json` (env.sh đã trỏ
+FINWEALTH_MCP_URL / FINWEALTH_MCP_TOKEN vào nó).
 
 Một hộ (tài khoản quản trị `nha_mau`, tài khoản chỉ xem `xem_mau` thấy mẹ và con), bốn người bịa: bố, mẹ, con nhỏ, bà.
 Phiếu khám / xét nghiệm có chỉ số (2 lần đo để có xu hướng), đơn thuốc + lịch nhắc uống, tiêm chủng (có hẹn mũi sau),
@@ -40,6 +43,8 @@ ADMIN, ADMIN_PW = "nha_mau", "matkhau-mau-1"
 VIEWER, VIEWER_PW = "xem_mau", "matkhau-xem-1"
 FULL_TOKEN = "f0" * 20          # token giả, chỉ dùng với bộ mẫu
 READ_TOKEN = "r0" * 20
+VI_MAU_TOKEN = "v0" * 20        # token giả của MCP Ví giả (scripts/vi_mcp_mau.py)
+VI_MAU_PORT = 8792
 
 # Người bịa: khoá → (họ tên, ngày sinh, giới tính)
 PEOPLE = {
@@ -68,8 +73,6 @@ def _prepare_env(out: Path) -> None:
     """Đặt biến môi trường TRƯỚC khi import app (ledger.DB_PATH, importer.DRAFT_DIR đọc lúc import)."""
     os.environ["LEDGER_DB"] = str(out / "family.db")
     os.environ["IMPORT_DRAFT_DIR"] = str(out / "drafts")
-    os.environ["FINWEALTH_DB"] = str(out / "wallet-ui.db")
-    os.environ["FINWEALTH_CONFIG"] = str(out / "health-config.json")
     os.environ["HF_DB_KEY"] = ""            # SQLite thường như test (DB thật dùng SQLCipher)
     os.environ.pop("FINWEALTH_OWNER", None)
     os.environ["MCP_OWNER"] = ADMIN
@@ -204,10 +207,35 @@ def _coverages(conn, ledger) -> None:
                            valid_from="2026-01-01", valid_to="2026-12-31")
 
 
-def _finwealth_db(path: Path) -> None:
-    """Bảng/cột finwealth.py đọc (CONTRACT_SQL, CLAIM_SQL, TERMS_*, read_social) — như tests/test_finwealth_costs.py và
-    tests/test_insurance_terms.py."""
-    conn = sqlite3.connect(path)
+VI_EXPORT_SQL = {  # cùng câu SQL Ví dùng trong WalletUIClone/db.js healthExport() (như tests/fake_wallet.py)
+    "contracts": "SELECT * FROM insurance_contracts WHERE kind <> 'vehicle' ORDER BY id",
+    "claims": "SELECT contract_id, claim_no, treatment_date, end_date, approved_date, facility, diagnosis, claimed, approved, "
+              "status, note FROM insurance_claims WHERE contract_id IN (SELECT id FROM insurance_contracts WHERE kind <> "
+              "'vehicle') ORDER BY contract_id, treatment_date DESC, id DESC",
+    "benefits": "SELECT * FROM insurance_benefits ORDER BY contract_id, sort, id",
+    "claim_lines": "SELECT l.benefit_id, l.amount, l.days, c.contract_id, c.treatment_date FROM insurance_claim_lines l "
+                   "JOIN insurance_claims c ON c.id = l.claim_id WHERE c.status IN ('approved', 'partial')",
+    "values": "SELECT contract_id, as_of, value FROM insurance_values v WHERE as_of = "
+              "(SELECT MAX(as_of) FROM insurance_values w WHERE w.contract_id = v.contract_id)",
+    "social_people": "SELECT profile_id, birth, sex FROM social_people",
+    "social_salaries": "SELECT profile_id, from_month, salary FROM social_salaries",
+}
+
+
+def _vi_export(path: Path) -> None:
+    """Dựng bảng Ví giả trong bộ nhớ rồi ghi đúng định dạng get_health_insurance_data ra vi-mau.json."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    _finwealth_tables(conn)
+    data = {key: [dict(r) for r in conn.execute(sql)] for key, sql in VI_EXPORT_SQL.items()}
+    data["claim_nos"] = [r[0] for r in conn.execute("SELECT claim_no FROM insurance_claims WHERE claim_no <> ''")]
+    data["social_config"] = HEALTH_CONFIG["socialInsurance"]
+    conn.close()
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _finwealth_tables(conn: sqlite3.Connection) -> None:
+    """Bảng/cột Ví giả tối thiểu (đủ cho healthExport) — như tests/test_finwealth_costs.py và tests/test_insurance_terms.py."""
     conn.executescript("""
     CREATE TABLE insurance_contracts (id INTEGER PRIMARY KEY, profile_id TEXT, kind TEXT, name TEXT, insurer TEXT,
       policy_no TEXT, policyholder TEXT, insured TEXT, insured_birth TEXT, beneficiary TEXT, start_date TEXT, end_date TEXT,
@@ -253,7 +281,6 @@ def _finwealth_db(path: Path) -> None:
                      [("p1", "2012-01", 8_000_000), ("p1", "2020-01", 20_000_000), ("p1", "2025-07", 30_000_000)])
     conn.execute("PRAGMA journal_mode=WAL")
     conn.commit()
-    conn.close()
 
 
 HEALTH_CONFIG = {"socialInsurance": {   # tham số giả (cùng dạng health-config.json của Finwealth), không phải số luật
@@ -359,11 +386,10 @@ def main(argv: list[str] | None = None) -> None:
     import health_finwealth.web.reminders  # noqa: F401
     import health_finwealth.nutrition  # noqa: F401
     _determinism(args.seed)
-    _finwealth_db(out / "wallet-ui.db")
-    (out / "health-config.json").write_text(json.dumps(HEALTH_CONFIG, ensure_ascii=False, indent=1), encoding="utf-8")
+    _vi_export(out / "vi-mau.json")
     info = asyncio.run(_seed(out))
     env_lines = [f"LEDGER_DB={out / 'family.db'}", f"IMPORT_DRAFT_DIR={out / 'drafts'}",
-                 f"FINWEALTH_DB={out / 'wallet-ui.db'}", f"FINWEALTH_CONFIG={out / 'health-config.json'}",
+                 f"FINWEALTH_MCP_URL=http://127.0.0.1:{VI_MAU_PORT}/mcp", f"FINWEALTH_MCP_TOKEN={VI_MAU_TOKEN}",
                  "HF_DB_KEY=", f"MCP_OWNER={ADMIN}", f"MCP_AUTH_TOKEN={FULL_TOKEN}", f"MCP_READ_TOKEN={READ_TOKEN}",
                  "MCP_HOST=127.0.0.1", "MCP_PORT=8799", "MCP_PRIVACY_MODE=strict"]
     (out / "env.sh").write_text("\n".join(env_lines) + "\n", encoding="utf-8")

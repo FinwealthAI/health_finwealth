@@ -19,7 +19,7 @@ cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY
 sao lưu. Đối chiếu khoá đã cất: `store key-info` in dấu vân tay; tự tính trên máy mình bằng
 `read -rs K; printf %s "$K" | sha256sum | cut -c1-8; unset K`.
 
-Dữ liệu mẫu (toàn bộ bịa, SQLite thường, không đụng `data/`): `python3 scripts/tao_db_mau.py [--out /tmp/hf-mau]` tạo `family.db` + `wallet-ui.db` + `health-config.json` giả và `env.sh` để chạy web / MCP thử (đăng nhập `nha_mau` / `matkhau-mau-1`, chỉ xem `xem_mau` / `matkhau-xem-1`).
+Dữ liệu mẫu (toàn bộ bịa, SQLite thường, không đụng `data/`): `python3 scripts/tao_db_mau.py [--out /tmp/hf-mau]` tạo `family.db`, `vi-mau.json` (bảo hiểm / BHXH giả theo định dạng MCP của Ví) và `env.sh` để chạy web / MCP thử; số bảo hiểm cần bật MCP Ví giả `python3 scripts/vi_mcp_mau.py /tmp/hf-mau/vi-mau.json` (đăng nhập `nha_mau` / `matkhau-mau-1`, chỉ xem `xem_mau` / `matkhau-xem-1`).
 
 Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
 hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
@@ -199,7 +199,7 @@ Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_la
 `get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`,
 `get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Finwealth, che số hợp
 đồng, bên mua, thụ hưởng; `get_social_insurance` — BHXH bắt buộc: thời gian đóng, điều kiện và ước tính lương hưu, tính
-theo tham số luật trong `health-config.json` của Finwealth (`FINWEALTH_CONFIG`), chế độ riêng tư chỉ giữ NĂM nghỉ hưu).
+theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu).
 Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
 được bật** (`mcp_privacy.py`):
 
@@ -212,7 +212,7 @@ Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà c
   trong sổ, CCCD, SĐT VN, BHYT, email, địa chỉ và mã BN ngay cả trong ghi chú tự do (`doctor_notes`, `conclusion`,
   `note`…).
 - **Chặn tool nhạy cảm**: tắt `prepare_import`, `extract_document`, `commit_import`, `list_import_drafts`,
-  `discard_import`, `set_insurance`, `update_claim` trên MCP (nhập phiếu & sửa thẻ thực hiện trên web nội bộ). Tuỳ chọn
+  `discard_import` trên MCP (nhập phiếu thực hiện trên web nội bộ; `set_insurance`, `update_claim` đã tắt ở mọi chế độ vì bảo hiểm chỉ ghi ở Ví). Tuỳ chọn
   `MCP_PRIVACY_HIDE_INSURANCE=1` ẩn luôn `list_insurance`/`list_claims`/`get_cost_summary`/`get_insurance_terms`/`get_social_insurance`; `MCP_PRIVACY_HIDE_FACILITY=1`
   ẩn tên cơ sở khám. Đặt `MCP_PRIVACY_MODE=off` trong `mcp/.env` nếu muốn dùng lại đầy đủ như trước.
 
@@ -227,29 +227,33 @@ claude.ai web/mobile không vào được địa chỉ Tailscale.
 
 ### Nối Finwealth (kết quả duyệt bảo hiểm tư nhân)
 
-Hồ sơ bồi thường bảo hiểm sức khoẻ tư nhân được ghi ở Finwealth (Tài khoản › Bảo hiểm › hợp đồng sức khoẻ). Hai app
-chạy cùng máy chủ, cùng người dùng hệ thống, nên trang Bồi thường **đọc thẳng file SQLite của Finwealth ở chế độ chỉ
-đọc** (`finwealth.py`, `mode=ro`): không token, không gọi mạng. Mặc định
-`~/private_finance/firefly-iii/import/db/wallet-ui.db`; đổi bằng `FINWEALTH_DB` (`off` = tắt). Chỉ đọc hai bảng
-`insurance_contracts` (kind = health) và `insurance_claims` — Finwealth đổi cấu trúc hai bảng này thì trang báo lỗi và
-dùng sổ của app, không hiện số sai.
+Mọi ghi bảo hiểm (hợp đồng, sao kê, hồ sơ bồi thường) làm ở Finwealth / Ví (Tài khoản › Bảo hiểm). App này **không ghi
+bảo hiểm**: MCP không còn `set_insurance` và `update_claim` (bật lại tạm thời bằng `MCP_ALLOW_INSURANCE_WRITE=1`). Dữ
+liệu được tự nhập từ Ví (`finwealth.py`) **chỉ qua MCP của Ví**, theo quy tắc chung của cả hệ thống: mỗi thành phần chỉ
+nói chuyện với thành phần khác qua API / MCP, không mở DB, file cấu hình hay thư mục của nhau.
 
+- Một lệnh `get_health_insurance_data` trả hợp đồng (bỏ bảo hiểm xe), hồ sơ bồi thường, quyền lợi, số duyệt phân bổ vào
+  quyền lợi, giá trị tài khoản, BHXH và tham số luật BHXH. Kết quả giữ 60 giây.
+- Token: **token dịch vụ** của Ví, chỉ đọc, chỉ mở đúng công cụ này, tạo bằng email chủ trên máy chủ:
+  `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data`,
+  rồi đặt `FINWEALTH_MCP_URL` (mặc định `http://127.0.0.1:8082/mcp`) và `FINWEALTH_MCP_TOKEN` trong `mcp/.env`. Token này
+  không bị "Đăng xuất mọi thiết bị" hay khởi động lại `wallet_mcp` thu hồi; chỉ ngừng khi hết hạn hoặc bị `revoke`.
+- Ví tắt hay lỗi: trang Bồi thường và hai tool dùng số đọc được gần nhất trong 6 giờ, kèm ghi chú giờ đọc; quá 6 giờ thì
+  báo lỗi rõ (token sai hay hết hạn, không kết nối được `wallet_mcp`, Ví đổi định dạng) và dùng sổ của app, không hiện số sai.
 - Ghép theo người (họ tên người được bảo hiểm trùng họ tên trên phiếu khám; trùng tên thì theo ngày sinh, rồi tuổi), rồi
   theo ngày khám (nằm viện: lần khám đầu trong khoảng ngày điều trị) và nơi khám (chi nhánh cùng hệ thống là một nơi) —
   `web/costs.py`.
 - Lần khám đã có hồ sơ bên Finwealth thì số tư nhân lấy từ đó, hồ sơ cùng lần trong sổ của app không bị nhắc nộp nữa
   (cả ở "Việc cần làm"). Chưa có thì dùng sổ của app.
-- Đọc mỗi lần mở trang (vài mili giây), không bộ nhớ đệm.
-- MCP còn đọc (cùng file, cùng `mode=ro`, không lưu bản sao nào): `insurance_benefits`, `insurance_claim_lines`,
-  `insurance_values` cho `get_insurance_terms` (điều khoản sức khoẻ / nhân thọ, hạn mức còn lại theo năm hợp đồng — cùng
-  cách tính với `WalletUIClone/insurance.js`), `social_people`, `social_salaries` cho `get_social_insurance` (bản Python
-  của `WalletUIClone/social.js`; tham số luật đọc từ `health-config.json`, mặc định `WalletUIClone/health-config.json`
-  cạnh thư mục Finwealth, đổi bằng `FINWEALTH_CONFIG`). BHXH nối với thành viên bằng ngày sinh + giới tính (Finwealth không
-  lưu họ tên ở đó); người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `FINWEALTH_OWNER` (mặc định
-  `MCP_OWNER`) đọc được. Chế độ riêng tư KHÔNG trả ghi chú tự do của hợp đồng (thường chứa số thẻ, số hồ sơ, tên đại
-  lý): điều khoản muốn AI thấy thì ghi vào điều kiện của quyền lợi. Quá 40 quyền lợi thì trả mỗi quyền lợi một dòng.
-- Trước 23/11/2026 app đọc qua MCP của Finwealth bằng token; token đó bị Finwealth thu hồi khi tài khoản "Đăng xuất mọi
-  thiết bị" — lý do chuyển sang đọc file.
+- `get_insurance_terms` (điều khoản sức khoẻ / nhân thọ, hạn mức còn lại theo năm hợp đồng — cùng cách tính với
+  `WalletUIClone/insurance.js`) và `get_social_insurance` (bản Python của `WalletUIClone/social.js`) dùng cùng dữ liệu đó,
+  không lưu bản sao nào xuống đĩa. BHXH nối với thành viên bằng ngày sinh + giới tính (Finwealth không lưu họ tên ở đó);
+  người không khớp hồ sơ sức khoẻ thì chỉ báo số lượng. Chỉ tài khoản `FINWEALTH_OWNER` (mặc định `MCP_OWNER`) đọc được.
+  Chế độ riêng tư KHÔNG trả ghi chú tự do của hợp đồng (thường chứa số thẻ, số hồ sơ, tên đại lý): điều khoản muốn AI
+  thấy thì ghi vào điều kiện của quyền lợi. Quá 40 quyền lợi thì trả mỗi quyền lợi một dòng.
+- Lịch sử: 22/11/2026 (b287e11) app đọc qua MCP của Ví bằng token thường; 23/11 (4daf946) chuyển sang đọc thẳng
+  `wallet-ui.db` vì "Đăng xuất mọi thiết bị" thu hồi token đó; 12/12 quay lại chỉ dùng MCP, với token dịch vụ không bị
+  thu hồi theo cách ấy, và bỏ hẳn đường đọc file.
 
 ## Bảo mật
 

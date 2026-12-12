@@ -3,10 +3,13 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def no_real_finwealth(monkeypatch):
-    """Test không bao giờ đọc file Finwealth thật (máy chủ chạy test trước khi deploy, file thật nằm ở chỗ mặc định): test
-    nào cần thì tự dựng file giả (xem test_finwealth_costs.fw_server)."""
-    monkeypatch.setenv("FINWEALTH_DB", "off")
+    """Test không bao giờ gọi Ví thật: bỏ token, xoá bộ nhớ đệm. Test nào cần thì bật MCP giả (tests/fake_wallet.serve)."""
+    from health_finwealth import finwealth
+    monkeypatch.delenv("FINWEALTH_MCP_TOKEN", raising=False)
+    monkeypatch.setenv("FINWEALTH_MCP_URL", "http://127.0.0.1:9/mcp")
+    finwealth.clear_cache()
     yield
+    finwealth.clear_cache()
 
 
 @pytest.fixture(autouse=True)
