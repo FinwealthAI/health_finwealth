@@ -150,9 +150,9 @@ def test_p0_5_names_match_blocks_distinct_vietnamese_names_and_partial_surnames(
 
     # các trường hợp hợp lệ vẫn khớp
     assert validate.names_match("Nguyễn Bình", "Nguyễn Văn Bình", lenient=False)
-    assert validate.names_match("PHAN TN VINH", "Phan Tấn Vinh", lenient=True)
+    assert validate.names_match("TRAN TN BINH", "Trần Tấn Bình", lenient=True)
     assert validate.names_match("PHAN THỊ MỸ HUYN", "Phan Thị Mỹ Huyền", lenient=True)
-    assert validate.names_match("Phan Tấn V", "Phan Tấn Vinh", lenient=True)
+    assert validate.names_match("Trần Tấn B", "Trần Tấn Bình", lenient=True)
 
 
 # ------------------------------------------------------------------ P1.1: Finwealth không rò rỉ sang tài khoản kho riêng khác
@@ -167,7 +167,7 @@ def test_p1_1_finwealth_isolated_to_configured_owner_and_hides_server_path(tmp_p
     # tài khoản kho riêng nhập đúng tên người được bảo hiểm trong Finwealth
     bundle = json.dumps({"resourceType": "Bundle", "type": "transaction", "entry": [{
         "fullUrl": "urn:uuid:p1",
-        "resource": {"resourceType": "Patient", "id": "p1", "name": [{"text": "Phan Tấn Vinh"}], "birthDate": "1960-01-05"},
+        "resource": {"resourceType": "Patient", "id": "p1", "name": [{"text": "Trần Tấn Bình"}], "birthDate": "1960-02-10"},
     }]}).encode()
     run(LocalStore("rieng").upload_bundle(bundle))
 

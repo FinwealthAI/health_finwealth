@@ -169,7 +169,7 @@ def test_home_puts_people_needing_attention_first_with_fixed_colors(tmp_path, mo
 
 
 def test_flagged_labs_outside_key_metrics_go_first_and_change_status():
-    # Lệ Ảnh 08/08/2026: huyết áp, đường huyết… trong ngưỡng nhưng tiểu cầu thấp, M2BPGi cao trên phiếu
+    # Ví dụ 08/08/2026: huyết áp, đường huyết… trong ngưỡng nhưng tiểu cầu thấp, M2BPGi cao trên phiếu
     def lab(rid, name, v, unit, interp, day="2026-08-08"):
         raw = {"resourceType": "Observation", "code": {"text": name}, "valueQuantity": {"value": v, "unit": unit},
                "interpretation": [{"text": interp}], "category": [{"coding": [{"code": "laboratory"}]}]}

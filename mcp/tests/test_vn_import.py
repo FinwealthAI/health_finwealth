@@ -119,18 +119,18 @@ def _blocking(doc, member):
 
 def test_ai_misread_name_is_tolerated_but_other_person_still_blocks():
     from health_finwealth.vn_import.importer import align_with_member
-    existing = {"name": "Phan Tấn Vinh", "birth_date": "1961-07-16", "gender": "male", "existing": True}
-    ocr = _doc(patient={"name": "PHAN TN VINH", "birth_date": "1961-07-16", "gender": "male"})   # AI sót dấu «Ấ»
+    existing = {"name": "Trần Tấn Bình", "birth_date": "1961-04-21", "gender": "male", "existing": True}
+    ocr = _doc(patient={"name": "TRAN TN BINH", "birth_date": "1961-04-21", "gender": "male"})   # AI sót dấu «Ấ»
     assert _blocking(ocr, existing) == []
     align_with_member(ocr, existing)
-    assert ocr.patient.name == "Phan Tấn Vinh"                      # lấy theo thành viên đã chọn, khỏi sửa tay
+    assert ocr.patient.name == "Trần Tấn Bình"                      # lấy theo thành viên đã chọn, khỏi sửa tay
     # thành viên mới người dùng gõ cụt, chưa có ngày sinh → tên/ngày sinh/giới tính lấy theo phiếu để soát
-    new = {"name": "Phan  Tấn V", "birth_date": None, "gender": None, "existing": False}
-    ocr2 = _doc(patient={"name": "PHAN TN VINH", "birth_date": "1961-07-16", "gender": "male"})
+    new = {"name": "Trần  Tấn B", "birth_date": None, "gender": None, "existing": False}
+    ocr2 = _doc(patient={"name": "TRAN TN BINH", "birth_date": "1961-04-21", "gender": "male"})
     new = align_with_member(ocr2, new)
-    assert _blocking(ocr2, new) == [] and new["birth_date"] == "1961-07-16" and new["gender"] == "male"
+    assert _blocking(ocr2, new) == [] and new["birth_date"] == "1961-04-21" and new["gender"] == "male"
     # nhầm người: tên khác hẳn → vẫn chặn
-    other = _doc(patient={"name": "PHAN THỊ MỸ HUYỀN", "birth_date": "1961-07-16", "gender": "male"})
+    other = _doc(patient={"name": "PHAN THỊ MỸ HUYỀN", "birth_date": "1961-04-21", "gender": "male"})
     assert any("KHÁC thành viên" in m for m in _blocking(other, existing))
     # hai người tên gần giống nhưng khác năm sinh (thành viên có sẵn) → vẫn chặn
     an = {"name": "Nguyễn Văn An", "birth_date": "1980-01-01", "gender": "male", "existing": True}
@@ -140,18 +140,18 @@ def test_ai_misread_name_is_tolerated_but_other_person_still_blocks():
 
 def test_guess_member_from_name_on_sheet():
     from health_finwealth.vn_import.importer import guess_member
-    fam = [{"id": "a1", "name": "Phan Tấn Vinh", "birth_date": "1961-07-16", "gender": "male"},
+    fam = [{"id": "a1", "name": "Trần Tấn Bình", "birth_date": "1961-04-21", "gender": "male"},
            {"id": "b2", "name": "Phan Thị Mỹ Huyền", "birth_date": "1965-02-01", "gender": "female"},
            {"id": "c3", "name": "Nguyễn Văn An", "birth_date": None, "gender": "male"},
            {"id": "d4", "name": "Nguyễn Văn Anh", "birth_date": None, "gender": "male"}]
     pat = lambda name, birth=None: _doc(patient={"name": name, "birth_date": birth})
-    m, cands, notes = guess_member(fam, pat("PHAN TN VINH", "1961-07-16"))           # AI sót dấu → vẫn nhận ra
+    m, cands, notes = guess_member(fam, pat("TRAN TN BINH", "1961-04-21"))           # AI sót dấu → vẫn nhận ra
     assert m["member_id"] == "a1" and m["existing"] and m["auto"] and not cands
     assert notes and notes[0][0] == "kiem_tra" and "gần đúng" in notes[0][1]
-    m, _, notes = guess_member(fam, pat("PHAN TẤN VINH", "1961"))
+    m, _, notes = guess_member(fam, pat("TRẦN TẤN BÌNH", "1961"))
     assert m["member_id"] == "a1" and notes == []                                       # khớp hẳn → không cần nhắc
-    m, _, _ = guess_member(fam, pat("PHAN TẤN VINH", "1990-01-01"))                    # khác năm sinh → người khác
-    assert m["existing"] is False and m["name"] == "Phan Tấn Vinh" and m["birth_date"] == "1990-01-01"
+    m, _, _ = guess_member(fam, pat("TRẦN TẤN BÌNH", "1990-01-01"))                    # khác năm sinh → người khác
+    assert m["existing"] is False and m["name"] == "Trần Tấn Bình" and m["birth_date"] == "1990-01-01"
     m, cands, _ = guess_member(fam, pat("NGUYỄN VĂN AN"))                               # «An»/«Anh» → ưu tiên trùng hẳn
     assert m["member_id"] == "c3" and not cands
     m, cands, notes = guess_member(fam, pat("NGUYEN VAN A"))                            # mơ hồ → không tự gộp
