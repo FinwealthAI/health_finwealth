@@ -112,6 +112,9 @@ FAKE = bundle(
      "code": {"text": "Thoát vị đĩa đệm"}, "recordedDate": "2026-09-01"},
     {"resourceType": "DiagnosticReport", "id": "r1", "status": "final", "subject": {"reference": "urn:uuid:p1"},
      "code": {"text": "Siêu âm ổ bụng tổng quát"}, "conclusion": "Gan nhiễm mỡ độ 1", "effectiveDateTime": "2026-10-01"},
+    {"resourceType": "MedicationRequest", "id": "mr1", "status": "active", "intent": "order",
+     "subject": {"reference": "urn:uuid:p1"}, "medicationCodeableConcept": {"text": "Tenofovir giả 300mg"},
+     "authoredOn": "2026-10-01", "reasonCode": [{"text": "Viêm gan B mạn"}]},
 )
 
 
@@ -199,6 +202,56 @@ def test_viewer_sees_organs_but_cannot_place(web):
     assert page.status_code == 200 and "Nhờ AI" not in page.text
     r = v.post(f"/thanh-vien/{m['id']}/co-quan", data={"action": "set", "key": "chi so la xyz", "organ": "than"})
     assert r.status_code == 403
+
+
+def test_person_page_puts_attention_then_organs_then_the_rest(web):
+    c, m, _ = web
+    html = c.get(f"/thanh-vien/{m['id']}").text
+    i_watch, i_organs, i_more = html.index('id="theo-doi"'), html.index('id="co-quan"'), html.index("Xem kiểu khác")
+    assert i_watch < i_organs < i_more                                   # 3 tầng: cần chú ý → cơ quan → còn lại
+    grid = html[i_organs:html.index("Tất cả cơ quan")]
+    assert f'/thanh-vien/{m["id"]}/co-quan/gan' in grid and "1 ngoài ngưỡng" in grid
+    assert "/co-quan/phoi" not in grid                                   # chỉ cơ quan có dữ liệu
+    assert f'action="/thanh-vien/{m["id"]}/tim"' in html                 # ô tìm
+    assert '<details class="fold" id="bao-hiem">' in html                # bảo hiểm thu gọn
+
+
+def test_search_finds_organ_labs_conditions_reports_and_meds(web):
+    c, m, _ = web
+    r = c.get(f"/thanh-vien/{m['id']}/tim", params={"q": "gan"})
+    assert r.status_code == 200
+    for text in (f"/thanh-vien/{m['id']}/co-quan/gan", "ALT (GPT)", "Viêm gan B mạn", "Siêu âm ổ bụng tổng quát",
+                 "Tenofovir giả 300mg"):
+        assert text in r.text, text
+    assert "HbA1c" not in r.text and "Thoát vị" not in r.text
+    alt = c.get(f"/thanh-vien/{m['id']}/tim", params={"q": "alt"}).text
+    assert "ALT (GPT)" in alt and "Viêm gan" not in alt
+    assert "Tenofovir giả 300mg" in c.get(f"/thanh-vien/{m['id']}/tim", params={"q": "tenofo"}).text
+    assert "Không thấy gì" in c.get(f"/thanh-vien/{m['id']}/tim", params={"q": "khongcogi"}).text
+    assert "Gõ ít nhất 2 chữ" in c.get(f"/thanh-vien/{m['id']}/tim", params={"q": "a"}).text
+
+
+def test_print_sheet_for_doctor(web):
+    c, m, _ = web
+    assert f"/thanh-vien/{m['id']}/co-quan/gan/in" in c.get(f"/thanh-vien/{m['id']}/co-quan/gan").text
+    r = c.get(f"/thanh-vien/{m['id']}/co-quan/gan/in")
+    assert r.status_code == 200
+    for text in ("tóm tắt để đưa bác sĩ", "Viêm gan B mạn", "ALT (GPT)", "<b>88 U/L</b>", "40 U/L", "Gan nhiễm mỡ độ 1",
+                 "Dị ứng", "data-print"):
+        assert text in r.text, text
+    assert "HbA1c" not in r.text
+    assert c.get(f"/thanh-vien/{m['id']}/co-quan/khong-co/in").status_code == 400
+
+
+def test_viewer_can_search_and_print(web):
+    c, m, asgi = web
+    c.post("/nguoi-dung", data={"action": "create", "kind": "viewer", "username": "xem", "full_name": "xem",
+                                "password": "matkhau-xem1", "password2": "matkhau-xem1", "member_ids": [m["id"]]})
+    v = TestClient(asgi, base_url="http://testserver")
+    v.post("/dang-nhap", data={"username": "xem", "password": "matkhau-xem1"})
+    assert "ALT (GPT)" in v.get(f"/thanh-vien/{m['id']}/tim", params={"q": "gan"}).text
+    assert v.get(f"/thanh-vien/{m['id']}/co-quan/gan/in").status_code == 200
+    assert v.get(f"/thanh-vien/{m['id']}").status_code == 200
 
 
 # ------------------------------------------------------------------ MCP

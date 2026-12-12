@@ -16,16 +16,12 @@
     <span class="basic" title="{{ b.label }} — {{ b.note ~ ', ' if b.note }}ghi ngày {{ b.date|dmy if b.date else '?' }}"><span class="small muted">{{ b.label }}</span><b>{{ b.value }}</b>{% if b.date %}<span class="small muted">{{ b.date|dmy }}</span>{% endif %}</span>{% endfor %}
   </div>{% endif %}
 </div>
-<nav class="watch-go six" aria-label="Hồ sơ của {{ m.name }}">
-  <a href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }}<span>Xét nghiệm</span></a>
-  <a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span>Lần khám</span></a>
-  <a href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }}<span>Tiền sử</span></a>
-  {# tiêm chủng: trang riêng (lộ trình, mũi kế tiếp); chấm màu khi có mũi hẹn trong 45 ngày tới / quá hẹn #}
-  <a href="/thanh-vien/{{ m.id }}/tiem-chung">{{ icon('syringe') }}<span>Tiêm chủng</span>{% if v.vaccine_soon %}<i class="go-dot" title="Có mũi tiêm sắp tới"></i>{% endif %}</a>
-  <a href="/thanh-vien/{{ m.id }}/dinh-duong">{{ icon('utensils') }}<span>Dinh dưỡng</span></a>
-  <a href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }}<span>Tài liệu</span></a>
-</nav>
-<a class="btn ghost block" style="margin-top:8px" href="/thanh-vien/{{ m.id }}/co-quan">{{ icon('layers') }} Xem theo cơ quan: gan, thận, tim mạch, phổi…</a>
+{# Trang một người 3 tầng: (1) cần chú ý — dị ứng, Theo dõi, thuốc & hẹn; (2) lưới cơ quan là lối vào chính, vì bác sĩ
+   hỏi theo cơ quan; (3) các cách xem khác + lần khám + bảo hiểm, thu gọn. Ô tìm đi thẳng tới chỉ số / bệnh / phiếu. #}
+<form class="msearch" method="get" action="/thanh-vien/{{ m.id }}/tim" role="search">
+  <input type="search" name="q" placeholder="Tìm: gan, ALT, siêu âm, tên thuốc…" aria-label="Tìm trong hồ sơ của {{ m.name }}" autocomplete="off">
+  <button class="btn sm">{{ icon('search') }}<span class="hide-sm">Tìm</span></button>
+</form>
 {% if not readonly %}<a class="btn block" style="margin-top:8px" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>{% endif %}
 
 {# Dị ứng đặt trên cùng: thông tin an toàn quan trọng nhất khi đi khám / mua thuốc #}
@@ -64,6 +60,18 @@
   <a href="/nhac-thuoc/tao?{{ {'member': m.id, 'ngay': s.date, 'noi': s.key[1]}|qs }}">tạo lịch nhắc uống thuốc</a></div></div>
 {% endfor %}
 
+<h2 id="co-quan" style="display:flex;align-items:center;gap:8px">{{ icon('layers') }} Theo cơ quan</h2>
+<p class="small muted" style="margin-top:-6px">Bác sĩ hỏi cơ quan nào thì mở cơ quan đó: bệnh, chỉ số, siêu âm / chụp và thuốc nằm chung một trang.</p>
+{% if organ_cards %}<div class="organ-grid">{% for c in organ_cards %}{% set o = c.organ %}
+  <a class="card organ-tile{{ ' flagged' if c.flagged }}" href="/thanh-vien/{{ m.id }}/co-quan/{{ o.key }}">
+    <span class="organ-t">{{ icon(o.icon) }} <b>{{ o.label }}</b></span>
+    {% if c.flagged %}<span class="small" style="color:var(--warn)">{{ icon('alert') }} {{ c.flagged|length }} ngoài ngưỡng</span>{% endif %}
+    {% if c.active %}<span class="small">{{ c.active|map(attribute='name')|join(' · ')|truncate(60) }}</span>
+    {% elif not c.flagged %}<span class="small muted">{{ c.n_labs }} chỉ số{% if c.last %} · {{ c.last|dmy }}{% endif %}</span>{% endif %}
+  </a>{% endfor %}
+</div>{% else %}<div class="card empty">{{ icon('layers') }}Chưa có dữ liệu để xếp theo cơ quan.</div>{% endif %}
+<p class="small" style="margin:6px 0 0"><a href="/thanh-vien/{{ m.id }}/co-quan">Tất cả cơ quan{% if n_unassigned %} · {{ n_unassigned }} chỉ số chưa xếp{% endif %} {{ icon('chevron') }}</a></p>
+
 <div class="grid" style="margin-top:14px">
   <div class="card">
     <div class="card-h"><span class="chip-ic">{{ icon('pill') }}</span><h3>Thuốc &amp; nhắc uống</h3>
@@ -88,7 +96,19 @@
 
 </div>
 
-<h2 style="display:flex;align-items:center;gap:8px">{{ icon('hospital') }} Lần khám gần đây</h2>
+<h2 style="display:flex;align-items:center;gap:8px">{{ icon('menu') }} Xem kiểu khác</h2>
+<nav class="watch-go six" aria-label="Hồ sơ của {{ m.name }}">
+  <a href="/thanh-vien/{{ m.id }}/xet-nghiem">{{ icon('flask') }}<span>Xét nghiệm</span></a>
+  <a href="/thanh-vien/{{ m.id }}/dong-thoi-gian">{{ icon('hospital') }}<span>Lần khám</span></a>
+  <a href="/thanh-vien/{{ m.id }}/tien-su">{{ icon('clipboard') }}<span>Tiền sử</span></a>
+  {# tiêm chủng: trang riêng (lộ trình, mũi kế tiếp); chấm màu khi có mũi hẹn trong 45 ngày tới / quá hẹn #}
+  <a href="/thanh-vien/{{ m.id }}/tiem-chung">{{ icon('syringe') }}<span>Tiêm chủng</span>{% if v.vaccine_soon %}<i class="go-dot" title="Có mũi tiêm sắp tới"></i>{% endif %}</a>
+  <a href="/thanh-vien/{{ m.id }}/dinh-duong">{{ icon('utensils') }}<span>Dinh dưỡng</span></a>
+  <a href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }}<span>Tài liệu</span></a>
+</nav>
+{% if not readonly %}<p class="small" style="margin:6px 0 0"><a href="/boi-thuong?nguoi={{ m.id }}">{{ icon('receipt') }} Chi phí từng lần khám: BHYT, bảo hiểm tư nhân, tự trả {{ icon('chevron') }}</a></p>{% endif %}
+
+<details class="fold" style="margin-top:14px"><summary><h2 style="display:inline-flex;align-items:center;gap:8px;margin:0">{{ icon('hospital') }} Lần khám gần đây</h2></summary>
 <div class="card">
   {% if v.encounters %}<ul class="plain">
     {% for x in v.encounters %}<li><b class="num">{{ x.date|dmy }}</b> · {% if x.sid %}<a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}">{{ x.facility or x.type or 'Lần khám' }}</a>{% else %}{{ x.facility or x.type or 'Lần khám' }}{% endif %}
@@ -97,9 +117,10 @@
   </ul>{% else %}<div class="empty">{{ icon('hospital') }}Chưa có lần khám nào.</div>{% endif %}
 </div>
 
+</details>
+
 {% if not readonly or covs %}
-<h2 id="bao-hiem" style="display:flex;align-items:center;gap:8px">{{ icon('shield') }} Bảo hiểm</h2>
-{% if not readonly %}<p class="small"><a href="/boi-thuong?nguoi={{ m.id }}">{{ icon('receipt') }} Chi phí từng lần khám: BHYT, bảo hiểm tư nhân, tự trả {{ icon('chevron') }}</a></p>{% endif %}
+<details class="fold" id="bao-hiem"><summary><h2 style="display:inline-flex;align-items:center;gap:8px;margin:0">{{ icon('shield') }} Bảo hiểm{% if covs %} ({{ covs|length }}){% endif %}</h2></summary>
 <div class="grid">
   {% for c in covs %}
   <div class="card">
@@ -137,6 +158,7 @@
   </details>
   {% endif %}
 </div>
+</details>
 {% endif %}
 
 {% if claims %}

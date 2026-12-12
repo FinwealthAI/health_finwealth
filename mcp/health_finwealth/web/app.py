@@ -43,7 +43,7 @@ from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from ..vn_import.validate import LEVELS
 from . import (actions, auth, charts, costs, dashboard, fhir_view, forms, history, organ_view, practitioners, reminders,
-               vaccines, watch)
+               search_view, vaccines, watch)
 from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_followups, member_view,
                           original_files, qual_strip, timeline)
 from .icons import icon
@@ -318,6 +318,8 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}": ("GET",),
     "/thanh-vien/{mid}/co-quan": ("GET",),           # xem; xếp chỉ số lạ / nhờ AI gợi ý (POST) là việc của chủ kho
     "/thanh-vien/{mid}/co-quan/{okey}": ("GET",),
+    "/thanh-vien/{mid}/co-quan/{okey}/in": ("GET",),
+    "/thanh-vien/{mid}/tim": ("GET",),
     "/thanh-vien/{mid}/dong-thoi-gian": ("GET",),
     "/thanh-vien/{mid}/tai-lieu": ("GET",),
     "/thanh-vien/{mid}/tiem-chung": ("GET",),
@@ -518,9 +520,12 @@ def build(settings: Settings):
     # ---------------------------------------------------------- thành viên
     async def member_page(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
-        view, hist = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10,
+        with ledger.connect() as conn:
+            extra = organs.approved(conn, ctx.client.owner)
+        view, data = await asyncio.gather(member_view(ctx.records, m, encounters_limit=10,
                                                       skipped=ctx.skipped().get(m["id"], frozenset())),
-                                          history.medical_history(ctx.records, m))
+                                          organ_view.collect(ctx.records, m, extra))
+        hist = data["history"]
         key = ctx.key(m)
         owner, only = await ctx.meds_scope()   # lịch thuốc: tài khoản chỉ xem đọc của chủ kho, chỉ người được xem
         with ledger.connect() as conn:
@@ -538,7 +543,8 @@ def build(settings: Settings):
             doses = reminders.doses_for_day(conn, owner, member_ids=only)
         return render(request, "member.html", ctx, v=view, m=m, covs=covs, limits=limits, claims=claims, money=money,
                       meds_plan=meds_plan, sugg=sugg, problems=[p for p in hist["problems"] if p["active"]],
-                      w=watch.member_status(view, doses))
+                      w=watch.member_status(view, doses),
+                      organ_cards=organ_view.with_data(organ_view.index(data)), n_unassigned=len(data["unassigned"]))
 
     async def member_history(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
@@ -631,6 +637,26 @@ def build(settings: Settings):
                     "qs": qual_strip(g["points"])}
         return render(request, "organ.html", ctx, m=m, p=p, main=[card(g) for g in p["main"]],
                       related=[card(g) for g in p["related"]], originals=originals)
+
+    async def member_search(request: Request, ctx: Ctx) -> Response:
+        """Ô tìm trong hồ sơ một người: cơ quan, chỉ số, bệnh, phiếu kết quả, thuốc khớp với chữ gõ vào."""
+        m = await ctx.member(request.path_params["mid"])
+        with ledger.connect() as conn:
+            extra = organs.approved(conn, ctx.client.owner)
+        data = await organ_view.collect(ctx.records, m, extra)
+        res = search_view.search(data, str(request.query_params.get("q") or "")[:80])
+        return render(request, "search.html", ctx, m=m, r=res)
+
+    async def member_organ_print(request: Request, ctx: Ctx) -> Response:
+        """Bản tóm tắt một cơ quan để đưa bác sĩ (in hoặc lưu PDF): dị ứng, bệnh, chỉ số gần nhất, phiếu kết quả, thuốc."""
+        m = await ctx.member(request.path_params["mid"])
+        with ledger.connect() as conn:
+            extra = organs.approved(conn, ctx.client.owner)
+        view, data = await asyncio.gather(member_view(ctx.records, m), organ_view.collect(ctx.records, m, extra))
+        p = organ_view.page(data, request.path_params["okey"])
+        if p is None:
+            raise ValueError("Không có cơ quan này.")
+        return render(request, "organ_print.html", ctx, m=m, p=p, v=view, today=date.today().isoformat())
 
     async def member_insurance(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
@@ -1313,6 +1339,8 @@ def build(settings: Settings):
         ("/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}", member_lab_panel, ("GET",)),
         ("/thanh-vien/{mid}/co-quan", member_organs, ("GET", "POST")),
         ("/thanh-vien/{mid}/co-quan/{okey}", member_organ, ("GET",)),
+        ("/thanh-vien/{mid}/co-quan/{okey}/in", member_organ_print, ("GET",)),
+        ("/thanh-vien/{mid}/tim", member_search, ("GET",)),
         ("/thanh-vien/{mid}/xet-nghiem/{key:path}", member_lab_detail, ("GET",)),
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
         ("/thanh-vien/{mid}/tiem-chung", member_vaccines, ("GET",)),

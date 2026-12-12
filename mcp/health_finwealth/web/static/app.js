@@ -347,3 +347,15 @@ document.addEventListener("submit", (ev) => {
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+
+// Mở mục thu gọn (<details>) chứa đích của #neo, vd quay về /thanh-vien/x#bao-hiem sau khi lưu thẻ bảo hiểm.
+function openHashTarget() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const el = id && document.getElementById(id);
+  for (let d = el; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
+}
+document.addEventListener("DOMContentLoaded", openHashTarget);
+window.addEventListener("hashchange", openHashTarget);
+
+// Nút "In / lưu PDF" (trang Đi khám): CSP không cho script trong trang nên gắn ở đây.
+document.addEventListener("click", (ev) => { if (ev.target.closest("[data-print]")) window.print(); });
