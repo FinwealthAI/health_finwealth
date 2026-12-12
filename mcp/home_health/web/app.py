@@ -30,7 +30,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from .. import analytes, compact, homewallet, fmt, labvalues, ledger, nutrition, sealed
+from .. import analytes, compact, homewallet, fmt, labvalues, ledger, nutrition, organs, sealed
 from ..config import Settings, env_flag
 from ..dates import days_between, is_day, today_iso
 from ..errors import USER_ERRORS, ExtractionError, ImportFailed, StoreError
@@ -42,8 +42,8 @@ from ..vn_import import extract_ai, importer
 from ..vn_import.fhir import KIND_LABEL, VISIT_LABEL
 from ..vn_import.schema import ExtractedDocument, PatientOnDocument
 from ..vn_import.validate import LEVELS
-from . import (actions, auth, charts, costs, dashboard, fhir_view, forms, history, practitioners, reminders, vaccines,
-               watch)
+from . import (actions, auth, charts, costs, dashboard, fhir_view, forms, history, organ_view, practitioners, reminders,
+               vaccines, watch)
 from .health_view import (chart, find_panel, is_flagged, lab_history, lab_sections, member_followups, member_view,
                           original_files, qual_strip, timeline)
 from .icons import icon
@@ -316,6 +316,8 @@ VIEWER_PAGES: dict[str, tuple[str, ...]] = {
     "/thanh-vien/{mid}/xet-nghiem": ("GET",),
     "/thanh-vien/{mid}/xet-nghiem/{key:path}": ("GET",),
     "/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}": ("GET",),
+    "/thanh-vien/{mid}/co-quan": ("GET",),           # xem; xếp chỉ số lạ / nhờ AI gợi ý (POST) là việc của chủ kho
+    "/thanh-vien/{mid}/co-quan/{okey}": ("GET",),
     "/thanh-vien/{mid}/dong-thoi-gian": ("GET",),
     "/thanh-vien/{mid}/tai-lieu": ("GET",),
     "/thanh-vien/{mid}/tiem-chung": ("GET",),
@@ -561,6 +563,74 @@ def build(settings: Settings):
         cards = [{"g": g, "c": chart(g["points"], g["ref"], w=440, h=190, log=g.get("log", False)),
                   "qs": qual_strip(g["points"])} for g in p["items"]]
         return render(request, "lab_panel.html", ctx, m=m, p=p, cards=cards, originals=originals)
+
+    # ---------------------------------------------------------- xem theo cơ quan (organs.py, organ_view.py)
+    ORGAN_DONE = {"ai": "AI trên máy đã gợi ý — bấm Duyệt cho gợi ý đúng", "ai0": "AI trên máy không gợi ý được chỉ số nào",
+                  "luu": "Đã lưu", "bo": "Đã bỏ — chỉ số quay lại mục chưa xếp"}
+
+    async def member_organs(request: Request, ctx: Ctx) -> Response:
+        m = await ctx.member(request.path_params["mid"])
+        owner = ctx.client.owner
+        if request.method == "POST":
+            if ctx.viewer:
+                raise ValueError(VIEWER_BLOCKED)
+            f = await form_of(request)
+            action, key = str(f.get("action") or ""), text_of(f, "key") or ""
+            done = "luu"
+            if action == "ai":
+                with ledger.connect() as conn:
+                    extra, pend = organs.approved(conn, owner), organs.pending(conn, owner)
+                data = await organ_view.collect(ctx.records, m, extra)
+                todo = {g["name"]: g["key"] for g in data["unassigned"] if g["key"] not in pend and g.get("name")}
+                try:
+                    got = await asyncio.to_thread(organs.suggest, list(todo))
+                except ValueError as exc:
+                    return render(request, "organs.html", ctx, **(await organ_page_ctx(ctx, m)), error=str(exc))
+                with ledger.connect() as conn:
+                    for name, (organ, reason) in got.items():
+                        organs.save(conn, owner, todo[name], name, organ, status="pending", source="ai", reason=reason)
+                done = "ai" if got else "ai0"
+            elif action == "set" and key:
+                with ledger.connect() as conn:
+                    organs.save(conn, owner, key, text_of(f, "name") or key, str(f.get("organ") or ""),
+                                status="approved", source="user")
+            elif action == "approve" and key:
+                with ledger.connect() as conn:
+                    organs.approve(conn, owner, key)
+            elif action == "forget" and key:
+                with ledger.connect() as conn:
+                    organs.forget(conn, owner, key)
+                done = "bo"
+            else:
+                raise ValueError("Thao tác không hợp lệ.")
+            return RedirectResponse(f"/thanh-vien/{m['id']}/co-quan?xong={done}#chua-xep", status_code=303)
+        return render(request, "organs.html", ctx, **(await organ_page_ctx(ctx, m)),
+                      done=ORGAN_DONE.get(request.query_params.get("xong") or ""))
+
+    async def organ_page_ctx(ctx: Ctx, m: dict) -> dict:
+        with ledger.connect() as conn:
+            extra, pend = organs.approved(conn, ctx.client.owner), organs.pending(conn, ctx.client.owner)
+        data = await organ_view.collect(ctx.records, m, extra)
+        names = {g["key"]: g["name"] for g in data["labs"]}
+        placed = [{"key": k, "name": names.get(k, k), "organ": organs.BY_KEY.get(v), "other": v == organs.OTHER}
+                  for k, v in extra.items() if k in names]
+        return {"m": m, "cards": organ_view.index(data), "unassigned": data["unassigned"], "pending": pend,
+                "placed": placed, "organ_list": organs.ORGANS, "OTHER": organs.OTHER}
+
+    async def member_organ(request: Request, ctx: Ctx) -> Response:
+        m = await ctx.member(request.path_params["mid"])
+        with ledger.connect() as conn:
+            extra = organs.approved(conn, ctx.client.owner)
+        data, originals = await asyncio.gather(organ_view.collect(ctx.records, m, extra), original_files(ctx.records, m))
+        p = organ_view.page(data, request.path_params["okey"])
+        if p is None:
+            raise ValueError("Không có cơ quan này.")
+
+        def card(g):
+            return {"g": g, "c": chart(g["points"], g["ref"], w=440, h=190, log=g.get("log", False)),
+                    "qs": qual_strip(g["points"])}
+        return render(request, "organ.html", ctx, m=m, p=p, main=[card(g) for g in p["main"]],
+                      related=[card(g) for g in p["related"]], originals=originals)
 
     async def member_insurance(request: Request, ctx: Ctx) -> Response:
         m = await ctx.member(request.path_params["mid"])
@@ -1241,6 +1311,8 @@ def build(settings: Settings):
         ("/boi-thuong/{cid:int}/tep/{idx:int}", claim_file, ("GET",)),
         ("/thanh-vien/{mid}/dong-thoi-gian", member_timeline, ("GET",)),
         ("/thanh-vien/{mid}/nhom-xet-nghiem/{pkey}", member_lab_panel, ("GET",)),
+        ("/thanh-vien/{mid}/co-quan", member_organs, ("GET", "POST")),
+        ("/thanh-vien/{mid}/co-quan/{okey}", member_organ, ("GET",)),
         ("/thanh-vien/{mid}/xet-nghiem/{key:path}", member_lab_detail, ("GET",)),
         ("/thanh-vien/{mid}/tai-lieu", member_documents, ("GET",)),
         ("/thanh-vien/{mid}/tiem-chung", member_vaccines, ("GET",)),

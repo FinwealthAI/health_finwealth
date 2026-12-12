@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Theo cơ quan · {{ m.name }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<div class="page-h"><h1>Hồ sơ của {{ m.name }} theo cơ quan</h1></div>
+<p class="small muted" style="margin-top:-6px">Bác sĩ hỏi về cơ quan nào thì mở cơ quan đó: bệnh, chỉ số, phiếu kết quả và thuốc liên quan nằm chung
+  một trang. Đây là cách sắp xếp để tra cứu, không phải chẩn đoán.</p>
+{% if done %}<div class="card" style="border-color:var(--ok)">{{ icon('check') }} {{ done }}</div>{% endif %}
+{% if error %}<div class="card" style="border-color:var(--warn)">{{ icon('alert') }} {{ error }}</div>{% endif %}
+
+<div class="grid">
+{% for c in cards %}{% set o = c.organ %}
+  <a class="card organ-card{{ ' muted' if not c.has_data }}" href="/thanh-vien/{{ m.id }}/co-quan/{{ o.key }}" style="text-decoration:none;color:inherit">
+    <div class="row"><h3 style="margin:0">{{ icon(o.icon) }} {{ o.label }}</h3>
+      {% if c.flagged %}<span class="badge amber">{{ icon('alert') }} {{ c.flagged|length }} ngoài ngưỡng</span>{% endif %}</div>
+    {% if c.has_data %}
+    <div class="small" style="margin-top:4px">
+      {% if c.active %}<span style="color:var(--warn)">{{ c.active|map(attribute='name')|join(' · ') }}</span><br>{% endif %}
+      {{ c.n_labs }} chỉ số · {{ c.n_problems }} chẩn đoán · {{ c.n_reports }} phiếu kết quả / thủ thuật
+    </div>
+    <div class="small muted">Gần nhất {{ c.last|dmy if c.last else '—' }}</div>
+    {% else %}<div class="small muted" style="margin-top:4px">Chưa có dữ liệu</div>{% endif %}
+  </a>
+{% endfor %}
+</div>
+
+<h2 id="chua-xep" style="margin-top:18px">{{ icon('layers') }} Chỉ số chưa xếp vào cơ quan</h2>
+{% if not unassigned %}<p class="small muted">Mọi chỉ số đã có cơ quan.</p>{% else %}
+<p class="small muted">Các chỉ số ngoài danh mục chuẩn. {% if not readonly %}Chọn cơ quan rồi bấm Lưu, hoặc nhờ AI trên máy gợi ý
+  (chỉ gửi tên chỉ số, không gửi kết quả hay tên người; gợi ý chỉ được dùng khi bạn bấm Duyệt).{% endif %}</p>
+{% if not readonly %}<form method="post" action="/thanh-vien/{{ m.id }}/co-quan" style="margin:6px 0 10px">
+  <input type="hidden" name="action" value="ai"><button class="btn ghost sm">{{ icon('sparkles') }} Nhờ AI trên máy gợi ý</button></form>{% endif %}
+<div class="stack">
+{% for g in unassigned %}{% set s = pending.get(g.key) %}
+  <div class="card row" style="flex-wrap:wrap;gap:8px">
+    <div style="flex:1;min-width:180px"><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}"><b>{{ g.name }}</b></a>
+      <span class="small muted">· {{ g.points|length }} lần đo · gần nhất {{ g.last.date|dmy }}</span>
+      {% if s %}<div class="small">{{ icon('sparkles') }} AI gợi ý: <b>{{ organ_list|selectattr('key', 'equalto', s.organ)|map(attribute='label')|first or 'Không thuộc cơ quan nào' }}</b>{% if s.reason %} — {{ s.reason }}{% endif %}</div>{% endif %}</div>
+    {% if not readonly %}
+    {% if s %}<form method="post" action="/thanh-vien/{{ m.id }}/co-quan"><input type="hidden" name="action" value="approve">
+      <input type="hidden" name="key" value="{{ g.key }}"><button class="btn sm">{{ icon('check') }} Duyệt</button></form>
+    <form method="post" action="/thanh-vien/{{ m.id }}/co-quan"><input type="hidden" name="action" value="forget">
+      <input type="hidden" name="key" value="{{ g.key }}"><button class="link-btn">Bỏ gợi ý</button></form>{% endif %}
+    <form method="post" action="/thanh-vien/{{ m.id }}/co-quan" class="row" style="gap:6px"><input type="hidden" name="action" value="set">
+      <input type="hidden" name="key" value="{{ g.key }}"><input type="hidden" name="name" value="{{ g.name }}">
+      <select name="organ" aria-label="Cơ quan cho {{ g.name }}">{% for o in organ_list %}<option value="{{ o.key }}" {{ 'selected' if s and s.organ == o.key }}>{{ o.label }}</option>{% endfor %}
+        <option value="{{ OTHER }}" {{ 'selected' if s and s.organ == OTHER }}>Không thuộc cơ quan nào</option></select>
+      <button class="btn ghost sm">Lưu</button></form>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>{% endif %}
+
+{% if placed and not readonly %}
+<details style="margin-top:12px"><summary class="small">Chỉ số lạ đã xếp ({{ placed|length }})</summary>
+  <div class="stack" style="margin-top:6px">{% for x in placed %}
+    <div class="row small"><span>{{ x.name }} → <b>{{ x.organ.label if x.organ else 'Không thuộc cơ quan nào' }}</b></span>
+      <form method="post" action="/thanh-vien/{{ m.id }}/co-quan"><input type="hidden" name="action" value="forget">
+        <input type="hidden" name="key" value="{{ x.key }}"><button class="link-btn">Xếp lại</button></form></div>{% endfor %}
+  </div></details>{% endif %}
+{% endblock %}

@@ -4,7 +4,8 @@
 {% block title %}Xét nghiệm & chỉ số · {{ m.name }}{% endblock %}
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
-<div class="page-h"><h1>Xét nghiệm &amp; chỉ số của {{ m.name }}</h1></div>
+<div class="page-h"><h1>Xét nghiệm &amp; chỉ số của {{ m.name }}</h1>
+  <a class="btn ghost sm" href="/thanh-vien/{{ m.id }}/co-quan">{{ icon('layers') }} Xem theo cơ quan</a></div>
 {% set nflag = labs|selectattr('last.flag')|list|length %}
 {% if labs %}<p class="small muted" style="margin-top:-6px">{{ labs|length }} loại · {% if nflag %}<span style="color:var(--warn)">{{ icon('alert') }} {{ nflag }} chỉ số lần đo gần nhất ngoài ngưỡng</span>{% else %}{{ icon('check') }} lần đo gần nhất đều trong ngưỡng{% endif %}</p>{% endif %}
 {% if not labs %}<div class="card empty">{{ icon('flask') }}Chưa có kết quả xét nghiệm nào.</div>{% endif %}

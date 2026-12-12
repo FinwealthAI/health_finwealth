@@ -107,6 +107,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 | `home-health/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `home-health/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
 | `home-health/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
+| `home-health/organs.py` · `web/organ_view.py` | **Xem theo cơ quan** (gan, thận, tim mạch, phổi…): bảng cơ quan ↔ xét nghiệm, mã ICD-10, từ khoá; phần xếp tay và gợi ý của AI trên máy (bảng `organ_map`) · gom dữ liệu cho trang và tool `get_organ_summary` |
 | `home-health/evidence.py` | Chứng từ của câu trả lời MCP: mã `evidence` trên từng mục, `evidence_index`, tool `get_evidence` |
 | `home-health/server.py` · `mcp_privacy.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web; lớp ẩn danh & lọc PII (`MCP_PRIVACY_MODE`) |
 
@@ -146,11 +147,23 @@ viết lại ở nơi dùng (`tests/test_consistency.py` khoá các điểm này
 | `/nhap-phieu` Nhập hồ sơ | Một chỗ cho nhập, xem, sửa, xoá: ảnh/PDF → AI đọc → tự nhận người bệnh theo tên + năm sinh trên phiếu (chịu được AI sót dấu; khớp 1 người thì chọn, không khớp thì gợi ý người mới, mơ hồ thì hỏi) → soát cạnh ảnh gốc → ghi; file FHIR (JSON/XML) → ghi thẳng. Dưới đó là phiếu chưa lưu (sửa/xoá) và các lần đã lưu (xem/xoá) |
 | `/nhac-thuoc` Uống thuốc | Trên cùng là mục **Đang uống**: liều hôm nay, lịch nhắc đang chạy, đơn còn trong đợt chưa đặt nhắc. Dưới là **đơn thuốc theo lần khám**, mỗi lần một thẻ: buổi uống kèm liều đúng như ghi trên đơn, số ngày, còn / hết đợt. Lọc theo người; xuất lịch `.ics`. Đơn đã hết đợt không bị nhắc lập lịch |
 | `/boi-thuong` Chi phí khám & bồi thường | Theo năm, lọc theo người: **chi phí từng lần khám** — tổng chi phí, BHYT trả, bảo hiểm tư nhân trả, tự trả, tình trạng hồ sơ bồi thường; tổng theo người. Lần khám có tiền mà chưa có hồ sơ (người có hợp đồng còn hiệu lực) ghi "Chưa có hồ sơ bồi thường". Bên dưới là hồ sơ cần xử lý / đã xong |
+| `…/co-quan` · `…/co-quan/<cơ quan>` (vd `gan`, `than`, `phoi`) | **Xem theo cơ quan**: mỗi cơ quan một thẻ (số chỉ số, số chỉ số ngoài ngưỡng, bệnh đang có). Mở một cơ quan thấy bệnh liên quan, chỉ số chính kèm biểu đồ, kết quả siêu âm / chụp, thuốc, chỉ số liên quan. Bác sĩ hỏi về gan thì mở thẻ Gan. Chỉ số chưa xếp được thì xếp tay, hoặc bấm nhờ AI trên máy gợi ý rồi duyệt |
 | `/bac-si` · `/nguoi-dung` | Danh bạ bác sĩ, tài khoản (tạo, chọn người được xem, đặt lại mật khẩu, khoá) |
 
 **Ngưỡng của chỉ số** lấy theo thứ tự: đánh giá ghi trên phiếu → khoảng tham chiếu trên phiếu → ngưỡng tham khảo
 chung cho người lớn (huyết áp dưới 140/90; BMI theo chuẩn châu Á; HbA1c; mỡ máu; đường huyết lúc đói). Giao diện
 luôn ghi rõ ngưỡng lấy từ đâu. Số liệu chỉ để theo dõi, không thay chẩn đoán.
+
+## Xem theo cơ quan (`organs.py`)
+
+- Việc xếp chỉ số vào cơ quan làm bằng **code**: bảng cố định chỉ số → cơ quan (ALT/AST/GGT/bilirubin → Gan; creatinin/eGFR/ure
+  → Thận…), bệnh theo mã ICD-10 rồi theo tên trên phiếu, siêu âm / chụp theo từ khoá (có chặn các chữ dễ nhầm như "thần kinh",
+  "phối hợp"). Kết quả ổn định, giống nhau mỗi lần.
+- Chỉ số code chưa biết hiện ở mục **Chỉ số chưa xếp vào cơ quan**. Có hai cách: chọn cơ quan bằng tay, hoặc bấm
+  **Nhờ AI trên máy gợi ý**. AI chỉ nhận **tên chỉ số** (không tên người, không kết quả, không ngày), chỉ chạy model trên máy
+  (`LOCAL_LLM_URL`, đổi model bằng `ORGAN_AI_MODEL`, chờ tối đa `ORGAN_AI_TIMEOUT` giây, mặc định 180). Gợi ý của AI **chờ duyệt**,
+  chưa duyệt thì không đổi trang nào. Lựa chọn lưu ở bảng `organ_map` của sổ cái, theo chủ tài khoản, bỏ được bất cứ lúc nào.
+- Tài khoản chỉ xem đọc được trang cơ quan nhưng không xếp, không gọi AI.
 
 ## AI đọc phiếu
 
@@ -205,7 +218,8 @@ Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_la
 `get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`,
 `get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Home Wallet, che số hợp
 đồng, bên mua, thụ hưởng; `get_social_insurance` — BHXH bắt buộc: thời gian đóng, điều kiện và ước tính lương hưu, tính
-theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu), và `get_evidence` (mở chứng từ).
+theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu), `get_organ_summary(member, organ)` (mọi thứ về một cơ quan: bệnh, chỉ số, siêu âm / chụp, thuốc, kèm chứng từ)
+và `get_evidence` (mở chứng từ).
 
 ### Chứng từ đi kèm câu trả lời (`evidence.py`)
 

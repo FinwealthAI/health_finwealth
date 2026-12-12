@@ -25,6 +25,7 @@
   <a href="/thanh-vien/{{ m.id }}/dinh-duong">{{ icon('utensils') }}<span>Dinh dưỡng</span></a>
   <a href="/thanh-vien/{{ m.id }}/tai-lieu">{{ icon('file') }}<span>Tài liệu</span></a>
 </nav>
+<a class="btn ghost block" style="margin-top:8px" href="/thanh-vien/{{ m.id }}/co-quan">{{ icon('layers') }} Xem theo cơ quan: gan, thận, tim mạch, phổi…</a>
 {% if not readonly %}<a class="btn block" style="margin-top:8px" href="/nhap-phieu?member={{ m.id }}">{{ icon('file-plus') }} Nhập phiếu cho {{ m.name|short_name }}</a>{% endif %}
 
 {# Dị ứng đặt trên cùng: thông tin an toàn quan trọng nhất khi đi khám / mua thuốc #}

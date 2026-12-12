@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_charts.html" as ch %}
+{% import "_widgets.html" as wd %}
+{% import "_files.html" as fl %}
+{% block title %}{{ p.organ.label }} · {{ m.name }}{% endblock %}
+
+{% macro lab_card(cd, m, originals) %}{% set g = cd.g %}
+  <div class="card{{ ' flagged' if g.last.flag }}">
+    <div class="row" style="align-items:flex-start"><h3 style="margin:0"><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}">{{ g.name }}</a>{{ wd.about_icon(g.name, g.about) }}</h3>
+      <span class="small muted">{{ g.points|length }} lần đo</span></div>
+    <div style="margin:4px 0 6px"><b class="num" style="{{ 'color:var(--warn)' if g.last.flag }}">{% if g.last.flag %}{{ icon('alert') }} {% endif %}{{ g.last.value }}</b>
+      <span class="small muted">{{ g.last.date|dmy }}{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</span>
+      <div>{{ fl.check_links(g.last, originals) }}</div></div>
+    {% if cd.c %}{{ ch.trend(cd.c, g.name) }}
+    {% elif cd.qs %}
+      <ol class="qs-strip" aria-label="Kết quả theo thời gian, cũ đến mới">{% for it in cd.qs['items'] %}
+        <li class="qs {{ it.level }}" title="{{ it.date|dmy }}: {{ it.value }}"><span class="qs-dot"></span><b>{{ it.value }}</b><span class="small muted">{{ it.date|dmy }}</span></li>{% endfor %}
+      </ol>
+    {% elif g.points|length > 1 %}
+      <div class="lab-points">{% for pt in g.points|reverse %}<div><span class="{{ 'flag' if pt.flag }}">{{ pt.value }}</span> · {{ pt.date|dmy }}</div>{% endfor %}</div>
+    {% else %}<div class="small muted">Mới có một lần đo.</div>{% endif %}
+  </div>
+{% endmacro %}
+
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}/co-quan">{{ icon('back') }} Theo cơ quan · {{ m.name }}</a>
+<h1>{{ icon(p.organ.icon) }} {{ p.organ.label }}</h1>
+<p class="small muted">{{ p.organ.hint }}
+  {% if p.flagged %}<span style="color:var(--warn)">{{ icon('alert') }} {{ p.flagged|length }} chỉ số lần gần nhất ngoài ngưỡng.</span>{% endif %}</p>
+
+{% if not (p.main or p.related or p.problems or p.reports) %}<div class="card empty">{{ icon('clipboard') }}Chưa có dữ liệu nào về {{ p.organ.label|lower }}.</div>{% endif %}
+
+{% if p.problems %}
+<h2>{{ icon('clipboard') }} Bệnh, chẩn đoán</h2>
+<div class="stack">{% for x in p.problems %}
+  <div class="card row" style="flex-wrap:wrap">
+    <div><a href="/ban-ghi/{{ x.records[0].sid }}/{{ x.records[0].rid }}"><b>{{ x.name }}</b></a>
+      {% if x.code %}<span class="small muted">· {{ x.code }}</span>{% endif %}
+      <div class="small muted">{{ x.status_label or ('đang có' if x.active else '') }}{% if x.first %} · từ {{ x.first|dmy }}{% endif %}{% if x.last and x.last != x.first %} · gần nhất {{ x.last|dmy }}{% endif %}</div></div>
+    {% if x.active %}<span class="badge amber">Đang có</span>{% endif %}
+  </div>{% endfor %}
+</div>{% endif %}
+
+{% if p.main %}
+<h2>{{ icon('flask') }} Chỉ số chính</h2>
+<div class="grid panel-grid">{% for cd in main %}{{ lab_card(cd, m, originals) }}{% endfor %}</div>{% endif %}
+
+{% if p.reports %}
+<h2>{{ icon('file') }} Phiếu kết quả, thủ thuật, tài liệu</h2>
+<div class="stack">{% for r in p.reports %}
+  <div class="card"><div class="row"><a href="/ban-ghi/{{ r.sid }}/{{ r.rid }}"><b>{{ r.name }}</b></a><span class="small muted">{{ r.kind }} · {{ r.date|dmy if r.date else '—' }}</span></div>
+    {% if r.detail %}<div class="small" style="margin-top:4px">{{ r.detail|truncate(300) }}</div>{% endif %}</div>{% endfor %}
+</div>{% endif %}
+
+{% if p.meds %}
+<h2>{{ icon('pill') }} Thuốc đã kê cho các bệnh trên</h2>
+<p class="small">{{ p.meds|join(' · ') }}</p>{% endif %}
+
+{% if p.related %}
+<h2>{{ icon('layers') }} Chỉ số đọc kèm</h2>
+<div class="grid panel-grid">{% for cd in related %}{{ lab_card(cd, m, originals) }}{% endfor %}</div>{% endif %}
+{% endblock %}
