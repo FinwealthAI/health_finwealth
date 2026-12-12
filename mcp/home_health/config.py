@@ -85,6 +85,10 @@ class Settings:
     mcp_read_token: str = ""
     # bảng bí danh chung của 4 dự án (comm-radar giữ, đọc qua API); None = tắt — xem shared_aliases.py
     shared_aliases: SharedAliasConfig | None = None
+    # get_evidence gửi ảnh / PDF phiếu gốc qua MCP: None = theo chế độ (off: có; strict: không — ảnh không che được tên)
+    mcp_evidence_files: bool | None = None
+    # địa chỉ web Health để chứng từ có link bấm được (vd http://100.x.y.z:8765); trống = chỉ đường dẫn (/nguon/…)
+    web_url: str = ""
 
     @property
     def mcp_hosts(self) -> list[str]:
@@ -114,6 +118,8 @@ class Settings:
             mcp_privacy_hide_insurance=env_flag("MCP_PRIVACY_HIDE_INSURANCE"),
             mcp_allow_insurance_write=env_flag("MCP_ALLOW_INSURANCE_WRITE"),
             mcp_privacy_hide_facility=env_flag("MCP_PRIVACY_HIDE_FACILITY"),
+            mcp_evidence_files=env_flag("MCP_EVIDENCE_FILES") if env("MCP_EVIDENCE_FILES") else None,
+            web_url=env("HF_WEB_URL"),
             shared_aliases=parse_shared_alias_config(
                 {k: env(k) for k in ("COMM_RADAR_ALIASES_URL", "COMM_RADAR_ALIASES_TOKEN", "COMM_RADAR_ALIASES_CACHE",
                                      "COMM_RADAR_ALIASES_TTL_S")},
