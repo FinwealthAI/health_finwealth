@@ -19,6 +19,8 @@ cp .env.example .env && chmod 600 .env       # điền MCP_AUTH_TOKEN, HF_DB_KEY
 sao lưu. Đối chiếu khoá đã cất: `store key-info` in dấu vân tay; tự tính trên máy mình bằng
 `read -rs K; printf %s "$K" | sha256sum | cut -c1-8; unset K`.
 
+Dữ liệu mẫu (toàn bộ bịa, SQLite thường, không đụng `data/`): `python3 scripts/tao_db_mau.py [--out /tmp/hf-mau]` tạo `family.db` + `wallet-ui.db` + `health-config.json` giả và `env.sh` để chạy web / MCP thử (đăng nhập `nha_mau` / `matkhau-mau-1`, chỉ xem `xem_mau` / `matkhau-xem-1`).
+
 Quản trị: `python -m health_finwealth.store user add|passwd|list`, `stats`, `encrypt-db` (mã hoá một file DB cũ chưa mã
 hoá), `seal-files`, `backup`, `rekey`, `key-info` (xem dưới). Đổi mật khẩu sẽ đăng xuất mọi phiên của tài khoản đó.
 
