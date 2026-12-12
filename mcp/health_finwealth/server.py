@@ -1004,6 +1004,16 @@ def merge_lifespan(main_app, extra_app) -> None:
 
 
 MIN_READ_TOKEN_LEN = 24
+HEALTHZ_PATH = "/healthz"
+
+
+async def healthz(scope, send) -> None:
+    """GET/HEAD /healthz: tiến trình còn sống và nhận request. Không cần token, không đọc dữ liệu nào, không trả gì
+    ngoài "ok" — để watchdog / deadman canh mà không phải giữ token MCP."""
+    head = scope.get("method") == "HEAD"
+    await send({"type": "http.response.start", "status": 200,
+                "headers": [(b"content-type", b"text/plain"), (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": b"" if head else b"ok"})
 
 
 class TokenAuth:
@@ -1026,6 +1036,8 @@ class TokenAuth:
                        if tok]
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") == HEALTHZ_PATH and scope.get("method") in ("GET", "HEAD"):
+            return await healthz(scope, send)
         if scope["type"] == "http":
             header = dict(scope.get("headers") or []).get(b"authorization", b"")
             target = None

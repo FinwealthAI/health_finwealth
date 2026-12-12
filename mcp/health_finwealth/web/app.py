@@ -392,7 +392,7 @@ def manage_account(form, admin: str, members: list[dict]) -> tuple[str, str]:
 
 # ------------------------------------------------------------------ ứng dụng
 def build(settings: Settings):
-    from ..server import TokenAuth, http_app, merge_lifespan
+    from ..server import HEALTHZ_PATH, TokenAuth, healthz, http_app, merge_lifespan
 
     def page(handler, viewer_methods: tuple[str, ...] = ()):
         """Bọc handler: bắt buộc đăng nhập, mở/đóng client dữ liệu, đổi lỗi thành trang lỗi tiếng Việt.
@@ -1256,6 +1256,8 @@ def build(settings: Settings):
 
     async def asgi(scope, receive, send):
         path = scope.get("path") or ""
+        if scope["type"] == "http" and path == HEALTHZ_PATH and scope.get("method") in ("GET", "HEAD"):
+            return await healthz(scope, send)   # trước cả đăng nhập: chỉ trả "ok", không đụng dữ liệu
         if scope["type"] == "http" and (path == "/mcp" or path.startswith("/mcp/")):
             if env_flag("HF_WEB_DISABLE_MCP"):
                 await _plain(send, 404, b"Not Found")
