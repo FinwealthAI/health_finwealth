@@ -72,7 +72,8 @@ async def collect(records: HealthRecords, m: dict, extra: dict[str, str]) -> dic
         g["organs"] = _lab_organs(g, extra)
         if not g["organs"] and not g.get("vital") and g["key"] not in extra:
             unassigned.append(g)
-    return {"labs": labs, "problems": hist["problems"], "reports": _report_items(rows), "unassigned": unassigned}
+    return {"labs": labs, "problems": hist["problems"], "reports": _report_items(rows), "unassigned": unassigned,
+            "history": hist, "med_rows": rows.get("MedicationRequest", [])}
 
 
 def index(data: dict) -> list[dict]:
@@ -88,6 +89,13 @@ def index(data: dict) -> list[dict]:
                     "last": max((d for d in dates if d), default=None),
                     "has_data": bool(labs or probs or reps)})
     out.sort(key=lambda x: not x["has_data"])
+    return out
+
+
+def with_data(cards: list[dict]) -> list[dict]:
+    """Thẻ cơ quan cho trang một người: chỉ cơ quan có dữ liệu, cơ quan có chỉ số ngoài ngưỡng / bệnh đang có lên trước."""
+    out = [c for c in cards if c["has_data"]]
+    out.sort(key=lambda c: (not c["flagged"], not c["active"], c["organ"].label))
     return out
 
 

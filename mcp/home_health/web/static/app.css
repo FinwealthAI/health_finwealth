@@ -805,3 +805,28 @@ ol.vx-tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(-
 .nu-hist li:first-child{border-top:0}
 .nu-hist form{margin:0}
 @media (max-width:520px){.nu-foods{grid-template-columns:1fr}.nu-foods dd{margin-bottom:4px}}
+
+/* Trang một người: ô tìm, lưới cơ quan (lối vào chính), mục thu gọn */
+.msearch{display:flex;gap:6px;margin-top:10px}
+.msearch input{flex:1;min-width:0}
+.organ-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.organ-tile{display:flex;flex-direction:column;gap:3px;padding:10px 12px;text-decoration:none;color:inherit}
+.organ-tile:hover{border-color:var(--brand)}
+.organ-tile.flagged{border-color:var(--warn)}
+.organ-t{display:flex;align-items:center;gap:6px}
+.organ-t .ic{color:var(--brand)}
+details.fold>summary{cursor:pointer;list-style:none;margin:18px 0 8px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h2::after{content:"▸";font-size:14px;color:var(--muted);margin-left:4px}
+details.fold[open]>summary h2::after{content:"▾"}
+
+/* Bản đưa bác sĩ (…/co-quan/<cơ quan>/in) và mọi trang khi in */
+.ptable{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:6px}
+.ptable th,.ptable td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+.print-sheet h3{margin:14px 0 4px}
+@media print{
+  .topbar,.tabbar,.no-print,.backbtn{display:none!important}
+  body,main{background:#fff!important;color:#000!important;padding:0!important;margin:0!important}
+  .ptable th,.ptable td{border-color:#999}
+  a{color:#000;text-decoration:none}
+}

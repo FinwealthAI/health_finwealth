@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Tìm trong hồ sơ · {{ m.name }}{% endblock %}
+{% block main %}
+<a class="crumb" href="/thanh-vien/{{ m.id }}">{{ icon('back') }} {{ m.name }}</a>
+<h1>Tìm trong hồ sơ của {{ m.name }}</h1>
+<form class="msearch" method="get" action="/thanh-vien/{{ m.id }}/tim" role="search">
+  <input type="search" name="q" value="{{ r.q }}" placeholder="Tìm: gan, ALT, siêu âm, tên thuốc…" aria-label="Tìm trong hồ sơ" autocomplete="off" autofocus>
+  <button class="btn sm">{{ icon('search') }}<span class="hide-sm">Tìm</span></button>
+</form>
+
+{% if r.q|length < 2 %}<p class="small muted">Gõ ít nhất 2 chữ: tên cơ quan (gan, thận), tên chỉ số (ALT, creatinin), loại phiếu (siêu âm, X-quang) hoặc tên thuốc. Không cần gõ dấu.</p>
+{% elif not r.total %}<div class="card empty">{{ icon('search') }}Không thấy gì khớp với “{{ r.q }}”. Thử tên khác, hoặc <a href="/thanh-vien/{{ m.id }}/co-quan">xem theo cơ quan</a>.</div>
+{% else %}
+<p class="small muted">{{ r.total }} kết quả cho “{{ r.q }}”.</p>
+
+{% if r.organs %}<h2>{{ icon('layers') }} Cơ quan</h2>
+<div class="organ-grid">{% for o in r.organs %}
+  <a class="card organ-tile" href="/thanh-vien/{{ m.id }}/co-quan/{{ o.key }}"><span class="organ-t">{{ icon(o.icon) }} <b>{{ o.label }}</b></span></a>{% endfor %}
+</div>{% endif %}
+
+{% if r.labs %}<h2>{{ icon('flask') }} Chỉ số</h2>
+<div class="card"><ul class="plain">{% for g in r.labs %}
+  <li class="row"><a href="/thanh-vien/{{ m.id }}/xet-nghiem/{{ g.key|urlq }}"><b>{{ g.name }}</b></a>
+    <span class="small"><b class="num" style="{{ 'color:var(--warn)' if g.last.flag }}">{% if g.last.flag %}{{ icon('alert') }} {% endif %}{{ g.last.value }}</b>
+      <span class="muted">· {{ g.last.date|dmy }}{% if g.ref %} · tham chiếu {{ g.ref }}{% endif %}</span></span></li>{% endfor %}
+</ul></div>{% endif %}
+
+{% if r.problems %}<h2>{{ icon('clipboard') }} Bệnh, chẩn đoán</h2>
+<div class="card"><ul class="plain">{% for x in r.problems %}
+  <li class="row"><a href="/ban-ghi/{{ x.records[0].sid }}/{{ x.records[0].rid }}"><b>{{ x.name }}</b></a>
+    <span class="small muted">{% if x.code %}{{ x.code }} · {% endif %}{{ 'đang có' if x.active else (x.status_label or '') }}{% if x.last %} · {{ x.last|dmy }}{% endif %}</span></li>{% endfor %}
+</ul></div>{% endif %}
+
+{% if r.reports %}<h2>{{ icon('file') }} Phiếu kết quả, thủ thuật, tài liệu</h2>
+<div class="card"><ul class="plain">{% for x in r.reports %}
+  <li><a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}"><b>{{ x.name }}</b></a> <span class="small muted">· {{ x.kind }} · {{ x.date|dmy if x.date else '—' }}</span>
+    {% if x.detail %}<div class="small">{{ x.detail|truncate(200) }}</div>{% endif %}</li>{% endfor %}
+</ul></div>{% endif %}
+
+{% if r.meds %}<h2>{{ icon('pill') }} Thuốc</h2>
+<div class="card"><ul class="plain">{% for x in r.meds %}
+  <li class="row"><a href="/ban-ghi/{{ x.sid }}/{{ x.rid }}"><b>{{ x.name }}</b></a>
+    <span class="small muted">{% if x.dosage %}{{ x.dosage|truncate(60) }} · {% endif %}kê {{ x.date|dmy if x.date else '—' }}</span></li>{% endfor %}
+</ul></div>{% endif %}
+{% endif %}
+{% endblock %}

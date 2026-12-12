@@ -24,7 +24,8 @@
 
 {% block main %}
 <a class="crumb" href="/thanh-vien/{{ m.id }}/co-quan">{{ icon('back') }} Theo cơ quan · {{ m.name }}</a>
-<h1>{{ icon(p.organ.icon) }} {{ p.organ.label }}</h1>
+<div class="page-h"><h1>{{ icon(p.organ.icon) }} {{ p.organ.label }}</h1>
+  <a class="btn ghost sm" href="/thanh-vien/{{ m.id }}/co-quan/{{ p.organ.key }}/in">{{ icon('printer') }} Đi khám: bản in cho bác sĩ</a></div>
 <p class="small muted">{{ p.organ.hint }}
   {% if p.flagged %}<span style="color:var(--warn)">{{ icon('alert') }} {{ p.flagged|length }} chỉ số lần gần nhất ngoài ngưỡng.</span>{% endif %}</p>
 

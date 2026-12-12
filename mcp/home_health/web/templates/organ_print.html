@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ p.organ.label }} · {{ m.name }} · bản đưa bác sĩ{% endblock %}
+{% block main %}
+{# Bản tóm tắt một cơ quan để đưa bác sĩ: một trang, chữ đen trên nền trắng khi in, không biểu đồ. #}
+<div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+  <a class="crumb" href="/thanh-vien/{{ m.id }}/co-quan/{{ p.organ.key }}">{{ icon('back') }} {{ p.organ.label }}</a>
+  <button class="btn sm" type="button" data-print>{{ icon('printer') }} In / lưu PDF</button>
+</div>
+<div class="print-sheet">
+<h1 style="margin-bottom:2px">{{ p.organ.label }}: tóm tắt để đưa bác sĩ</h1>
+<p class="small"><b>{{ m.name }}</b>{% if m.age is not none %} · {{ m.age }} tuổi{% endif %}{% if m.birth_date %} · sinh {{ m.birth_date|dmy }}{% endif %}
+  · lập ngày {{ today|dmy }} từ hồ sơ đã nhập. Đây là bản chép lại để tra cứu, không thay phiếu gốc.</p>
+
+<h3>Dị ứng</h3>
+{% if v.active_allergies %}<p>{% for a in v.active_allergies %}<b>{{ a.name }}</b>{% if a.reactions %} ({{ a.reactions|join(', ') }}){% endif %}{{ '; ' if not loop.last }}{% endfor %}</p>
+{% else %}<p class="small">Chưa ghi nhận (không có nghĩa là không dị ứng).</p>{% endif %}
+
+<h3>Bệnh, chẩn đoán liên quan</h3>
+{% if p.problems %}<table class="ptable"><thead><tr><th>Bệnh</th><th>Mã</th><th>Tình trạng</th><th>Từ</th><th>Gần nhất</th></tr></thead><tbody>
+{% for x in p.problems %}<tr><td>{{ x.name }}</td><td>{{ x.code or '' }}</td><td>{{ 'Đang có' if x.active else (x.status_label or '') }}</td>
+  <td>{{ x.first|dmy if x.first else '' }}</td><td>{{ x.last|dmy if x.last else '' }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="small">Không có trong hồ sơ.</p>{% endif %}
+
+<h3>Chỉ số chính (3 lần gần nhất)</h3>
+{% if p.main %}<table class="ptable"><thead><tr><th>Chỉ số</th><th>Gần nhất</th><th>Trước đó</th><th>Tham chiếu</th></tr></thead><tbody>
+{% for g in p.main %}{% set pts = g.points|reverse|list %}<tr>
+  <td>{{ g.name }}</td>
+  <td><b>{{ pts[0].value }}</b>{% if pts[0].flag %} ⚠{% endif %} <span class="small">{{ pts[0].date|dmy }}</span></td>
+  <td class="small">{% for pt in pts[1:3] %}{{ pt.value }}{% if pt.flag %} ⚠{% endif %} ({{ pt.date|dmy }}){{ '; ' if not loop.last }}{% endfor %}</td>
+  <td class="small">{{ g.ref or '' }}</td></tr>{% endfor %}
+</tbody></table>
+<p class="small">⚠ = ngoài ngưỡng theo phiếu hoặc ngưỡng tham khảo chung.</p>{% else %}<p class="small">Chưa có chỉ số.</p>{% endif %}
+
+{% if p.reports %}<h3>Siêu âm, chụp, thủ thuật, tài liệu</h3>
+<table class="ptable"><thead><tr><th>Ngày</th><th>Phiếu</th><th>Kết luận</th></tr></thead><tbody>
+{% for r in p.reports[:8] %}<tr><td>{{ r.date|dmy if r.date else '' }}</td><td>{{ r.name }}</td><td class="small">{{ (r.detail or '')|truncate(300) }}</td></tr>{% endfor %}
+</tbody></table>{% endif %}
+
+<h3>Thuốc đang dùng</h3>
+{% if v.meds %}<p>{% for x in v.meds %}{{ x.name }}{% if x.dosage %} <span class="small">({{ x.dosage }})</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}</p>
+{% else %}<p class="small">Không có đơn còn trong đợt.</p>{% endif %}
+{% if p.meds %}<p class="small">Đã từng kê cho các bệnh trên: {{ p.meds|join(', ') }}.</p>{% endif %}
+
+{% if p.related %}<h3>Chỉ số đọc kèm (lần gần nhất)</h3>
+<p class="small">{% for g in p.related %}{{ g.name }}: <b>{{ g.last.value }}</b>{% if g.last.flag %} ⚠{% endif %} ({{ g.last.date|dmy }}){{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+</div>
+{% endblock %}
