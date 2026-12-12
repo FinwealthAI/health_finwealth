@@ -161,6 +161,11 @@ Người dùng chọn AI ngay trên trang Nhập phiếu và trang soát phiếu
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | mặc định chặn nhà cung cấp lưu hay dùng dữ liệu; bản `:free` cần `OPENROUTER_ALLOW_DATA_COLLECTION=1` |
 | Gemini | `GEMINI_API_KEY` | |
 
+`IMAGE_MODE` (tên chung với central-brain) quyết định ảnh phiếu có được rời máy không: `local` chỉ dùng model trên
+máy (OpenRouter / Gemini hiện là không dùng được, máy chưa có model thì app báo rõ cách đổi), `cloud` gửi lên AI đám
+mây, `auto` dùng model trên máy khi đang chạy và gửi lên đám mây khi không (ghi log đã dùng đường nào). Bỏ trống thì
+giữ cách cũ. Ảnh lên đám mây đi nguyên bản, không che được chữ in trong ảnh.
+
 Lược đồ JSON được đưa thẳng vào lời nhắc, vì `response_format` chỉ ép khuôn đầu ra chứ model không nhìn thấy nó.
 PDF được đổi sang ảnh ngay trên máy bằng `pdftoppm`. Sau khi đọc, app làm sạch định dạng: đổi ngày kiểu Việt Nam
 sang ISO, tách cờ H/L đang dính vào giá trị. Nếu AI lỗi, ảnh vẫn được giữ trong bản nháp. Chỉ nhận ảnh hoặc PDF

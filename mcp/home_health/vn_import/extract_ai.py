@@ -8,18 +8,31 @@ MCP / dòng lệnh: theo cấu hình:
   Trên máy:   LOCAL_LLM_URL (mặc định LM Studio http://127.0.0.1:1234/v1), LOCAL_LLM_MODEL (bỏ trống = tự chọn)
   OpenRouter: OPENROUTER_API_KEY, OPENROUTER_MODEL (mặc định nvidia/nemotron-3.5-super-vl:free)
   Gemini:     GEMINI_API_KEY (hoặc GOOGLE_API_KEY), VN_IMPORT_MODEL
+
+IMAGE_MODE (tên chung với central-brain) quyết định ảnh phiếu có được rời máy không:
+  local → chỉ model trên máy; OpenRouter / Gemini hiện là không dùng được, gọi tới thì báo lỗi kèm cách đổi.
+  cloud → AI đám mây (VN_IMPORT_PROVIDER chọn OpenRouter hay Gemini; local chỉ khi đặt VN_IMPORT_PROVIDER=local).
+  auto  → model trên máy nếu đang chạy, không thì đám mây; ghi log đã dùng đường nào.
+  bỏ trống → như cũ (xem trên).
+Ảnh gửi lên đám mây đi NGUYÊN BẢN: không che được chữ trong ảnh (họ tên, ngày sinh, số thẻ BHYT…).
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from ..config import env, env_flag
+import logging
+
+from ..config import env, env_flag, image_mode
 from ..errors import ExtractionError
 from . import extract_gemini, extract_local, extract_openrouter
 from .schema import ExtractedDocument
 
 __all__ = ["ExtractionError", "available", "default_choice", "extract", "provider", "providers"]
 IDS = ("local", "openrouter", "gemini")
+CLOUD = ("openrouter", "gemini")
+log = logging.getLogger(__name__)
+LOCAL_ONLY_NOTE = ("IMAGE_MODE=local: ảnh phiếu không gửi lên AI đám mây. Muốn dùng, đặt IMAGE_MODE=cloud hoặc auto "
+                   "trong mcp/.env")
 
 
 def _or_model() -> str:
@@ -34,12 +47,7 @@ def _gemini_model() -> str:
     return env("VN_IMPORT_MODEL") or extract_gemini.DEFAULT_MODEL
 
 
-def provider() -> str | None:
-    """Theo CẤU HÌNH (MCP, dòng lệnh): 'local' | 'openrouter' | 'gemini' | None."""
-    chosen = env("VN_IMPORT_PROVIDER").lower()
-    has_local = bool(env("LOCAL_LLM_MODEL") or env("LOCAL_LLM_URL"))
-    if chosen == "local" or (not chosen and has_local):
-        return "local"
+def _cloud(chosen: str) -> str | None:
     has_or = bool(env("OPENROUTER_API_KEY"))
     has_gm = bool(_gemini_key())
     if chosen == "openrouter":
@@ -47,6 +55,27 @@ def provider() -> str | None:
     if chosen == "gemini":
         return "gemini" if has_gm else None
     return "openrouter" if has_or else "gemini" if has_gm else None
+
+
+def provider() -> str | None:
+    """Theo CẤU HÌNH (MCP, dòng lệnh): 'local' | 'openrouter' | 'gemini' | None. Tôn trọng IMAGE_MODE."""
+    chosen = env("VN_IMPORT_PROVIDER").lower()
+    mode = image_mode()
+    if mode == "local":
+        return "local"
+    if mode == "cloud":
+        return "local" if chosen == "local" else _cloud(chosen)
+    if mode == "auto":
+        if chosen == "local" or extract_local.probe()[0]:
+            return "local"
+        cloud = _cloud(chosen)
+        if cloud:
+            log.info("IMAGE_MODE=auto: model trên máy không chạy, đọc phiếu bằng %s (ảnh gửi lên đám mây)", cloud)
+        return cloud or "local"
+    has_local = bool(env("LOCAL_LLM_MODEL") or env("LOCAL_LLM_URL"))
+    if chosen == "local" or (not chosen and has_local):
+        return "local"
+    return _cloud(chosen)
 
 
 def available() -> bool:
@@ -81,6 +110,10 @@ def providers() -> list[dict]:
     if _gemini_key():
         out.append({"id": "gemini", "title": "Gemini", "model": _gemini_model(),
                     "available": True, "private": False, "note": "API trả phí của Google · không dùng dữ liệu để huấn luyện"})
+    if image_mode() == "local":
+        for o in out:
+            if o["id"] in CLOUD:
+                o["available"], o["note"] = False, LOCAL_ONLY_NOTE
     return out
 
 
@@ -97,8 +130,17 @@ def default_choice(options: list[dict], remembered: str | None = None) -> str:
 
 def extract(files: list[Path], model: str | None = None, provider_id: str | None = None) -> tuple[ExtractedDocument, dict]:
     p = provider_id or provider()
+    if p in CLOUD and image_mode() == "local":
+        raise ExtractionError(LOCAL_ONLY_NOTE + ".")
     if p == "local":
-        doc, meta = extract_local.extract(files, model=model)
+        try:
+            doc, meta = extract_local.extract(files, model=model)
+        except ExtractionError as e:
+            if image_mode() == "local":
+                raise ExtractionError(f"{e} — Không đọc được phiếu vì model trên máy không chạy và IMAGE_MODE=local "
+                                      "(ảnh không gửi lên đám mây). Mở model trên máy, hoặc đặt IMAGE_MODE=cloud / auto "
+                                      "trong mcp/.env.") from e
+            raise
     elif p == "openrouter":
         doc, meta = extract_openrouter.extract(files, model=model)
     elif p == "gemini":
