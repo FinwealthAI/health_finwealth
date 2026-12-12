@@ -28,7 +28,7 @@ from .errors import USER_ERRORS, ImportFailed, StoreError
 from .fmt import dmy, vnd
 from .mcp_privacy import PrivacyGuard, sanitize_claim_dict, sanitize_coverage_dict
 from .records import HealthRecords, public_member
-from .shared_aliases import SharedAliasConfig, SharedAliases, merge_aliases
+from .shared_aliases import SharedAliasConfig, SharedAliases
 from .store.local import LocalStore
 from .vn_import import extract_ai, importer
 from .vn_import.schema import ExtractedDocument
@@ -79,7 +79,7 @@ STRICT_INSTRUCTIONS = """\
 Hồ sơ sức khoẻ của các thành viên trong gia đình (FHIR R4, kho riêng Home Health) — đang bật CHẾ ĐỘ RIÊNG TƯ (MCP_PRIVACY_MODE=strict).
 
 Quy tắc riêng tư:
-- Mọi thành viên được ẩn danh bằng bí danh (vd P1, P2… hoặc bí danh gia đình tự đặt) và id mờ (p1, p2…); KHÔNG có họ tên thật, ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.
+- Thành viên có bí danh (bảng chung hoặc cấu hình riêng) hiện bằng bí danh, ai chưa có bí danh hiện đúng tên; mỗi người có id mờ (p1, p2…). KHÔNG có ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.
 - Không hỏi hay yêu cầu người dùng cung cấp họ tên thật, ngày sinh đầy đủ, CCCD hoặc số thẻ bảo hiểm trong khung chat.
 - Các công cụ nhập phiếu ảnh/PDF và cập nhật thẻ bảo hiểm / bồi thường bị TẮT trên MCP; hướng dẫn người dùng thực hiện trực tiếp trên giao diện web nội bộ (/nhap-phieu, /boi-thuong).
 
@@ -153,8 +153,8 @@ Nguyên tắc trả lời:
 
 STRICT_PRIVACY_SECTION = (
     "\nQuy tắc riêng tư (MCP_PRIVACY_MODE=strict):\n"
-    "- Mọi thành viên được ẩn danh bằng bí danh (vd P1, P2… hoặc bí danh gia đình tự đặt) và id mờ (p1, p2…); KHÔNG có họ "
-    "tên thật, ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.\n"
+    "- Thành viên có bí danh (bảng chung hoặc cấu hình riêng) hiện bằng bí danh, ai chưa có bí danh hiện đúng tên; mỗi "
+    "người có id mờ (p1, p2…). KHÔNG có ngày sinh chính xác, số thẻ BHYT / hợp đồng, CCCD, SĐT hay địa chỉ.\n"
     "- Không hỏi hay yêu cầu người dùng cung cấp họ tên thật, ngày sinh đầy đủ, CCCD hoặc số thẻ bảo hiểm.\n"
 )
 
@@ -264,13 +264,12 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
     async def _guard() -> tuple[list[dict], PrivacyGuard]:
         members = await records.members()
         mkeys = {m["id"]: records.ledger_key(m) for m in members}
-        # Bảng bí danh chung (comm-radar) + MCP_MEMBER_ALIASES; biến riêng thắng khi trùng tên.
-        aliases = settings.mcp_member_aliases
-        if shared is not None:
-            aliases = merge_aliases(await asyncio.to_thread(shared.get), aliases)
+        # Bảng bí danh chung (comm-radar) đứng trước MCP_MEMBER_ALIASES; trùng tên thì bảng chung thắng.
+        shared_map = await asyncio.to_thread(shared.get) if shared is not None else None
         return members, PrivacyGuard(
             members,
-            custom_aliases=aliases,
+            custom_aliases=settings.mcp_member_aliases,
+            shared_aliases=shared_map,
             known_secrets=_known_secrets(),
             member_keys=mkeys,
             hide_facility=settings.mcp_privacy_hide_facility,

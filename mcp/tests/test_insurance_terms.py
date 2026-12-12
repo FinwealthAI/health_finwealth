@@ -59,6 +59,7 @@ def fw_db(tmp_path, monkeypatch, request):
 
 
 def _server(**kw):
+    kw.setdefault("mcp_member_aliases", {"Nguyễn Văn Hùng": "Bố"})  # không có bí danh thì MCP giữ tên thật
     return build_server(Settings(http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha", **kw))
 
 
@@ -76,7 +77,7 @@ def test_tool_filters_and_redacts(pii_family, fw_db):
     out = _call(mcp, "get_insurance_terms", member="p1", query="nam vien")
     assert [c["contract_id"] for c in out["contracts"]] == [1]
     assert [b["name"] for b in out["contracts"][0]["benefits"]] == ["Nằm viện"]
-    assert out["contracts"][0]["insured"] == "P1"
+    assert out["contracts"][0]["insured"] == "Bố"
     everything = json.dumps(_call(mcp, "get_insurance_terms", include_inactive=True), ensure_ascii=False)
     for leaked in ("POL-778899", "Lê Thị Ngoài", "Trần Người Lạ", "Nguyễn Văn Hùng", "1985-04-12"):
         assert leaked not in everything
@@ -101,7 +102,7 @@ def test_kind_filter_life_vs_health(pii_family, fw_db):
     assert [c["contract_id"] for c in life["contracts"]] == [2]
     assert {b["name"] for b in life["contracts"][0]["benefits"]} == {"Bệnh hiểm nghèo", "Tử vong"}
     assert life["contracts"][0]["account_value"] == {"as_of": "2026-06-30", "value": 2_500_000}
-    assert life["contracts"][0]["premium"]["amount"] == 12_000_000 and life["contracts"][0]["insured"] == "P1"
+    assert life["contracts"][0]["premium"]["amount"] == 12_000_000 and life["contracts"][0]["insured"] == "Bố"
 
 
 CFG = {"socialInsurance": {
@@ -129,7 +130,7 @@ def test_social_insurance_matches_by_birth_and_hides_birth(pii_family, fw_db):
 
     out = _call(_server(mcp_privacy_mode="strict"), "get_social_insurance")
     text = json.dumps(out, ensure_ascii=False)
-    assert [p["member"] for p in out["people"]] == ["P1"] and out["not_in_health_records"] == 1
+    assert [p["member"] for p in out["people"]] == ["Bố"] and out["not_in_health_records"] == 1
     assert out["people"][0]["conditions"]["age"]["retire_year"] == "2047"
     for leaked in ("1985-04-12", "2047-04-12", "2047-05", "1970-01-01", "Nguyễn Văn Hùng"):
         assert leaked not in text

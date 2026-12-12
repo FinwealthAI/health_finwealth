@@ -240,13 +240,14 @@ def test_insurance_and_claims_redaction_in_strict_and_off_modes(pii_family):
     strict_mcp = build_server(Settings(
         http_host="testserver", http_port=80, mcp_auth_token="t", mcp_owner="nha",
         mcp_privacy_mode="strict", mcp_privacy_hide_facility=True,
+        mcp_member_aliases={"Nguyễn Văn Hùng": "Bố"},
     ))
     covs = _call(strict_mcp, "list_insurance")
     covs_text = json.dumps(covs, ensure_ascii=False)
     assert len(covs["coverages"]) == 2
     for c in covs["coverages"]:
         assert "card_number" not in c and "member_key" not in c and "member_name" not in c
-        assert c["has_card"] is True and c["member"] == "P1" and c["member_id"] == "p1"
+        assert c["has_card"] is True and c["member"] == "Bố" and c["member_id"] == "p1"
         if "primary_facility" in c:
             assert c["primary_facility"] == "[Cơ sở y tế]"
     for leaked in ("DN4791234567890", "HD-SECRET-999", "Nguyễn Văn Hùng", "0912345678", "BV Đa khoa Khu vực"):
@@ -256,7 +257,7 @@ def test_insurance_and_claims_redaction_in_strict_and_off_modes(pii_family):
     claims_text = json.dumps(claims, ensure_ascii=False)
     assert len(claims["claims"]) == 1
     cl = claims["claims"][0]
-    assert cl["member"] == "P1" and cl["member_id"] == "p1"
+    assert cl["member"] == "Bố" and cl["member_id"] == "p1"
     assert cl["file_count"] == 1 and cl["has_claim_number"] is True
     assert cl["facility"] == "[Cơ sở y tế]"
     for forbidden in ("claim_number", "member_key", "member_name", "files"):
@@ -265,7 +266,7 @@ def test_insurance_and_claims_redaction_in_strict_and_off_modes(pii_family):
                    pii_family["claim_file"], "hoa-don-nguyen-van-hung", "Bệnh viện Đại học Y Dược"):
         assert leaked not in claims_text
 
-    cost = _call(strict_mcp, "get_cost_summary", year=2026, member="P1")
+    cost = _call(strict_mcp, "get_cost_summary", year=2026, member="Bố")
     assert cost["total_cost"] == 2_000_000 and cost["family_paid"] == 1_500_000
 
     # Ngay cả ở chế độ off: list_insurance vẫn KHÔNG trả card_number hay member_key (đúng README)
@@ -328,6 +329,7 @@ def test_mcp_http_strict_mode_end_to_end(pii_family):
     settings = Settings(
         http_host="testserver", http_port=80, mcp_auth_token="tok",
         allowed_hosts=["testserver"], mcp_owner="nha", mcp_privacy_mode="strict",
+        mcp_member_aliases={"Nguyễn Văn Hùng": "Bố"},
     )
     headers = {"Authorization": "Bearer tok", "Accept": "application/json, text/event-stream"}
     with TestClient(appmod.build(settings), base_url="http://testserver") as c:
@@ -340,4 +342,4 @@ def test_mcp_http_strict_mode_end_to_end(pii_family):
                                       "params": {"name": "list_family_members", "arguments": {}}}, headers=headers)
         assert r_call.status_code == 200
         body = r_call.json()["result"]["content"][0]["text"]
-        assert "Nguyễn Văn Hùng" not in body and "1985-04-12" not in body and '"P1"' in body
+        assert "Nguyễn Văn Hùng" not in body and "1985-04-12" not in body and '"Bố"' in body

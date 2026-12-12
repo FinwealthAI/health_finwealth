@@ -122,7 +122,10 @@ Bảo hiểm chỉ ghi ở ví. App này chỉ đọc lại qua MCP của ví, k
 
 Bí danh của cả 4 dự án nằm ở comm-radar (trang `/aliases`). Health đọc qua API, giữ bản sao khi comm-radar tắt. Bí danh cũ
 trong `MCP_MEMBER_ALIASES`: dán nguyên giá trị vào ô "Nhập danh sách có sẵn" ở `/aliases` (mục khoá bằng id 8 ký tự cứ để
-lại trong biến này). Trùng tên thì `MCP_MEMBER_ALIASES` thắng.
+lại trong biến này). Thứ tự che tên: 1) bảng bí danh chung; 2) không có trong bảng thì `MCP_MEMBER_ALIASES`;
+3) không ai đặt bí danh thì giữ tên thật: **tên không có bí danh được gửi nguyên văn tới AI
+trên mây** khi bạn nối MCP vào đó; muốn che tên nào thì đặt bí danh cho tên đó. Trùng tên thì bảng chung thắng. Che ngày sinh,
+số thẻ BHYT, mã bồi thường, SĐT, CCCD vẫn giữ.
 
 ## 7. Sự cố hay gặp
 
