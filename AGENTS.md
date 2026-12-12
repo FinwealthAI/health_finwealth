@@ -16,3 +16,8 @@ Thay vào đó:
 - Xem dữ liệu thật: qua MCP của dự án (đã ẩn danh).
 - Hiểu cấu trúc bảng: đọc mã nguồn (`db.js`, `ledger.py`, `store/`).
 - Chạy / kiểm thử: dùng database giả trong thư mục tạm, như các test hiện có.
+
+## Không ghi dữ liệu cá nhân vào log
+
+- Không ghi log tên người, số tiền, số tài khoản / thẻ, chẩn đoán hay nội dung chứng từ; log chỉ ghi id nội bộ, số đếm, trạng thái.
+- Không commit dữ liệu thật hay bí mật; ví dụ và test dùng tên, số giả.
