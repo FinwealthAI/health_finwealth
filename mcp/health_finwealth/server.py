@@ -11,16 +11,17 @@ import asyncio
 import base64
 import binascii
 import hmac
+import json
 import logging
 import sys
 from datetime import date, timedelta
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.types import BlobResourceContents, CallToolResult, EmbeddedResource, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import compact, finwealth, ledger, nutrition
+from . import compact, evidence, finwealth, ledger, nutrition
 from .text import fold
 from .config import Settings
 from .dates import days_between, parse_day
@@ -70,6 +71,7 @@ Nhập hồ sơ mới (ảnh/PDF phiếu khám Việt Nam) — LUÔN 2 bước, 
    (sai người, ngày lạ, file đã nhập) thì hỏi rõ trước khi dùng force=true.
 
 Nguyên tắc trả lời:
+- Chứng từ: mỗi mục lấy từ phiếu có `evidence` (mã phiếu/dòng) và kết quả có `evidence_index` (loại phiếu, ngày, nơi khám, tệp gốc, link web). Khi trả lời LUÔN dẫn chứng từ cho từng con số / kết luận (loại phiếu + ngày + mã); cần nguyên văn hay ảnh gốc → get_evidence(ref). Mục không có `evidence` là số tự tính hoặc gia đình khai: nói rõ là không có chứng từ.
 - Chỉ nêu điều có trong dữ liệu, kèm NGÀY của số liệu. Hồ sơ có thể thiếu (chưa nhập hết các lần khám) — nói rõ khi không thấy dữ liệu, đừng suy ra là "không có bệnh".
 - Đây là dữ liệu để theo dõi, KHÔNG thay chẩn đoán của bác sĩ. Khi giá trị nằm ngoài ngưỡng tham chiếu hoặc xu hướng xấu đi, gợi ý trao đổi với bác sĩ; không kê thuốc, không đổi liều.
 - Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
@@ -91,6 +93,7 @@ Cách dùng:
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition; lưu thời kỳ mới bằng set_nutrition sau khi người dùng xác nhận.
 {insurance_section}
 Nguyên tắc trả lời:
+- Chứng từ: mỗi mục lấy từ phiếu có `evidence` (mã phiếu/dòng) và kết quả có `evidence_index` (loại phiếu, ngày, nơi khám, tệp gốc, link web). Khi trả lời LUÔN dẫn chứng từ cho từng con số / kết luận (loại phiếu + ngày + mã); cần nguyên văn hay ảnh gốc → get_evidence(ref). Mục không có `evidence` là số tự tính hoặc gia đình khai: nói rõ là không có chứng từ.
 - Chỉ nêu điều có trong dữ liệu, kèm NGÀY của số liệu. Hồ sơ có thể thiếu — nói rõ khi không thấy dữ liệu, đừng suy ra là "không có bệnh".
 - Đây là dữ liệu để theo dõi, KHÔNG thay chẩn đoán của bác sĩ. Khi giá trị nằm ngoài ngưỡng tham chiếu hoặc xu hướng xấu đi, gợi ý trao đổi với bác sĩ; không kê thuốc, không đổi liều.
 - Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
@@ -146,6 +149,7 @@ Cách dùng:
 - Dinh dưỡng (sữa, bữa ăn, món thường ăn, món không thích) → get_nutrition.
 {insurance_section}
 Nguyên tắc trả lời:
+- Chứng từ: mỗi mục lấy từ phiếu có `evidence` (mã phiếu/dòng) và kết quả có `evidence_index` (loại phiếu, ngày, nơi khám, tệp gốc, link web). Khi trả lời LUÔN dẫn chứng từ cho từng con số / kết luận (loại phiếu + ngày + mã); cần nguyên văn hay ảnh gốc → get_evidence(ref). Mục không có `evidence` là số tự tính hoặc gia đình khai: nói rõ là không có chứng từ.
 - Chỉ nêu điều có trong dữ liệu, kèm NGÀY của số liệu. Hồ sơ có thể thiếu — nói rõ khi không thấy dữ liệu, đừng suy ra là "không có bệnh".
 - Đây là dữ liệu để theo dõi, KHÔNG thay chẩn đoán của bác sĩ. Khi giá trị nằm ngoài ngưỡng tham chiếu hoặc xu hướng xấu đi, gợi ý trao đổi với bác sĩ; không kê thuốc, không đổi liều.
 - Không lặp lại thông tin sức khoẻ của người này khi đang trả lời về người khác nếu không được hỏi.
@@ -229,6 +233,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
     """read_only=True: chỉ đăng ký tool có readOnlyHint (dùng cho MCP_READ_TOKEN và `--read-only`)."""
     client = LocalStore(settings.mcp_owner)
     records = HealthRecords(client)
+    proof = evidence.Evidence(client, settings.web_url)
     strict = settings.mcp_strict
     shared = shared_aliases_for(settings.shared_aliases) if strict else None
     instructions = (
@@ -311,7 +316,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         """
         async def run(members, g):
             m = await _resolve(member, members, g)
-            return await records.overview(m["id"])
+            return await proof.attach(await records.overview(m["id"], cite=True))
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)
@@ -378,6 +383,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                         item["facility"] = a["facility"]
                     if a.get("from"):
                         item["note"] = f"Hẹn từ phiếu tiêm {dmy(a['from'])}"
+                    evidence.cite_ids(item, a.get("sid"), a.get("rid"))
                     vaccines_out.append(item)
 
                 for x in v.get("vaccines_due") or []:
@@ -396,6 +402,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     }
                     if x.get("last"):
                         item["note"] = f"Mũi trước {dmy(x['last'])}"
+                    item["basis"] = "Tính theo lịch tiêm chuẩn từ các mũi đã ghi (không có phiếu hẹn)"
                     vaccines_out.append(item)
                     slip_dates.add(x["date"])
 
@@ -442,6 +449,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                                 item["facility"] = enc["facility"]
                             if enc_day:
                                 item["note"] = f"Hẹn từ phiếu tiêm {dmy(enc_day)}"
+                            evidence.cite_row(item, r)
                             vaccines_out.append(item)
                             lv = "urgent" if d <= 1 else ("soon" if d <= 14 else "later")
                             actions_out.append({
@@ -475,6 +483,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                         item["facility"] = a["facility"]
                     if a.get("for"):
                         item["for"] = a["for"]
+                    evidence.cite_ids(item, a.get("sid"), a.get("rid"))
                     appts_out.append(item)
 
                 for a in web_actions.member_actions(v, w, doses, today, covered=None):
@@ -504,7 +513,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
             vaccines_out.sort(key=lambda x: (x["date"], x["member"]))
             appts_out.sort(key=lambda x: (x["date"], x["member"]))
             actions_out.sort(key=lambda a: (web_actions.LEVELS[a["level"]][1], a.get("due") or "9999", a["member"]))
-            return {
+            return await proof.attach({
                 "as_of": today.isoformat(),
                 "days_ahead": horizon,
                 "vaccines": vaccines_out,
@@ -517,7 +526,9 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     "urgent": sum(1 for a in actions_out if a["level"] == "urgent"),
                     "soon": sum(1 for a in actions_out if a["level"] == "soon"),
                 },
-            }
+                "actions_basis": "Việc cần làm (`actions`) tính từ lịch hẹn, thuốc, mũi tiêm ở trên và nhắc uống thuốc; "
+                                 "chứng từ nằm ở mục gốc tương ứng.",
+            })
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)
@@ -548,7 +559,8 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
             target = member
             if g is not None and members is not None:
                 target = None if g.is_all(member) else g.resolve_member(members, member)["id"]
-            return await records.records(record_type, target, since, until, keyword, max(1, min(limit, 200)))
+            return await proof.attach(
+                await records.records(record_type, target, since, until, keyword, max(1, min(limit, 200)), cite=True))
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)
@@ -562,7 +574,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         """
         async def run(members, g):
             m = await _resolve(member, members, g)
-            return await records.lab_tests(m["id"])
+            return await proof.attach(await records.lab_tests(m["id"], cite=True))
         return await guarded(run)
 
     @tool(annotations=READ_ONLY)
@@ -580,8 +592,39 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
         """
         async def run(members, g):
             m = await _resolve(member, members, g)
-            return await records.lab_trend(m["id"], test, since)
+            return await proof.attach(await records.lab_trend(m["id"], test, since, cite=True))
         return await guarded(run)
+
+    @tool(annotations=READ_ONLY)
+    async def get_evidence(ref: str, include_file: bool = False) -> CallToolResult:
+        """Mở CHỨNG TỪ của một câu trả lời: mã `evidence` (vd "a1b2c3d4/e5f6a7b8") ở mỗi mục của các tool khác.
+        Trả: phiếu gốc (loại, ngày, nơi khám, tệp ảnh/PDF, link web Health), NGUYÊN VĂN các trường đã chép từ phiếu
+        cho dòng đó (`record.as_recorded`), và toàn bộ nội dung đã chép của phiếu (`document_content`).
+        Dùng để dẫn chứng / kiểm lại một con số. Ảnh/PDF gốc chỉ gửi khi include_file=true VÀ server cho phép
+        (chế độ riêng tư mặc định KHÔNG gửi ảnh — trả link web để người dùng tự mở).
+
+        Args:
+            ref: mã chứng từ: "<phiếu>" hoặc "<phiếu>/<dòng>", thêm "#<số>" để chọn tệp thứ mấy của phiếu.
+            include_file: true = gửi kèm ảnh/PDF gốc (nếu được phép); mặc định chỉ trả chữ + link.
+        """
+        file_ok = evidence.file_allowed(settings)
+        got: dict = {}
+
+        async def run(_members, _g):
+            info, f = await proof.open(ref, include_file=include_file, file_allowed=file_ok)
+            got["file"] = f
+            return info
+
+        info = await guarded(run)
+        content: list = [TextContent(type="text", text=json.dumps(info, ensure_ascii=False))]
+        f = got.get("file")
+        if f and "error" not in info:
+            if f["mime"].startswith("image/"):
+                content.append(ImageContent(type="image", data=f["data"], mime_type=f["mime"]))
+            else:
+                content.append(EmbeddedResource(type="resource", resource=BlobResourceContents(
+                    uri=f"health-evidence://{info.get('file', {}).get('ref', 'tep')}", mime_type=f["mime"], blob=f["data"])))
+        return CallToolResult(content=content, structured_content=info, is_error="error" in info)
 
     @tool(annotations=READ_ONLY)
     async def get_nutrition(member: str) -> dict:
@@ -608,7 +651,10 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                                    "who_food_group_score": a["who_score"], "weight": a["growth"], "zscores": a["zscores"],
                                    "notes": a["notes"]},
                     "previous": [{"since": h["since"], "summary": nutrition.summary(h["data"])} for h in hist[1:]],
-                    "note": None if latest else "Chưa khai thực đơn — trang Dinh dưỡng của người này trên web, hoặc set_nutrition."}
+                    "note": None if latest else "Chưa khai thực đơn — trang Dinh dưỡng của người này trên web, hoặc set_nutrition.",
+                    "evidence_note": ("Không có chứng từ y tế: thực đơn do gia đình tự khai"
+                                      + (f" (bản áp dụng từ {latest['since']})" if latest else "")
+                                      + "; phần đánh giá do Health tự tính theo quy tắc WHO/IOM, không phải chẩn đoán.")}
         return await guarded(run)
 
     @tool(annotations=WRITES)
@@ -823,7 +869,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                         if c["kind"] == "tu_nhan" and left:
                             c["limit_left_this_year"] = vnd(left[0]["left"])
                         out.append(sanitize_coverage_dict(c, guard=g))
-                    return {"coverages": out}
+                    return {"coverages": out, "evidence_note": evidence.INSURANCE_NOTE}
             return await guarded(run)
 
         @tool(annotations=READ_ONLY)
@@ -914,7 +960,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                             c.pop(k, None)
                 out = {} if detail else {"shortened": "Nhiều quyền lợi nên mỗi quyền lợi chỉ một dòng. Gọi lại với "
                                                       "member và/hoặc query để xem điều kiện, cách tính, thời gian chờ."}
-                return {**out, "contracts": contracts,
+                return {**out, "evidence_note": evidence.INSURANCE_NOTE, "contracts": contracts,
                         "note": "Số tiền tính bằng đồng. Điều khoản theo bảng quyền lợi đã khai trong Finwealth, không phải "
                                 "toàn văn quy tắc bảo hiểm — đối chiếu hợp đồng gốc trước khi quyết định."}
             return await guarded(run)
@@ -964,6 +1010,7 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                                                  "số tiền tính bằng đồng."}
                 if unmatched and not wanted:
                     result["not_in_health_records"] = unmatched
+                result["evidence_note"] = evidence.INSURANCE_NOTE
                 return result
             return await guarded(run)
 
@@ -979,7 +1026,14 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     key = (await _member_identity(member, members, g))[1]
                 with ledger.connect() as conn:
                     rows = ledger.claims(conn, owner=await owner(), status=status, key=key, open_only=open_only)
-                    return {"claims": [sanitize_claim_dict(c, guard=g) for c in rows]}
+                sources = await client.list_sources()
+                for c in rows:
+                    code = await evidence.claim_source(client, c, sources)
+                    if code:
+                        c["evidence"] = code
+                    c["open"] = proof._url(f"/boi-thuong/{c['id']}") if c.get("id") is not None else None
+                return await proof.attach({"claims": [sanitize_claim_dict(c, guard=g) for c in rows],
+                                           "insurance_note": evidence.INSURANCE_NOTE})
             return await guarded(run)
 
         @tool(annotations=READ_ONLY)
@@ -992,7 +1046,9 @@ def build_server(settings: Settings, *, read_only: bool = False) -> MCPServer:
                     key = (await _member_identity(member, members, g))[1]
                 with ledger.connect() as conn:
                     s = ledger.money_summary(conn, year, key, owner=await owner())
-                    return {**s, "formatted": {k: vnd(v) for k, v in s.items() if k != "year"}}
+                    return {**s, "formatted": {k: vnd(v) for k, v in s.items() if k != "year"},
+                            "evidence_note": "Tổng cộng từ các hoá đơn đã nhập (chứng từ từng hoá đơn: list_claims hoặc "
+                                             "get_records record_type=documents)."}
             return await guarded(run)
 
     return mcp

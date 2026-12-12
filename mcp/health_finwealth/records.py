@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 from . import analyte_about, analytes, compact, ledger
+from .evidence import cite_row
 from .errors import MemberNotFound
 from .names import best_name
 
@@ -133,7 +134,9 @@ class HealthRecords:
         until: str | None = None,
         keyword: str | None = None,
         limit: int = 50,
+        cite: bool = False,
     ) -> dict:
+        """cite=True (MCP): mỗi mục mang `evidence` = mã phiếu/dòng đã chép ra nó (evidence.py)."""
         if record_type not in compact.RECORD_TYPES:
             raise ValueError(f"record_type phải là một trong: {', '.join(compact.RECORD_TYPES)}")
         resource_type, fn = compact.RECORD_TYPES[record_type]
@@ -145,9 +148,10 @@ class HealthRecords:
             where["date"] = dates if len(dates) > 1 else dates[0]
         out = []
         for m in await self._targets(member):
-            items = [fn(r) for r in await self.rows(m, resource_type, where)]
-            if keyword:
-                items = [i for i in items if compact.matches_keyword(i, keyword)]
+            pairs = [(fn(r), r) for r in await self.rows(m, resource_type, where)]
+            if keyword:   # lọc TRƯỚC khi gắn mã chứng từ: mã không được khớp nhầm từ khoá
+                pairs = [(i, r) for i, r in pairs if compact.matches_keyword(i, keyword)]
+            items = [cite_row(i, r) if cite else i for i, r in pairs]
             out.append({
                 "member": m["name"],
                 "member_id": m["id"],
@@ -157,8 +161,9 @@ class HealthRecords:
             })
         return {"record_type": record_type, "results": out}
 
-    async def overview(self, member: str, today: date | None = None) -> dict:
-        """`today`: mốc tính thuốc còn dùng (mặc định hôm nay)."""
+    async def overview(self, member: str, today: date | None = None, cite: bool = False) -> dict:
+        """`today`: mốc tính thuốc còn dùng (mặc định hôm nay). cite=True: mỗi mục mang `evidence` (evidence.py)."""
+        tag = cite_row if cite else (lambda item, _row: item)
         m = await self.member(member)
         conds, meds, allergies, obs, encs, imms = await asyncio.gather(
             self.rows(m, "Condition"),
@@ -168,7 +173,7 @@ class HealthRecords:
             self.rows(m, "Encounter"),
             self.rows(m, "Immunization"),
         )
-        conditions = [compact.condition(r) for r in conds]
+        conditions = [tag(compact.condition(r), r) for r in conds]
         active = [c for c in conditions if compact.condition_active(c)]
         # chẩn đoán của từng lần khám (phiếu không ghi tình trạng): mới nhất, mỗi tên một lần
         recent, seen = [], set()
@@ -177,11 +182,13 @@ class HealthRecords:
                 seen.add(compact.fold(c["name"]))
                 recent.append(c)
         day = (today or date.today()).isoformat()
-        medications = [compact.medication(r, day) for r in meds]
+        medications = [tag(compact.medication(r, day), r) for r in meds]
         latest: dict[str, dict] = {}
         for r in obs:  # đã xếp mới → cũ: lần đầu gặp mỗi chỉ số là giá trị mới nhất
             o = compact.observation(r)
-            latest.setdefault(analytes.key(o), o)
+            k = analytes.key(o)
+            if k not in latest:
+                latest[k] = tag(o, r)
         vitals = [o for o in latest.values() if o.get("category") == "vital-signs"]
         labs = [o for o in latest.values() if o.get("category") != "vital-signs"]
         return {
@@ -190,18 +197,19 @@ class HealthRecords:
             "recent_visit_diagnoses": recent[:15],
             "past_condition_count": sum(1 for c in conditions if c.get("clinical_status") and not compact.condition_active(c)),
             "active_medications": [x for x in medications if compact.medication_current(x)],
-            "allergies": [compact.allergy(r) for r in allergies],
+            "allergies": [tag(compact.allergy(r), r) for r in allergies],
             "latest_vitals": vitals[:15],
             "latest_labs": sorted(labs, key=lambda o: o.get("date") or "", reverse=True)[:30],
-            "recent_encounters": [compact.encounter(r) for r in encs[:5]],
-            "immunizations": [compact.immunization(r) for r in imms[:10]],
+            "recent_encounters": [tag(compact.encounter(r), r) for r in encs[:5]],
+            "immunizations": [tag(compact.immunization(r), r) for r in imms[:10]],
             "record_counts": {
                 "conditions": len(conds), "medications": len(meds), "observations": len(obs),
                 "encounters": len(encs), "immunizations": len(imms),
             },
         }
 
-    async def lab_tests(self, member: str) -> dict:
+    async def lab_tests(self, member: str, cite: bool = False) -> dict:
+        """cite=True: giá trị gần nhất mang `evidence` (phiếu của lần đo đó)."""
         m = await self.member(member)
         tests: dict[str, dict] = {}
         for r in await self.rows(m, "Observation"):  # mới → cũ
@@ -210,6 +218,8 @@ class HealthRecords:
             t = tests.setdefault(key, {"name": analytes.display_name(o), "key": key, "code": o.get("code"),
                                        "category": o.get("category"), "count": 0,
                                        "last_date": o.get("date"), "last_value": o.get("value"), "names_on_reports": []})
+            if cite and t["count"] == 0:
+                cite_row(t, r)
             t["count"] += 1
             t["code"] = t["code"] or o.get("code")
             if o.get("name") and o["name"] not in t["names_on_reports"]:
@@ -220,7 +230,8 @@ class HealthRecords:
         return {"member": m["name"], "member_id": m["id"],
                 "tests": sorted(tests.values(), key=lambda t: (-t["count"], t["name"] or ""))}
 
-    async def lab_trend(self, member: str, test: str, since: str | None = None) -> dict:
+    async def lab_trend(self, member: str, test: str, since: str | None = None, cite: bool = False) -> dict:
+        """cite=True: mỗi điểm mang `evidence` (phiếu của lần đo đó)."""
         m = await self.member(member)
         where = {"date": f"ge{since}"} if since else None
         groups: dict[str, list[dict]] = defaultdict(list)
@@ -229,9 +240,10 @@ class HealthRecords:
             if test != o.get("code") and not analytes.matches(o, test) \
                     and not compact.matches_keyword({"n": o.get("name")}, test):
                 continue
-            groups[analytes.key(o)].append(o)
+            groups[analytes.key(o)].append((o, r))
         series: dict[str, dict] = {}
-        for k, obs in groups.items():
+        for k, pairs in groups.items():
+            obs = [o for o, _ in pairs]
             # cả chuỗi về đơn vị của lần đo mới nhất (ngưỡng tham chiếu mới nhất vẫn đúng); giữ giá trị gốc khi có đổi
             unit = analytes.series_unit(obs)
             s = series[k] = {"name": analytes.display_name(obs[0]), "code": next((o["code"] for o in obs if o.get("code")), None),
@@ -245,7 +257,7 @@ class HealthRecords:
             about = analyte_about.about(obs[0])
             if about:
                 s["about"] = about
-            for o in obs:
+            for o, row in pairs:
                 point = {"date": o.get("date"), "value": o.get("value")}
                 if unit and analytes.unit_of(o) != unit:
                     x = analytes.convert(o, unit)
@@ -257,6 +269,8 @@ class HealthRecords:
                         point = {"date": o.get("date"), "value": conv_val, "original": o.get("value")}
                 if o.get("interpretation"):
                     point["interpretation"] = o["interpretation"]
+                if cite:
+                    cite_row(point, row)
                 s["points"].append(point)
         result = []
         for s in series.values():

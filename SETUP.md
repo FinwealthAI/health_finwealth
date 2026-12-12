@@ -93,7 +93,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/dang-nhap     # 2
 mcp/.venv/bin/python -m health_finwealth.store key-info                      # dấu vân tay khoá, so với bản đã cất
 ```
 
-Lệnh `curl … /mcp` ở mục 3 (đổi cổng thành 8765, token từ `mcp/.env`) trả về `instructions` là MCP dùng được. Trang
+Lệnh `curl … /mcp` ở mục 3 (đổi cổng thành 8765, token từ `mcp/.env`) trả về `instructions` là MCP dùng được.
+
+Chứng từ: mỗi câu trả lời qua MCP kèm mã chứng từ (`evidence`) và danh sách phiếu gốc (`evidence_index`); tool
+`get_evidence` mở nguyên văn phiếu. Đặt `HF_WEB_URL=http://<MCP_HOST>:8765` trong `mcp/.env` để link mở phiếu bấm được.
+Ở chế độ `strict`, ảnh/PDF gốc không gửi qua MCP trừ khi đặt `MCP_EVIDENCE_FILES=1` (xem `mcp/README.md`, mục Chứng từ). Trang
 Bồi thường không báo lỗi đỏ về Ví là token ví đúng.
 
 ## 6. Nối với các dự án khác

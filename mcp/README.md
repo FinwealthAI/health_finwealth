@@ -107,6 +107,7 @@ HTTPS, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gi
 | `health_finwealth/errors.py` · `config.py` | Lỗi người dùng (`AppError`, `USER_ERRORS`) · biến môi trường (`env`, `env_flag`) |
 | `health_finwealth/web/` | Các trang, theo dõi từng người (`watch.py`), tiền sử (`history.py`), nhắc thuốc, danh bạ bác sĩ, biểu đồ |
 | `health_finwealth/vn_import/` | Nhập phiếu khám Việt Nam: bản nháp → kiểm tra → bundle FHIR; AI đọc phiếu |
+| `health_finwealth/evidence.py` | Chứng từ của câu trả lời MCP: mã `evidence` trên từng mục, `evidence_index`, tool `get_evidence` |
 | `health_finwealth/server.py` · `mcp_privacy.py` | MCP tools; `http_app()` dùng chung cho `--http` và dịch vụ web; lớp ẩn danh & lọc PII (`MCP_PRIVACY_MODE`) |
 
 ### Quy ước dùng chung (một quy tắc — một nơi)
@@ -204,7 +205,26 @@ Các tool: `list_family_members`, `get_health_overview`, `get_records`, `list_la
 `get_nutrition` / `set_nutrition`, và nhóm bảo hiểm / chi phí (`list_insurance`, `list_claims`, `get_cost_summary`,
 `get_insurance_terms` — bảng quyền lợi / điều khoản bảo hiểm sức khoẻ và nhân thọ đọc từ sổ bảo hiểm Finwealth, che số hợp
 đồng, bên mua, thụ hưởng; `get_social_insurance` — BHXH bắt buộc: thời gian đóng, điều kiện và ước tính lương hưu, tính
-theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu).
+theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ NĂM nghỉ hưu), và `get_evidence` (mở chứng từ).
+
+### Chứng từ đi kèm câu trả lời (`evidence.py`)
+
+Mọi câu trả lời qua MCP phải kiểm lại được trên giấy gốc. Một phiếu = một nguồn (`fhir_source`), ảnh/PDF gốc là
+`DocumentReference` cùng nguồn, nên:
+
+- Mỗi mục lấy từ phiếu (chẩn đoán, thuốc, xét nghiệm, điểm trong chuỗi xét nghiệm, lần khám, mũi tiêm, lịch hẹn, hồ sơ
+  bồi thường) mang `evidence` = mã `<phiếu 8 ký tự>/<dòng 8 ký tự>`.
+- Kết quả có `evidence_index`: mỗi phiếu một dòng — loại phiếu, ngày, nơi khám, tệp ảnh/PDF (`file`, `name`, `open`),
+  link mở trên web (`/nguon/<id>`; đặt `HF_WEB_URL` để link có cả địa chỉ máy chủ) — và `evidence_note` dặn AI luôn
+  dẫn chứng từ. Phiếu không có tệp gốc (tải bundle, nhập tay) ghi rõ "Không có ảnh/PDF gốc".
+- `get_evidence(ref, include_file=false)`: nguyên văn các trường đã chép từ phiếu cho dòng đó (`record.as_recorded`, như
+  trang `/ban-ghi`, bỏ tên người bệnh / mã định danh / địa chỉ / liên hệ), toàn bộ nội dung đã chép của phiếu
+  (`document_content`), và ảnh/PDF gốc chỉ khi `include_file=true` **và** được phép: chế độ `off` mặc định cho; chế độ
+  `strict` mặc định KHÔNG gửi ảnh (ảnh không che được họ tên, số thẻ in trên giấy) — trả link web; bật bằng
+  `MCP_EVIDENCE_FILES=1` nếu chấp nhận. Tệp quá 8 MB không gửi qua MCP.
+- Mục không lấy từ phiếu nói rõ: dinh dưỡng (gia đình khai, đánh giá tự tính), mũi tiêm tính theo lịch chuẩn (`basis`),
+  việc cần làm (`actions_basis`), bảo hiểm / BHXH (lấy từ Ví, chứng từ hợp đồng ở Ví).
+- Chữ trong chứng từ (tên tệp, nơi khám, nội dung) đi qua cùng lớp che PII như phần còn lại (`mcp_privacy.py`).
 Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
 được bật** (`mcp_privacy.py`):
 

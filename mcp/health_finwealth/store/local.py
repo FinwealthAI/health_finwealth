@@ -204,6 +204,16 @@ class LocalStore:
             "WHERE r.source_id=? AND r.resource_id=? AND s.owner=? LIMIT 1", (source_id, resource_id, self.owner)).fetchone()
         return _row(r) if r else {}
 
+    async def source_rows(self, source_id: str) -> list[dict]:
+        """Mọi bản ghi của MỘT nguồn (bản nhẹ khi có — tệp nhúng thay bằng dấu), theo thứ tự ghi vào. Dùng cho chứng từ
+        (evidence.py): một phiếu = một nguồn."""
+        self._own_source(source_id)
+        return [_row(r) for r in self.conn.execute(
+            "SELECT r.source_id, r.resource_type, r.resource_id, r.sort_date, r.sort_title, COALESCE(l.raw, r.raw) AS raw "
+            "FROM fhir_resource r LEFT JOIN fhir_resource_lite l ON l.source_id = r.source_id "
+            "AND l.resource_type = r.resource_type AND l.resource_id = r.resource_id "
+            "WHERE r.source_id = ? ORDER BY r.rowid", (source_id,))]
+
     def _select(self, resource_type: str, where: dict | None) -> tuple[str, list[Any]]:
         # Danh sách đọc BẢN NHẸ khi có (tệp nhúng thay bằng dấu — lite.py); COALESCE không đọc tới cột raw lớn khi đã có
         # bản nhẹ. Xem / tải tệp dùng get_resource (bản đầy đủ).
