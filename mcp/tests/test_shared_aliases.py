@@ -85,7 +85,7 @@ def test_alias_map_and_merge():
                                      {"alias": "B", "names": "không phải mảng"}, {"alias": "C", "names": ["a=b"]}]}) \
         == {"Anh Hùng": "KH-A", "Hùng": "KH-A"}
     assert merge_aliases({"Lê Thị Hoa": "Mẹ", "X": "Y"}, {"Lê Thị Hoa": "Bà nội", "abc12345": "P9"}) \
-        == {"Lê Thị Hoa": "Bà nội", "X": "Y", "abc12345": "P9"}
+        == {"Lê Thị Hoa": "Mẹ", "X": "Y", "abc12345": "P9"}  # trùng tên: bảng chung thắng
 
 
 def test_pull_cache_and_fallback(radar, tmp_path):
@@ -117,18 +117,27 @@ def test_pull_cache_and_fallback(radar, tmp_path):
     assert SharedAliases(bare).get() == {}
 
 
-def test_guard_masks_non_member_table_names_in_free_text():
+def test_precedence_shared_then_own_then_real_name():
+    """Thứ tự che tên: 1) bảng chung; 2) MCP_MEMBER_ALIASES; 3) không ai đặt bí danh → tên thật. Che ngày sinh, SĐT vẫn giữ."""
     g = PrivacyGuard(
         [{"id": "aaaa1111", "name": "Nguyễn Văn Hùng", "birth_date": "1985-04-12"},
-         {"id": "bbbb2222", "name": "Phạm Quốc Bảo", "birth_date": "1990-01-01"}],
-        custom_aliases=merge_aliases({"Nguyễn Văn Hùng": "Bố", "Trần Văn Dũng": "Sếp-D"}, {"abc12345": "P9"}),
+         {"id": "bbbb2222", "name": "Phạm Quốc Bảo", "birth_date": "1990-01-01"},
+         {"id": "cccc3333", "name": "Đỗ Minh Khang", "birth_date": "1992-06-07"}],
+        shared_aliases={"Nguyễn Văn Hùng": "Bố", "Trần Văn Dũng": "Sếp-D"},
+        # bảng riêng đặt bí danh khác cho cùng người (theo id và theo tên): bảng chung vẫn thắng
+        custom_aliases={"aaaa1111": "Ông", "Nguyễn Văn Hùng": "Ông", "Trần Văn Dũng": "Chú", "Phạm Quốc Bảo": "Chú Bảo",
+                        "abc12345": "P9"},
     )
-    out = g.scrub_text("BN Nguyễn Văn Hùng đi khám cùng Trần Văn Dũng; Phạm Quốc Bảo chờ; Glucose 5,6 mmol/L")
-    assert "Trần Văn Dũng" not in out and "Nguyễn Văn Hùng" not in out and "Phạm Quốc Bảo" not in out, out
-    assert "Sếp-D" in out and "Bố" in out and "5,6 mmol/L" in out
-    # thành viên chưa có bí danh vẫn che bằng P1/P2 như cũ; khoá id không thành "tên"
-    assert {e.alias for e in g.entries} == {"Bố", "P1"}
-    assert g.extra_names == [("Trần Văn Dũng", "Sếp-D")]
+    out = g.scrub_text("BN Nguyễn Văn Hùng đi khám cùng Trần Văn Dũng; Phạm Quốc Bảo chờ; Đỗ Minh Khang sinh 07/06/1992, "
+                       "SĐT 0912345678; Glucose 5,6 mmol/L")
+    assert "Bố đi khám cùng Sếp-D" in out, out           # 1) bảng chung, kể cả tên không phải thành viên
+    assert "Ông" not in out and "cùng Chú" not in out, out
+    assert "Chú Bảo chờ" in out, out                      # 2) không có trong bảng chung → bảng riêng
+    assert "Đỗ Minh Khang" in out, out                    # 3) không ai đặt bí danh → tên thật
+    assert "07/06/1992" not in out and "0912345678" not in out and "5,6 mmol/L" in out, out
+    assert [e.alias for e in g.entries] == ["Bố", "Chú Bảo", "Đỗ Minh Khang"]  # không còn mã tự sinh P1, P2
+    assert [e.opaque_id for e in g.entries] == ["p1", "p2", "p3"]
+    assert g.extra_names == [("Trần Văn Dũng", "Sếp-D")]  # khoá id không thành "tên"
 
 
 def test_server_uses_shared_table_in_strict_mode(radar, pii_family, tmp_path):  # noqa: F811

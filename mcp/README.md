@@ -208,8 +208,9 @@ theo tham số luật Ví gửi kèm qua MCP, chế độ riêng tư chỉ giữ
 Nội dung tool trả về vẫn được gửi lên nhà cung cấp model mà client đang dùng, nên **mặc định `MCP_PRIVACY_MODE=strict`
 được bật** (`mcp_privacy.py`):
 
-- **Bí danh & ẩn ngày sinh**: đổi họ tên thật → bí danh (`P1`, `P2`…, hoặc bí danh trong bảng chung của comm-radar
-  qua `COMM_RADAR_ALIASES_URL` / `COMM_RADAR_ALIASES_TOKEN`, hoặc tự đặt bằng `MCP_MEMBER_ALIASES`; tên trong bảng chung
+- **Bí danh & ẩn ngày sinh**: đổi họ tên → bí danh theo thứ tự: bảng chung của comm-radar (qua `COMM_RADAR_ALIASES_URL` /
+  `COMM_RADAR_ALIASES_TOKEN`), rồi `MCP_MEMBER_ALIASES`; ai chưa có bí danh ở cả hai nơi thì giữ tên (không còn `P1`,
+  `P2`); trùng tên thì bảng chung thắng; tên trong bảng chung
   không phải thành viên hồ sơ cũng được che trong ghi chú), dùng id mờ
   (`p1`, `p2`…), bỏ `birth_date` (chỉ giữ tuổi, và `age_months` với trẻ dưới 5 tuổi); từ chối tra bằng tên thật và
   không lộ tên thật trong thông báo lỗi.

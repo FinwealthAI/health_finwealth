@@ -1,7 +1,8 @@
 """Lớp ẩn danh hoá và lọc PII cho MCP server (MCP_PRIVACY_MODE=strict).
 
 Bốn lớp bảo vệ khi MCP nối tới nhà cung cấp LLM bên ngoài (Claude, Cursor, Gemini…):
-1. Bí danh hoá thành viên: đổi họ tên thật → bí danh (P1/P2… hoặc MCP_MEMBER_ALIASES), dùng id mờ (p1/p2…),
+1. Bí danh hoá thành viên: đổi họ tên → bí danh theo thứ tự bảng bí danh chung (comm-radar) → MCP_MEMBER_ALIASES;
+   ai chưa có bí danh ở cả hai nơi thì giữ tên. Dùng id mờ (p1/p2…),
    bỏ ngày sinh chính xác (chỉ giữ tuổi / số tháng tuổi với trẻ nhỏ).
 2. Cắt trường định danh hành chính/tài chính: bỏ số thẻ BHYT / hợp đồng (`card_number`), `member_key`,
    `claim_number`, đường dẫn file cục bộ (`files` → `file_count`).
@@ -139,6 +140,7 @@ class PrivacyGuard:
         members: list[dict],
         *,
         custom_aliases: dict[str, str] | None = None,
+        shared_aliases: dict[str, str] | None = None,
         known_secrets: list[str] | None = None,
         member_keys: dict[str, str] | None = None,
         hide_facility: bool = False,
@@ -151,7 +153,14 @@ class PrivacyGuard:
         self.by_folded_name: dict[str, MemberAlias] = {}
         self.by_ledger_key: dict[str, MemberAlias] = {}
 
-        # Chuẩn hoá bảng alias người dùng cấu hình: khóa là id 8 ký tự (lowercase) hoặc họ tên bỏ dấu
+        # Thứ tự bí danh: 1) bảng bí danh CHUNG (comm-radar, khoá là tên) thắng mọi thứ; 2) MCP_MEMBER_ALIASES (khoá id
+        # 8 ký tự lowercase hoặc họ tên bỏ dấu); 3) không ai cấu hình → giữ TÊN THẬT (người dùng chọn vậy). Che ngày
+        # sinh, số thẻ BHYT/CCCD, SĐT, chuỗi bí mật… vẫn giữ nguyên.
+        shared_by_name: dict[str, str] = {}
+        for k, v in (shared_aliases or {}).items():
+            alias_val, fk = str(v or "").strip(), fold(str(k or ""))
+            if alias_val and fk:
+                shared_by_name.setdefault(fk, alias_val)
         cfg_by_id: dict[str, str] = {}
         cfg_by_name: dict[str, str] = {}
         for k, v in (custom_aliases or {}).items():
@@ -162,23 +171,18 @@ class PrivacyGuard:
             cfg_by_name[fold(k)] = alias_val
 
         ordered = sorted(members, key=lambda m: (m.get("birth_date") or "", m["id"]))
-        used_aliases: set[str] = set()
         chosen: dict[str, str] = {}
         for m in ordered:
-            custom = cfg_by_id.get(m["id"].lower()) or cfg_by_name.get(fold(m["name"]))
+            custom = (
+                shared_by_name.get(fold(m["name"]))
+                or cfg_by_id.get(m["id"].lower())
+                or cfg_by_name.get(fold(m["name"]))
+            )
             if custom:
                 chosen[m["id"]] = custom
-                used_aliases.add(fold(custom))
 
-        auto_n = 1
         for idx, m in enumerate(ordered, start=1):
-            alias = chosen.get(m["id"])
-            if not alias:
-                while f"p{auto_n}" in used_aliases:
-                    auto_n += 1
-                alias = f"P{auto_n}"
-                used_aliases.add(fold(alias))
-                auto_n += 1
+            alias = chosen.get(m["id"]) or m["name"]  # không có bí danh → tên thật
             entry = MemberAlias(
                 real_id=m["id"],
                 real_name=m["name"],
@@ -196,18 +200,21 @@ class PrivacyGuard:
         # vẫn che trong văn bản tự do (ghi chú khám, diễn giải chi phí…). Khoá là id thì bỏ qua.
         self.extra_names: list[tuple[str, str]] = []
         member_ids = {m["id"].lower() for m in members}
-        for k, v in (custom_aliases or {}).items():
-            key, alias_val = k.strip(), v.strip()
+        extra_seen: set[str] = set()
+        for k, v in [*(shared_aliases or {}).items(), *(custom_aliases or {}).items()]:  # bảng chung trước: thắng khi trùng
+            key, alias_val = str(k or "").strip(), str(v or "").strip()
             if not key or not alias_val or key.lower() in member_ids or _ID_KEY.match(key):
                 continue
-            if fold(key) in self.by_folded_name:
+            if fold(key) in self.by_folded_name or fold(key) in extra_seen:
                 continue
+            extra_seen.add(fold(key))
             self.extra_names.append((key, alias_val))
 
         # Biên dịch bộ quét PII (tên dài đứng trước để tránh thay một phần)
         self._name_patterns: list[tuple[re.Pattern[str], str]] = []
         seen_phrases: set[str] = set()
-        named = [(e.real_name, e.alias) for e in self.entries] + self.extra_names
+        named = [(e.real_name, e.alias) for e in self.entries if fold(e.alias) != fold(e.real_name)]
+        named += self.extra_names  # chưa có bí danh thì không thay tên
         for real_name, alias_val in sorted(named, key=lambda t: -len(t[0])):
             parts = fold(real_name).split()
             candidates: list[str] = []
@@ -252,7 +259,7 @@ class PrivacyGuard:
 
     # ------------------------------------------------------------------ giải tham số đầu vào
     def resolve_member(self, members: list[dict], ref: str) -> dict:
-        """Tìm thành viên CHỈ theo opaque_id (p1) hoặc bí danh (Bố / P1) — không chấp nhận và không lộ tên thật."""
+        """Tìm thành viên CHỈ theo opaque_id (p1) hoặc tên hiển thị (bí danh, hoặc tên nếu chưa có bí danh)."""
         needle = fold(ref)
         by_real = {m["id"]: m for m in members}
         for e in self.entries:

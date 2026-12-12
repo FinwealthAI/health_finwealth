@@ -54,8 +54,9 @@ def to_alias_map(body: Any) -> dict[str, str]:
 
 
 def merge_aliases(shared: dict[str, str] | None, own: dict[str, str] | None) -> dict[str, str]:
-    """Bảng chung + MCP_MEMBER_ALIASES. Biến riêng của health thắng khi cùng một tên (và là chỗ duy nhất cho mục khoá theo id)."""
-    return {**(shared or {}), **(own or {})}
+    """Bảng chung + MCP_MEMBER_ALIASES theo khoá tên; bảng chung thắng khi cùng một tên. (PrivacyGuard nhận hai bảng riêng
+    để bảng chung thắng cả mục khoá theo id.)"""
+    return {**(own or {}), **(shared or {})}
 
 
 @dataclass(frozen=True)
@@ -160,7 +161,7 @@ class SharedAliases:
                 cached = self._read_cache()
                 if cached:
                     self._aliases, self._version = cached
-            tail = "dùng bản sao cũ" if self._aliases is not None else "chưa có bản sao, chỉ dùng MCP_MEMBER_ALIASES"
+            tail = "dùng bản sao cũ" if self._aliases is not None else "chưa có bản sao, chỉ dùng MCP_MEMBER_ALIASES (không có thì tên thật)"
             self._note(f"{exc}; {tail}")
         finally:
             self._checked_at = self._clock()
