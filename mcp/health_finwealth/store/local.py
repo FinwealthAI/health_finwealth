@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,10 @@ from ..dates import now_iso
 from ..errors import StoreError
 from ..lite import lite_json
 from . import users
-from .fhir_index import parse_bundle
+from .fhir_index import parse_bundle, redate, sort_date
 
 logger = logging.getLogger(__name__)
+IMPORT_PREFIX = "vn-import-"   # nhãn nguồn do importer.commit đặt: vn-import-<draft_id>.json
 
 DATE_VALUE_RE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 DATE_OPS = {"ge": ">=", "le": "<=", "gt": ">", "lt": "<", "eq": "=", "ne": "!="}
@@ -111,6 +113,63 @@ class LocalStore:
         self.conn.execute("DELETE FROM fhir_source WHERE id=? AND owner=?", (source_id, self.owner))  # bản ghi xoá theo (CASCADE)
         self.conn.commit()
         return {"deleted_resources": n}
+
+    async def source_date(self, source_id: str) -> dict:
+        """Ngày phiếu hiện tại của một lần nhập phiếu (vn-import): {'draft_id', 'date'}; draft_id None = nguồn khác
+        (tải FHIR) — không sửa ngày được."""
+        return self._doc_date(self._own_source(source_id))
+
+    def _doc_date(self, src: sqlite3.Row) -> dict:
+        label = src["label"] or ""
+        if not (label.startswith(IMPORT_PREFIX) and label.endswith(".json")):
+            return {"draft_id": None, "date": None}
+        draft_id = label[len(IMPORT_PREFIX):-len(".json")]
+        row = self.conn.execute("SELECT doc_date FROM document WHERE draft_id=?", (draft_id,)).fetchone()
+        day = row["doc_date"] if row else None
+        if not row:   # chưa có trong sổ: lấy theo lần khám
+            enc = self.conn.execute("SELECT raw FROM fhir_resource WHERE source_id=? AND resource_type='Encounter' "
+                                    "LIMIT 1", (src["id"],)).fetchone()
+            day = ((json.loads(enc["raw"]).get("period") or {}).get("start") if enc else None)
+        return {"draft_id": draft_id, "date": (day or "")[:10] or None}
+
+    async def set_source_date(self, source_id: str, day: str, today: date | None = None) -> dict:
+        """Sửa / bổ sung ngày của một phiếu đã lưu: mọi bản ghi mang ngày phiếu (trống hoặc bằng ngày cũ) đổi sang
+        `day`, cập nhật cột sắp xếp, bản nhẹ, và sổ (document.doc_date; hoá đơn lấy ngày phiếu). Hồ sơ bồi thường đã
+        mở giữ nguyên. Trả {'draft_id', 'old_date', 'new_date', 'updated'}."""
+        try:
+            new_day = date.fromisoformat((day or "").strip()).isoformat()
+        except ValueError:
+            raise StoreError("Ngày không hợp lệ (cần dạng YYYY-MM-DD).") from None
+        today = today or date.today()
+        if new_day > today.isoformat():
+            raise StoreError("Ngày của phiếu không thể ở tương lai.")
+        cur = self._doc_date(self._own_source(source_id))
+        if not cur["draft_id"]:
+            raise StoreError("Chỉ sửa được ngày của phiếu nhập qua «Nhập phiếu».")
+        old_day = cur["date"]
+        conn, now, n = self.conn, now_iso(), 0
+        try:
+            for r in conn.execute("SELECT resource_type, resource_id, raw FROM fhir_resource WHERE source_id=?",
+                                  (source_id,)).fetchall():
+                raw = json.loads(r["raw"])
+                if not redate(raw, old_day, new_day, today):
+                    continue
+                conn.execute("UPDATE fhir_resource SET raw=?, sort_date=?, updated_at=? WHERE source_id=? "
+                             "AND resource_type=? AND resource_id=?",
+                             (json.dumps(raw, ensure_ascii=False), sort_date(raw), now, source_id,
+                              r["resource_type"], r["resource_id"]))
+                if lite := lite_json(raw):
+                    conn.execute("INSERT OR REPLACE INTO fhir_resource_lite VALUES (?,?,?,?)",
+                                 (source_id, r["resource_type"], r["resource_id"], lite))
+                n += 1
+            conn.execute("UPDATE document SET doc_date=? WHERE draft_id=?", (new_day, cur["draft_id"]))
+            conn.execute("UPDATE invoice SET visit_date=? WHERE draft_id=? AND visit_date IS ?",
+                         (new_day, cur["draft_id"], old_day))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return {"draft_id": cur["draft_id"], "old_date": old_day, "new_date": new_day, "updated": n}
 
     async def upload_bundle(self, payload: bytes, filename: str = "bundle.json") -> dict:
         """Một lần tải = MỘT nguồn mới . Trả danh sách bản ghi đã ghi."""

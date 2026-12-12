@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import date, timedelta
 from typing import Any, Iterator
 
 from .. import compact
@@ -79,6 +80,58 @@ def sort_date(raw: dict) -> str | None:
         if d:
             return d
     return None
+
+
+# Trường mang NGÀY CỦA PHIẾU trong bản ghi do vn_import/fhir.py tạo (build_bundle). Giá trị: dạng ghi —
+# 'day' = 'YYYY-MM-DD', 'instant' = 'YYYY-MM-DDT00:00:00+07:00'. Hẹn tái khám (Appointment) có ngày riêng, không đụng.
+DOC_DATE_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
+    "Encounter": (("period.start", "day"), ("period.end", "day")),
+    "Condition": (("recordedDate", "day"), ("onsetDateTime", "day")),
+    "Observation": (("effectiveDateTime", "day"),),
+    "DiagnosticReport": (("effectiveDateTime", "day"), ("issued", "instant")),
+    "MedicationRequest": (("authoredOn", "day"),),
+    "Immunization": (("occurrenceDateTime", "day"),),
+    "DocumentReference": (("date", "instant"),),
+}
+DURATION_RE = re.compile(r"(?:^|; )(\d+) ngày$")   # đuôi dosageInstruction do build_bundle ghi: '…; 7 ngày'
+
+
+def _set(raw: dict, path: str, value: str) -> None:
+    *parents, last = path.split(".")
+    cur = raw
+    for seg in parents:
+        cur = cur.setdefault(seg, {})
+    cur[last] = value
+
+
+def redate(raw: dict, old_day: str | None, new_day: str, today: date) -> bool:
+    """Đổi ngày của phiếu trên một bản ghi: trường ngày đang TRỐNG hoặc đang bằng ngày cũ (`old_day`) → `new_day`.
+    Trường mang ngày riêng (vd mũi tiêm ghi ngày khác ngày phiếu) giữ nguyên. Đơn thuốc: tính lại còn dùng / đã xong
+    theo số ngày uống. Trả True nếu có đổi."""
+    fields = DOC_DATE_FIELDS.get(raw.get("resourceType", ""))
+    if not fields:
+        return False
+    changed = False
+    for path, kind in fields:
+        cur = _get(raw, path)
+        if cur is not None and (not isinstance(cur, str) or cur[:10] != old_day):
+            continue
+        value = new_day if kind == "day" else f"{new_day}T00:00:00+07:00"
+        if cur != value:
+            _set(raw, path, value)
+            changed = True
+    if raw["resourceType"] == "Immunization" and raw.get("occurrenceDateTime") and "occurrenceString" in raw:
+        del raw["occurrenceString"]   # 'không rõ ngày' — nay đã có ngày
+        changed = True
+    if raw["resourceType"] == "MedicationRequest" and raw.get("status") in ("unknown", "active", "completed"):
+        text = ((raw.get("dosageInstruction") or [{}])[0] or {}).get("text") or ""
+        m = DURATION_RE.search(text)
+        if m:
+            status = "completed" if date.fromisoformat(new_day) + timedelta(days=int(m.group(1))) < today else "active"
+            if status != raw["status"]:
+                raw["status"] = status
+                changed = True
+    return changed
 
 
 def sort_title(raw: dict) -> str | None:
